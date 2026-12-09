@@ -1951,7 +1951,7 @@ export async function exportExerciseCsv(exerciseId: string): Promise<string> {
   const header = 'date,set_number,weight_kg,reps,hold_seconds,rpe,rir,e1rm,volume';
   const csv = (v: number | string | null) => (v == null ? '' : String(v));
   const lines = rows.map((s) => {
-    const est = s.weight_kg != null && s.reps != null ? Math.round(e1rm(s.weight_kg, s.reps) * 10) / 10 : null;
+    const est = s.weight_kg != null && s.reps != null && s.reps >= 1 ? Math.round(e1rm(s.weight_kg, s.reps) * 10) / 10 : null;
     return [
       dayOf(s),
       s.set_number,
@@ -2375,13 +2375,14 @@ export async function getExerciseProgress(
       }
     }
     const load = (s.weight_kg ?? 0) + bw;
-    if (load > 0 && (cur.topWeight == null || load > cur.topWeight)) {
+    const completed = s.reps != null && s.reps >= 1;
+    if (completed && load > 0 && (cur.topWeight == null || load > cur.topWeight)) {
       cur.topWeight = load;
       cur.reps = s.reps;
     }
-    if (s.reps && load > 0) {
-      const est = e1rm(load, s.reps);
-      if (cur.e1rm == null || est > cur.e1rm) cur.e1rm = Math.round(est * 10) / 10;
+    if (completed && load > 0) {
+      const est = e1rm(load, s.reps!);
+      if (est > 0 && (cur.e1rm == null || est > cur.e1rm)) cur.e1rm = Math.round(est * 10) / 10;
     }
     if (s.reps && s.reps > 0 && (cur.maxReps == null || s.reps > cur.maxReps)) {
       cur.maxReps = s.reps;

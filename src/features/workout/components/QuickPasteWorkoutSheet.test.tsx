@@ -86,4 +86,17 @@ describe('QuickPasteWorkoutSheet', () => {
     const sets = await db.sets.toArray();
     expect(sets.filter((s) => s.exercise_id === inverted.id)).toHaveLength(2);
   });
+
+  it('splits multi-workout paste by date headers and saves each workout on its date', async () => {
+    const onSaved = vi.fn();
+    renderSheet(onSaved);
+    type(`Παρασκευή 27-11-2026\nBench: 100kg 1\n\nΠέμπτη 03-12-2026\nSquat: 115kg 2+2`);
+    await screen.findByText(/100 kg × 1/);
+    await screen.findAllByText(/115 kg × 2/);
+    fireEvent.click(screen.getByRole('button', { name: /Save 2 workouts/i }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const workouts = await db.workouts.toArray();
+    expect(workouts).toHaveLength(2);
+    expect(workouts.map((w) => w.started_at.slice(0, 10)).sort()).toEqual(['2026-11-27', '2026-12-03']);
+  });
 });

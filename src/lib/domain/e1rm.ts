@@ -12,13 +12,15 @@
 export type E1RMFormula = 'epley' | 'brzycki';
 
 export function epley(weightKg: number, reps: number): number {
-  if (reps <= 0 || weightKg <= 0) return 0;
+  // Κάτω από 1 πλήρη επανάληψη (π.χ. 0.5 μισή rep) δεν υπάρχει ολοκληρωμένο 1RM —
+  // αλλιώς το w*(1 + 0.5/30) έβγαζε e1RM μεγαλύτερο από το ίδιο το βάρος!
+  if (reps < 1 || weightKg <= 0) return 0;
   if (reps === 1) return weightKg;
   return weightKg * (1 + reps / 30);
 }
 
 export function brzycki(weightKg: number, reps: number): number {
-  if (reps <= 0 || weightKg <= 0) return 0;
+  if (reps < 1 || weightKg <= 0) return 0;
   if (reps >= 37) return epley(weightKg, reps); // formula breaks
   if (reps === 1) return weightKg;
   return (weightKg * 36) / (37 - reps);

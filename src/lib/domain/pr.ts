@@ -106,9 +106,10 @@ export function candidatesFromSet(set: SetEntry, opts: SetCandidateOptions = {})
     });
   }
 
-  // Weight + e1RM: ONLY for weighted sets (added load).
-  // Pure bodyweight gets no max_weight/e1rm (they'd be 0/misleading).
-  if (set.weight_kg != null && set.weight_kg > 0 && set.reps != null && set.reps > 0) {
+  // Weight + e1RM: ONLY for weighted sets with at least 1 full rep.
+  // Pure bodyweight gets no max_weight/e1rm, and a partial/half rep (e.g. 0.5)
+  // is not a completed lift at that load and must not beat a real 1RM.
+  if (set.weight_kg != null && set.weight_kg > 0 && set.reps != null && set.reps >= 1) {
     candidates.push({
       type: 'max_weight',
       value: set.weight_kg,
@@ -124,9 +125,8 @@ export function candidatesFromSet(set: SetEntry, opts: SetCandidateOptions = {})
   }
 
   // Συνολικό φορτίο (σώμα + πρόσθετο): μόνο όταν ξέρουμε το σωματικό βάρος του
-  // σετ. Έτσι ένα σκέτο BW σετ (χωρίς βάρη) μπορεί να σπάσει ρεκόρ φορτίου/e1RM,
-  // και το weighted μετρά με το πραγματικό του φορτίο.
-  if (set.bodyweight_kg != null && set.bodyweight_kg > 0 && set.reps != null && set.reps > 0) {
+  // σετ και ολοκληρώθηκε τουλάχιστον 1 πλήρης επανάληψη.
+  if (set.bodyweight_kg != null && set.bodyweight_kg > 0 && set.reps != null && set.reps >= 1) {
     const total = set.bodyweight_kg + (set.weight_kg ?? 0);
     const est = opts.bwEstimated ? { bw_estimated: true } : {};
     candidates.push({
@@ -161,8 +161,8 @@ export function candidatesFromSet(set: SetEntry, opts: SetCandidateOptions = {})
   }
 
   // Reps-ισοδύναμο (κανόνας χρήστη, βλ. domain/repEquivalent): μόνο σε ασκήσεις
-  // σώματος, ώστε 40 kg × 1 και 30 kg × 3 να συγκρίνονται. Σκορ, όχι βάρος.
-  if (opts.bodyweightExercise && set.reps != null && set.reps > 0) {
+  // σώματος με ≥1 πλήρη επανάληψη, ώστε 40 kg × 1 και 30 kg × 3 να συγκρίνονται.
+  if (opts.bodyweightExercise && set.reps != null && set.reps >= 1) {
     candidates.push({
       type: 'rep_equivalent',
       value: repEquivalentScore(set.reps, set.weight_kg),

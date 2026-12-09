@@ -64,9 +64,66 @@ describe('parseQuickSets — γρήγορη καταγραφή όπως στο N
   });
 
   it('αγνοεί μη-αριθμητικά σκουπίδια', () => {
-    expect(parseQuickSets('80 5 fail 4', true)).toEqual([
+    expect(parseQuickSets('80 5 foo 4', true)).toEqual([
       { weightKg: 80, reps: 5 },
       { weightKg: 80, reps: 4 },
+    ]);
+  });
+
+  it('διαβάζει fail / failure ως failure σετ', () => {
+    expect(parseQuickSets('30kg 1+ fail + 20kg 8+6+5', true)).toEqual([
+      { weightKg: 30, reps: 1 },
+      { weightKg: 30, reps: null, setType: 'failure', notes: 'fail' },
+      { weightKg: 20, reps: 8 },
+      { weightKg: 20, reps: 6 },
+      { weightKg: 20, reps: 5 },
+    ]);
+  });
+
+  it('«40kg 2+1+1+1(20kg d.set 7reps)» → d.set μέσα σε παρένθεση + 7reps', () => {
+    expect(parseQuickSets('40kg 2+1+1+1(20kg d.set 7reps)', true)).toEqual([
+      { weightKg: 40, reps: 2 },
+      { weightKg: 40, reps: 1 },
+      { weightKg: 40, reps: 1 },
+      { weightKg: 40, reps: 1, dropGroup: 1 },
+      { weightKg: 20, reps: 7, setType: 'dropset', dropGroup: 1 },
+    ]);
+  });
+
+  it('«80kg 2+2+1 + 40kg (d.set 6) + 5» → κληρονομεί 40kg στο drop set και στο επόμενο + 5', () => {
+    expect(parseQuickSets('80kg 2+2+1 + 40kg (d.set 6) + 5', true)).toEqual([
+      { weightKg: 80, reps: 2 },
+      { weightKg: 80, reps: 2 },
+      { weightKg: 80, reps: 1, dropGroup: 1 },
+      { weightKg: 40, reps: 6, setType: 'dropset', dropGroup: 1 },
+      { weightKg: 40, reps: 5 },
+    ]);
+  });
+
+  it('«12,5 dumbell 3+2+2» → διαβάζει βάρος αλτήρα', () => {
+    expect(parseQuickSets('12,5 dumbell 3+2+2', true)).toEqual([
+      { weightKg: 12.5, reps: 3 },
+      { weightKg: 12.5, reps: 2 },
+      { weightKg: 12.5, reps: 2 },
+    ]);
+  });
+
+  it('«30kg 0,5» → μισή επανάληψη με ελληνικό κόμμα χωρίς +', () => {
+    expect(parseQuickSets('30kg 0,5', true)).toEqual([{ weightKg: 30, reps: 0.5 }]);
+  });
+
+  it('κρατά μη-αριθμητικές παρενθετικές σημειώσεις και qualitative cues στο σετ', () => {
+    const sets = parseQuickSets('90kg 1 (grip με παλάμη) 55kg 9+9', true);
+    expect(sets).toEqual([
+      { weightKg: 90, reps: 1, notes: 'grip με παλάμη' },
+      { weightKg: 55, reps: 9 },
+      { weightKg: 55, reps: 9 },
+    ]);
+    const fake = parseQuickSets('30kg 2 fake half reps(d.set 24kg 4 + 16kg 7)', true);
+    expect(fake).toEqual([
+      { weightKg: 30, reps: 2, notes: 'fake half', dropGroup: 1 },
+      { weightKg: 24, reps: 4, setType: 'dropset', dropGroup: 1 },
+      { weightKg: 16, reps: 7, setType: 'dropset', dropGroup: 1 },
     ]);
   });
 });

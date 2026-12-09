@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
 import type { Exercise } from '@/lib/db/types';
-import { parseWorkoutNotes } from './parseWorkoutNotes';
+import { parseDateHeader, parseWorkoutNoteSessions, parseWorkoutNotes } from './parseWorkoutNotes';
 
 const customExercises: Exercise[] = [
   ...SEED_EXERCISES,
@@ -132,5 +132,86 @@ Rows machine για sat(καλησθενικη άσκηση ):18kg 4xmax)`;
     const parsed = parseWorkoutNotes('\nFelt great today!\n\nBench: 100kg 5\n', customExercises, 'kg');
     expect(parsed).toHaveLength(1);
     expect(parsed[0]!.matchedExerciseId).toBe('ex-00000000-0000-4000-8000-000000000001');
+  });
+
+  it('parses date headers with year-typo and weekday-mismatch detection', () => {
+    const ok = parseDateHeader('Παρασκευή 27-11-2026', 2026);
+    expect(ok).toEqual({ rawHeader: 'Παρασκευή 27-11-2026', date: '2026-11-27', warnings: [] });
+
+    const typo = parseDateHeader('Τρίτη  02-12-2926', 2026);
+    expect(typo?.date).toBe('2026-12-02');
+    expect(typo?.warnings).toEqual([
+      { kind: 'year_typo', rawYear: 2926, fixedYear: 2026 },
+      { kind: 'weekday_mismatch' },
+    ]);
+  });
+
+  it('splits multi-workout notes by date headers and handles all real-world Greek/English shorthand', () => {
+    const fullLib: Exercise[] = [
+      ...customExercises,
+      { ...customExercises[customExercises.length - 1]!, id: 'ex-shoulder', name: 'Shoulder Press', category: 'push' },
+      { ...customExercises[customExercises.length - 1]!, id: 'ex-wpistol', name: 'Weighted Pistol Squat', category: 'legs' },
+      { ...customExercises[customExercises.length - 1]!, id: 'ex-backext', name: 'Back Extension', category: 'legs' },
+      { ...customExercises[customExercises.length - 1]!, id: 'ex-lsitraise', name: 'L-Sit Raise', category: 'core' },
+    ];
+    const raw = `Παρασκευή 27-11-2026
+Bw muscle up:2,5+2+2+2
+Pull ups:40kg 2+1+1+1(20kg d.set 7reps)
+Bench press:80kg 2 + 100kg 1+ 90kg 3+3
+Incline bench press:80kg 4,5+3+3
+Bicep curls:30kg 1+ fail + 20kg 8+6+5 (d set  Με βαράκια όρθιο ίσχυα χέρια για planche -reps:20 kg 4 reps)
+Lateral raises :30kg 2 fake half reps(d.set 24kg 4 + 16kg 7)
+Tricep standing tall arms :90kg 1 aάλλη τεχνική (ακουμπάω χτεσινό να πιάνω grip με παλάμη ) 55kg 9+9
+
+Τρίτη  02-12-2926
+Bw muscle up: 4+2+2+1
+Pull ups:40kg 3+2+1+1(20kg 3)
+Bench press:60kg 3 + 80kg 2+ 100kg 1+0,5 95kg 1+ 0,5 + 85kg 2
+Bicep curls:30kg 0,5 + 0,5 + 26kg 2+2 20kg 9+5
+Me d.set  Lateral raises :30kg 3+3 fake + 26kg  3+3 20kg 6+4
+Shoulder press dumbell στο bench :20kg it’s 8+ 8+ 6
+Με βαράκια όρθιο ίσχυα χέρια για planche:16kg 8+6
+D.set Με βαράκια όρθιο ίσχυα χέρια για Sat:16kg 8+6
+Tricep standing tall arms :90kg 2+1
+
+Πέμπτη 02-12-2026
+Pistol squats me bw:12,5 dumbell 3+2+2
+Weighted squats:90kg 2 + 115kg 2+2+1
+Back extension:80kg 2+2+1 + 40kg (d.set 6) + 5
+Leg raises : 9+5+5+3
+Εκεί που ακουμπάς χέρια και πλάτη l sit raised + 10kg 8+8+6`;
+
+    const sessions = parseWorkoutNoteSessions(raw, fullLib, 'kg', {}, '2026-12-09', 2026);
+    expect(sessions).toHaveLength(3);
+    expect(sessions[0]!.date).toBe('2026-11-27');
+    expect(sessions[0]!.dateHeader?.warnings).toEqual([]);
+    // 7 lines + 1 split embedded Planche Raise drop set = 8 lines
+    expect(sessions[0]!.lines).toHaveLength(8);
+    expect(sessions[0]!.lines[1]!.matchedExerciseId).toBe('ex-00000000-0000-4000-8000-000000000010'); // Weighted Pull-ups
+    expect(sessions[0]!.lines[1]!.sets).toHaveLength(5);
+    expect(sessions[0]!.lines[4]!.matchedExerciseId).toBe('ex-00000000-0000-4000-8000-000000000006'); // Biceps Curls
+    expect(sessions[0]!.lines[4]!.sets[1]).toMatchObject({ weightKg: 30, reps: null, setType: 'failure' });
+    expect(sessions[0]!.lines[5]!.matchedExerciseId).toBe('ex-custom-planche'); // split embedded Planche Raise
+    expect(sessions[0]!.lines[5]!.sets).toEqual([{ weightKg: 20, reps: 4, setType: 'dropset' }]);
+
+    // Session 2: Shoulder press στο bench matches Shoulder Press (NOT Bench Press!), Me d.set marks lower weights dropset
+    expect(sessions[1]!.dateHeader?.warnings.some((w) => w.kind === 'year_typo')).toBe(true);
+    const shoulder = sessions[1]!.lines.find((l) => l.rawName.includes('Shoulder press'))!;
+    expect(shoulder.matchedExerciseId).toBe('ex-shoulder');
+    expect(shoulder.sets.map((s) => [s.weightKg, s.reps])).toEqual([[20, 8], [20, 8], [20, 6]]);
+    const lat2 = sessions[1]!.lines.find((l) => l.matchedExerciseId === 'ex-00000000-0000-4000-8000-000000000021')!;
+    expect(lat2.sets).toHaveLength(6);
+    expect(lat2.sets.slice(2).every((s) => s.setType === 'dropset')).toBe(true);
+
+    // Session 3: Pistol squats -> Weighted Pistol Squat 12.5kg, Back extension -> 5 sets, L-Sit Raise -> 10kg 8+8+6
+    expect(sessions[2]!.lines).toHaveLength(5);
+    expect(sessions[2]!.lines[0]!.matchedExerciseId).toBe('ex-wpistol');
+    expect(sessions[2]!.lines[0]!.sets.map((s) => [s.weightKg, s.reps])).toEqual([[12.5, 3], [12.5, 2], [12.5, 2]]);
+    expect(sessions[2]!.lines[1]!.matchedExerciseId).toBe('ex-00000000-0000-4000-8000-000000000007');
+    expect(sessions[2]!.lines[2]!.matchedExerciseId).toBe('ex-backext');
+    expect(sessions[2]!.lines[2]!.sets).toHaveLength(5);
+    expect(sessions[2]!.lines[3]!.matchedExerciseId).toBe('ex-00000000-0000-4000-8000-000000000027');
+    expect(sessions[2]!.lines[4]!.matchedExerciseId).toBe('ex-lsitraise');
+    expect(sessions[2]!.lines[4]!.sets.map((s) => [s.weightKg, s.reps])).toEqual([[10, 8], [10, 8], [10, 6]]);
   });
 });

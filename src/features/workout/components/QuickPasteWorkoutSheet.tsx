@@ -13,8 +13,9 @@ import { cn } from '@/lib/utils';
 import {
   hasSuspectSets,
   parseSetsForExercise,
-  parseWorkoutNotes,
+  parseWorkoutNoteSessions,
   type ParsedWorkoutLine,
+  type ParsedWorkoutSession,
 } from '../parseWorkoutNotes';
 import { loadPasteMemory, rememberPasteMatch } from '../pasteMemory';
 
@@ -46,7 +47,10 @@ export function QuickPasteWorkoutSheet({
 
   const [text, setText] = useState('');
   const [date, setDate] = useState(initialDate ?? today);
+  const [dateTouched, setDateTouched] = useState(false);
   const [workoutName, setWorkoutName] = useState('');
+  const [sessionDates, setSessionDates] = useState<Record<string, string>>({});
+  const [sessionNames, setSessionNames] = useState<Record<string, string>>({});
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   // Inline διόρθωση αριθμών ανά γραμμή (κείμενο σετ, π.χ. «80kg 5+4+3»).
   const [setsEdits, setSetsEdits] = useState<Record<string, string>>({});
@@ -58,47 +62,86 @@ export function QuickPasteWorkoutSheet({
   useEffect(() => {
     if (!open) return;
     setDate(initialDate ?? localDay());
+    setDateTouched(false);
     setError(false);
     setMemory(loadPasteMemory());
   }, [open, initialDate]);
 
-  const baseLines = useMemo(
-    () => parseWorkoutNotes(text, exercises, unit, memory),
-    [text, exercises, unit, memory],
+  const baseSessions = useMemo(
+    () => parseWorkoutNoteSessions(text, exercises, unit, memory, date),
+    [text, exercises, unit, memory, date],
   );
+
+  // Αν επικολλήθηκε ΜΙΑ προπόνηση με επικεφαλίδα ημερομηνίας, συμπλήρωσε αυτόματα το πεδίο ημερομηνίας.
+  useEffect(() => {
+    if (workoutId || dateTouched) return;
+    if (baseSessions.length === 1 && baseSessions[0]?.dateHeader) {
+      const detected = baseSessions[0].dateHeader.date;
+      if (detected <= today) setDate(detected);
+    }
+  }, [baseSessions, workoutId, dateTouched, today]);
+
+  const baseLines = useMemo(
+    () => baseSessions.flatMap((s) => s.lines),
+    [baseSessions],
+  );
+
+  const isMultiSession = !workoutId && baseSessions.length > 1;
 
   // Η «ισχύουσα» εικόνα κάθε γραμμής: άσκηση (αυτόματη ή διορθωμένη) + σετ
   // ξαναδιαβασμένα για ΑΥΤΗΝ την άσκηση (π.χ. hold ⇒ δευτερόλεπτα) + inline edit.
-  const parsedLines = useMemo(
+  const applyLineEdits = useMemo(
+    () => (line: ParsedWorkoutLine): ParsedWorkoutLine => {
+      const chosen = overrides[line.id];
+      const exId = chosen === CREATE_SENTINEL ? null : (chosen ?? line.matchedExerciseId);
+      const ex = exId ? (exercises.find((e) => e.id === exId) ?? null) : null;
+      const edited = setsEdits[line.id];
+      if (chosen === undefined && edited === undefined) return line;
+      const isHold = ex?.default_unit === 'sec';
+      const sets = parseSetsForExercise(
+        edited ?? line.setsText,
+        ex,
+        unit,
+        /\b(?:bw|bodyweight)\b/i.test(line.rawName),
+      );
+      return {
+        ...line,
+        setsText: edited ?? line.setsText,
+        sets,
+        isHold,
+        unreadable: sets.length === 0,
+        hasSuspectValues: hasSuspectSets(sets, isHold),
+      };
+    },
+    [overrides, setsEdits, exercises, unit],
+  );
+
+  const parsedSessions: ParsedWorkoutSession[] = useMemo(
     () =>
-      baseLines.map((line): ParsedWorkoutLine => {
-        const chosen = overrides[line.id];
-        const exId = chosen === CREATE_SENTINEL ? null : (chosen ?? line.matchedExerciseId);
-        const ex = exId ? (exercises.find((e) => e.id === exId) ?? null) : null;
-        const edited = setsEdits[line.id];
-        if (chosen === undefined && edited === undefined) return line;
-        const isHold = ex?.default_unit === 'sec';
-        const sets = parseSetsForExercise(
-          edited ?? line.setsText,
-          ex,
-          unit,
-          /\b(?:bw|bodyweight)\b/i.test(line.rawName),
-        );
-        return {
-          ...line,
-          setsText: edited ?? line.setsText,
-          sets,
-          isHold,
-          unreadable: sets.length === 0,
-          hasSuspectValues: hasSuspectSets(sets, isHold),
-        };
-      }),
-    [baseLines, overrides, setsEdits, exercises, unit],
+      baseSessions.map((session) => ({
+        ...session,
+        date: isMultiSession ? (sessionDates[session.id] ?? session.date) : date,
+        lines: session.lines.map(applyLineEdits),
+      })),
+    [baseSessions, applyLineEdits, isMultiSession, sessionDates, date],
+  );
+
+  const parsedLines = useMemo(
+    () => parsedSessions.flatMap((s) => s.lines),
+    [parsedSessions],
   );
 
   const selectedLines = useMemo(
     () => parsedLines.filter((l) => !excluded.has(l.id) && l.sets.length > 0),
     [parsedLines, excluded],
+  );
+
+  const activeSessionCount = useMemo(
+    () =>
+      parsedSessions.filter((s) =>
+        s.lines.some((l) => !excluded.has(l.id) && l.sets.length > 0),
+      ).length,
+    [parsedSessions, excluded],
   );
 
   const totalSets = useMemo(
@@ -118,6 +161,9 @@ export function QuickPasteWorkoutSheet({
   const resetAndClose = () => {
     setText('');
     setWorkoutName('');
+    setDateTouched(false);
+    setSessionDates({});
+    setSessionNames({});
     setOverrides({});
     setSetsEdits({});
     setExcluded(new Set());
@@ -125,34 +171,60 @@ export function QuickPasteWorkoutSheet({
     onClose();
   };
 
+  const toSaveInput = (lines: ParsedWorkoutLine[]) =>
+    lines.map((line) => {
+      const chosen = overrides[line.id];
+      const exerciseId =
+        chosen === CREATE_SENTINEL
+          ? null
+          : chosen != null
+            ? chosen
+            : line.matchedExerciseId;
+      return {
+        exerciseId,
+        newExerciseName: line.suggestedName,
+        sets: line.sets,
+        noteHint: exerciseId != null ? line.noteHint : null,
+      };
+    });
+
   const onSubmit = async () => {
     if (saving || selectedLines.length === 0) return;
     setSaving(true);
     setError(false);
     try {
-      const lines = selectedLines.map((line) => {
-        const chosen = overrides[line.id];
-        const exerciseId =
-          chosen === CREATE_SENTINEL
-            ? null
-            : chosen != null
-              ? chosen
-              : line.matchedExerciseId;
-        return {
-          exerciseId,
-          newExerciseName: line.suggestedName,
-          sets: line.sets,
-          noteHint: exerciseId != null ? line.noteHint : null,
-        };
-      });
-
-      const res = await savePastedWorkout({
-        workoutId,
-        date: workoutId ? undefined : date,
-        workoutType: workoutId ? undefined : workoutName.trim() || null,
-        lines,
-        completeNewWorkout: true,
-      });
+      let finalRes: SavePastedWorkoutResult | null = null;
+      if (isMultiSession) {
+        let totalAdded = 0;
+        let totalCreated = 0;
+        for (const session of parsedSessions) {
+          const sessionLines = session.lines.filter(
+            (l) => !excluded.has(l.id) && l.sets.length > 0,
+          );
+          if (sessionLines.length === 0) continue;
+          const res = await savePastedWorkout({
+            date: session.date,
+            workoutType: (sessionNames[session.id] ?? '').trim() || null,
+            lines: toSaveInput(sessionLines),
+            completeNewWorkout: true,
+          });
+          totalAdded += res.setsAdded;
+          totalCreated += res.exercisesCreated;
+          finalRes = {
+            workoutId: res.workoutId,
+            setsAdded: totalAdded,
+            exercisesCreated: totalCreated,
+          };
+        }
+      } else {
+        finalRes = await savePastedWorkout({
+          workoutId,
+          date: workoutId ? undefined : date,
+          workoutType: workoutId ? undefined : workoutName.trim() || null,
+          lines: toSaveInput(selectedLines),
+          completeNewWorkout: true,
+        });
+      }
 
       // Καλούμε πρώτα onSaved ώστε αν ο caller ακούει popstate για navigation,
       // να προλάβει το history.back() που πυροδοτεί το resetAndClose().
@@ -164,13 +236,154 @@ export function QuickPasteWorkoutSheet({
           rememberPasteMatch(line.rawName, chosen);
         }
       }
-      onSaved?.(res);
+      if (finalRes) onSaved?.(finalRes);
       resetAndClose();
     } catch {
       setError(true);
     } finally {
       setSaving(false);
     }
+  };
+
+  const renderDateWarnings = (session: ParsedWorkoutSession) => {
+    const warnings = session.dateHeader?.warnings ?? [];
+    if (warnings.length === 0) return null;
+    return (
+      <div className="space-y-1">
+        {warnings.map((w, i) => (
+          <p key={i} className="flex items-center gap-1.5 text-xs text-amber-500">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {w.kind === 'year_typo'
+              ? t('workout.pasteNotesDateTypo', { rawYear: w.rawYear, fixedYear: w.fixedYear })
+              : t('workout.pasteNotesWeekdayMismatch')}
+          </p>
+        ))}
+      </div>
+    );
+  };
+
+  const renderLineItem = (line: ParsedWorkoutLine) => {
+    const isExcluded = excluded.has(line.id);
+    const selectedValue =
+      overrides[line.id] ?? line.matchedExerciseId ?? CREATE_SENTINEL;
+    return (
+      <li
+        key={line.id}
+        className={cn(
+          'space-y-2 p-3 transition-opacity',
+          isExcluded && 'opacity-45',
+          line.hasSuspectValues && !isExcluded && 'bg-amber-500/5',
+        )}
+      >
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={!isExcluded}
+            onChange={() => toggleLine(line.id)}
+            className="h-5 w-5 shrink-0 accent-primary"
+            aria-label={line.rawName}
+          />
+          <select
+            value={selectedValue}
+            onChange={(e) =>
+              setOverrides((cur) => ({ ...cur, [line.id]: e.target.value }))
+            }
+            aria-label={t('workout.pasteNotesMatchExercise')}
+            className="h-9 min-w-0 flex-1 truncate rounded-md border border-border bg-elevated px-2 text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value={CREATE_SENTINEL}>
+              {t('workout.pasteNotesCreateNew', { name: line.suggestedName })}
+            </option>
+            {exercises.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 pl-7">
+          {line.sets.map((s, idx) => {
+            const load =
+              s.weightKg != null
+                ? formatWeight(s.weightKg, unit, { withUnit: true })
+                : 'BW';
+            const isDrop = s.setType === 'dropset';
+            const isAmrap = s.setType === 'amrap';
+            const isFail = s.setType === 'failure';
+            const reps =
+              s.reps != null
+                ? `${s.reps}${line.isHold ? 's' : ''}`
+                : isFail
+                  ? 'fail'
+                  : 'max';
+            return (
+              <span
+                key={idx}
+                title={s.notes ?? undefined}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs tabular-nums',
+                  isFail
+                    ? 'border border-destructive/40 bg-destructive/10 text-foreground'
+                    : isDrop
+                      ? 'border border-amber-500/40 bg-amber-500/10 text-foreground'
+                      : isAmrap
+                        ? 'border border-primary/40 bg-primary/10 text-foreground'
+                        : 'bg-muted/60 text-foreground',
+                )}
+              >
+                {line.isHold ? reps : `${load} × ${reps}`}
+                {isDrop && (
+                  <span className="font-sans text-[10px] font-semibold uppercase text-amber-500">
+                    drop
+                  </span>
+                )}
+                {isAmrap && (
+                  <span className="font-sans text-[10px] font-semibold uppercase text-primary">
+                    amrap
+                  </span>
+                )}
+                {isFail && (
+                  <span className="font-sans text-[10px] font-semibold uppercase text-destructive">
+                    fail
+                  </span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+
+        <label className="flex flex-col gap-1 pl-7">
+          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            {t('workout.pasteNotesEditSets')}
+          </span>
+          <Input
+            value={line.setsText}
+            onChange={(e) =>
+              setSetsEdits((cur) => ({ ...cur, [line.id]: e.target.value }))
+            }
+            aria-label={t('workout.pasteNotesEditSets')}
+            className="h-9 font-mono text-sm tabular-nums"
+          />
+        </label>
+
+        {line.unreadable ? (
+          <p className="flex items-center gap-1.5 pl-7 text-xs text-destructive" role="alert">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {t('workout.pasteNotesUnreadable')}
+          </p>
+        ) : line.hasSuspectValues ? (
+          <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-500">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {t('workout.pasteNotesSuspect')}
+          </p>
+        ) : line.confidence === 'fuzzy' && overrides[line.id] === undefined ? (
+          <p className="pl-7 text-xs text-muted-foreground">
+            {t('workout.pasteNotesFuzzy')}
+          </p>
+        ) : null}
+      </li>
+    );
   };
 
   return (
@@ -180,31 +393,37 @@ export function QuickPasteWorkoutSheet({
           {t('workout.pasteNotesHint')}
         </p>
 
-        {!workoutId && (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                {t('history.workoutDate')}
-              </span>
-              <input
-                type="date"
-                value={date}
-                max={today}
-                onChange={(e) => setDate(e.target.value || today)}
-                className="h-10 w-full rounded-md bg-elevated px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                {t('workout.pasteNotesWorkoutName')}
-              </span>
-              <Input
-                value={workoutName}
-                onChange={(e) => setWorkoutName(e.target.value)}
-                placeholder={t('workout.typePlaceholder')}
-                className="h-10 text-sm"
-              />
-            </label>
+        {!workoutId && !isMultiSession && (
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                  {t('history.workoutDate')}
+                </span>
+                <input
+                  type="date"
+                  value={date}
+                  max={today}
+                  onChange={(e) => {
+                    setDateTouched(true);
+                    setDate(e.target.value || today);
+                  }}
+                  className="h-10 w-full rounded-md bg-elevated px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                  {t('workout.pasteNotesWorkoutName')}
+                </span>
+                <Input
+                  value={workoutName}
+                  onChange={(e) => setWorkoutName(e.target.value)}
+                  placeholder={t('workout.typePlaceholder')}
+                  className="h-10 text-sm"
+                />
+              </label>
+            </div>
+            {parsedSessions.length === 1 && renderDateWarnings(parsedSessions[0]!)}
           </div>
         )}
 
@@ -223,117 +442,61 @@ export function QuickPasteWorkoutSheet({
             <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden />
             <span>{t('workout.pasteNotesEmpty')}</span>
           </div>
+        ) : isMultiSession ? (
+          <div className="max-h-96 space-y-3 overflow-y-auto">
+            {parsedSessions.map((session) => (
+              <div
+                key={session.id}
+                className="overflow-hidden rounded-lg border border-border/70 bg-card"
+              >
+                <div className="space-y-2 border-b border-border/60 bg-elevated/60 p-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        {session.dateHeader?.rawHeader ?? t('history.workoutDate')}
+                      </span>
+                      <input
+                        type="date"
+                        value={session.date}
+                        max={today}
+                        onChange={(e) =>
+                          setSessionDates((cur) => ({
+                            ...cur,
+                            [session.id]: e.target.value || session.date,
+                          }))
+                        }
+                        aria-label={t('history.workoutDate')}
+                        className="h-9 w-full rounded-md border border-border bg-background px-2.5 font-mono text-sm tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        {t('workout.pasteNotesWorkoutName')}
+                      </span>
+                      <Input
+                        value={sessionNames[session.id] ?? ''}
+                        onChange={(e) =>
+                          setSessionNames((cur) => ({
+                            ...cur,
+                            [session.id]: e.target.value,
+                          }))
+                        }
+                        placeholder={t('workout.typePlaceholder')}
+                        className="h-9 text-sm"
+                      />
+                    </label>
+                  </div>
+                  {renderDateWarnings(session)}
+                </div>
+                <ul className="divide-y divide-border/60">
+                  {session.lines.map(renderLineItem)}
+                </ul>
+              </div>
+            ))}
+          </div>
         ) : (
           <ul className="max-h-72 divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/70 bg-card">
-            {parsedLines.map((line) => {
-              const isExcluded = excluded.has(line.id);
-              const selectedValue =
-                overrides[line.id] ?? line.matchedExerciseId ?? CREATE_SENTINEL;
-              return (
-                <li
-                  key={line.id}
-                  className={cn(
-                    'space-y-2 p-3 transition-opacity',
-                    isExcluded && 'opacity-45',
-                    line.hasSuspectValues && !isExcluded && 'bg-amber-500/5',
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={!isExcluded}
-                      onChange={() => toggleLine(line.id)}
-                      className="h-5 w-5 shrink-0 accent-primary"
-                      aria-label={line.rawName}
-                    />
-                    <select
-                      value={selectedValue}
-                      onChange={(e) =>
-                        setOverrides((cur) => ({ ...cur, [line.id]: e.target.value }))
-                      }
-                      aria-label={t('workout.pasteNotesMatchExercise')}
-                      className="h-9 min-w-0 flex-1 truncate rounded-md border border-border bg-elevated px-2 text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value={CREATE_SENTINEL}>
-                        {t('workout.pasteNotesCreateNew', { name: line.suggestedName })}
-                      </option>
-                      {exercises.map((ex) => (
-                        <option key={ex.id} value={ex.id}>
-                          {ex.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5 pl-7">
-                    {line.sets.map((s, idx) => {
-                      const load =
-                        s.weightKg != null
-                          ? formatWeight(s.weightKg, unit, { withUnit: true })
-                          : 'BW';
-                      const reps = s.reps != null ? `${s.reps}${line.isHold ? 's' : ''}` : 'max';
-                      const isDrop = s.setType === 'dropset';
-                      const isAmrap = s.setType === 'amrap';
-                      return (
-                        <span
-                          key={idx}
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs tabular-nums',
-                            isDrop
-                              ? 'border border-amber-500/40 bg-amber-500/10 text-foreground'
-                              : isAmrap
-                                ? 'border border-primary/40 bg-primary/10 text-foreground'
-                                : 'bg-muted/60 text-foreground',
-                          )}
-                        >
-                          {line.isHold ? reps : `${load} × ${reps}`}
-                          {isDrop && (
-                            <span className="font-sans text-[10px] font-semibold uppercase text-amber-500">
-                              drop
-                            </span>
-                          )}
-                          {isAmrap && (
-                            <span className="font-sans text-[10px] font-semibold uppercase text-primary">
-                              amrap
-                            </span>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-
-                  <label className="flex flex-col gap-1 pl-7">
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                      {t('workout.pasteNotesEditSets')}
-                    </span>
-                    <Input
-                      value={line.setsText}
-                      onChange={(e) =>
-                        setSetsEdits((cur) => ({ ...cur, [line.id]: e.target.value }))
-                      }
-                      aria-label={t('workout.pasteNotesEditSets')}
-                      className="h-9 font-mono text-sm tabular-nums"
-                    />
-                  </label>
-
-                  {line.unreadable ? (
-                    <p className="flex items-center gap-1.5 pl-7 text-xs text-destructive" role="alert">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      {t('workout.pasteNotesUnreadable')}
-                    </p>
-                  ) : line.hasSuspectValues ? (
-                    <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-500">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      {t('workout.pasteNotesSuspect')}
-                    </p>
-                  ) : line.confidence === 'fuzzy' && overrides[line.id] === undefined ? (
-                    <p className="pl-7 text-xs text-muted-foreground">
-                      {t('workout.pasteNotesFuzzy')}
-                    </p>
-                  ) : null}
-                </li>
-              );
-            })}
+            {parsedLines.map(renderLineItem)}
           </ul>
         )}
 
@@ -351,10 +514,15 @@ export function QuickPasteWorkoutSheet({
             onClick={() => void onSubmit()}
           >
             <Check className="h-4 w-4" />
-            {t('workout.pasteNotesSave', {
-              sets: totalSets,
-              exercises: selectedLines.length,
-            })}
+            {isMultiSession
+              ? t('workout.pasteNotesSaveMulti', {
+                  workouts: activeSessionCount,
+                  sets: totalSets,
+                })
+              : t('workout.pasteNotesSave', {
+                  sets: totalSets,
+                  exercises: selectedLines.length,
+                })}
           </Button>
         </div>
       </div>

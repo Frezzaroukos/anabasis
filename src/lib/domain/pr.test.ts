@@ -88,6 +88,26 @@ describe('candidatesFromSet', () => {
     expect(c.find((x) => x.type === 'max_reps')?.value).toBe(8);
     expect(c.find((x) => x.type === 'e1rm')?.value).toBeCloseTo(126.67, 1);
   });
+
+  it('μισή επανάληψη (<1 rep, π.χ. 0.5) ΔΕΝ βγάζει max_weight / e1rm / total_load / rep_equivalent PR', () => {
+    const c = candidatesFromSet(
+      baseSet({ weight_kg: 100, bodyweight_kg: 82, reps: 0.5 }),
+      { bodyweightExercise: true },
+    );
+    const types = c.map((x) => x.type);
+    expect(types).not.toContain('max_weight');
+    expect(types).not.toContain('e1rm');
+    expect(types).not.toContain('max_total_load');
+    expect(types).not.toContain('e1rm_total');
+    expect(types).not.toContain('relative_strength');
+    expect(types).not.toContain('rep_equivalent');
+  });
+
+  it('2.5 επαναλήψεις (≥1 rep) βγάζουν κανονικά max_weight + e1rm', () => {
+    const c = candidatesFromSet(baseSet({ weight_kg: 80, reps: 2.5 }));
+    expect(c.find((x) => x.type === 'max_weight')?.value).toBe(80);
+    expect(c.find((x) => x.type === 'e1rm')?.value).toBeCloseTo(86.67, 1);
+  });
 });
 
 describe('isNewPR', () => {
