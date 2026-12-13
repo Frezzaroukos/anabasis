@@ -86,7 +86,7 @@ which is why they are the easiest things to test.
 no measurement behind it is misleading, not neutral. No default goals are
 seeded — a goal the user did not set is not a goal.
 
-**Testing where it pays.** 580+ tests (525 frontend + Rust backend) concentrated on migrations, the goal
+**Testing where it pays.** 1143 tests (frontend + Rust backend) concentrated on migrations, the goal
 window calculator (pure, with an injectable clock, so "the week starts on
 Monday" does not depend on the day CI runs), PR detection, the card-order
 resolver, and the sync engine (push/pull cursors, epoch handling, last-write-wins
