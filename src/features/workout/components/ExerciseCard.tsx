@@ -205,6 +205,46 @@ export function ExerciseCard({
     }
   };
 
+  /** 1-tap καταγραφή από την προηγούμενη προπόνηση (όταν δεν έχει μπει ακόμα κανένα σετ σήμερα). */
+  const canLogPrevious =
+    visibleSets.length === 0 &&
+    last != null &&
+    (isHold ? last.hold_seconds != null && last.hold_seconds > 0 : last.reps != null && last.reps > 0);
+
+  const previousCompact = (() => {
+    if (!canLogPrevious || !last) return null;
+    if (isHold && last.hold_seconds != null) return `${last.hold_seconds}s`;
+    const load =
+      last.weight_kg != null
+        ? formatWeight(last.weight_kg, unit, { withUnit: true })
+        : t('workout.bodyweight');
+    return `${load} × ${last.reps}`;
+  })();
+
+  const onLogPrevious = async () => {
+    if (!canLogPrevious || !last || repeatBusy) return;
+    setRepeatBusy(true);
+    try {
+      const res = await queries.addSet({
+        workout_id: workoutId,
+        exercise_id: exercise.id,
+        weight_kg: last.weight_kg,
+        bodyweight_kg: setBodyweight,
+        reps: isHold ? null : last.reps,
+        hold_seconds: isHold ? last.hold_seconds : null,
+        set_type: 'normal',
+        group_id: null,
+        is_warmup: false,
+        is_failure: false,
+        notes: null,
+      });
+      logged(res.newPRs.length);
+      autoRest(false);
+    } finally {
+      setRepeatBusy(false);
+    }
+  };
+
   /** 1-tap έναρξη drop set: συνδέει το τελευταίο σετ αν δεν έχει ήδη group_id και ανοίγει τη φόρμα. */
   const onStartDropSet = async () => {
     // Πρώτα το UI (σύγχρονα) — αλλιώς το remount της φόρμας μετά το await
@@ -264,6 +304,14 @@ export function ExerciseCard({
             aria-hidden
           />
           <span className="min-w-0 truncate text-sm font-medium">{exercise.name}</span>
+          {target?.group_key && (
+            <span
+              className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-primary"
+              title={t('workout.programGroup', { key: target.group_key })}
+            >
+              {target.group_key}
+            </span>
+          )}
           {targetLabel && (
             <span className="shrink-0 rounded-full bg-elevated px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
               {targetLabel}
@@ -328,6 +376,12 @@ export function ExerciseCard({
       </header>
 
       <RungCelebration active={prCount > 0} className="absolute -right-1 -top-1 z-10 h-11 w-11" />
+
+      {target?.notes && (
+        <p className="border-t border-border/40 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
+          {target.notes}
+        </p>
+      )}
 
       {needsBodyweight && (
         <button
@@ -412,7 +466,9 @@ export function ExerciseCard({
                   .map((s) => {
                     const repsLabel =
                       s.reps == null
-                        ? 'max'
+                        ? s.setType === 'failure'
+                          ? 'fail'
+                          : 'max'
                         : isHold
                           ? `${s.reps}s`
                           : `${s.reps}`;
@@ -425,7 +481,9 @@ export function ExerciseCard({
                         ? ' ↓'
                         : s.setType === 'amrap'
                           ? ' AMRAP'
-                          : '';
+                          : s.setType === 'failure'
+                            ? ' FAIL'
+                            : '';
                     return `${base}${tag}`;
                   })
                   .join('  ·  ')}{' '}
@@ -500,6 +558,18 @@ export function ExerciseCard({
               <Plus className="h-4 w-4" />
               {t('workout.addSet')}
             </Button>
+            {previousCompact && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={repeatBusy}
+                onClick={() => void onLogPrevious()}
+                className="font-mono text-xs tabular-nums"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {t('workout.logPreviousSet', { value: previousCompact })}
+              </Button>
+            )}
             {latestSet && (
               <Button
                 variant="ghost"

@@ -134,6 +134,8 @@
     "discardAnyConfirmDesc": "This deletes the active session and any sets already logged. This cannot be undone.",
     "duplicateSet": "Repeat set",
     "repeatLastSet": "+1 same",
+    "logPreviousSet": "Log {{value}}",
+    "programGroup": "Group {{key}}",
     "addDropSet": "+ Drop set",
     "removeExercise": "Remove exercise",
     "moveSet": "Move to another exercise",
@@ -1094,7 +1096,10 @@
       "desc": "Anabasis is a training log, not medical or coaching advice. Warm up, progress gradually, and stop if something hurts. If you have a health condition, check with a professional first. By starting you accept the Terms and acknowledge this."
     },
     "back": "Back",
-    "createAccount": "Create account"
+    "createAccount": "Create account",
+    "quickSetupUnits": "Weight unit",
+    "quickSetupProgram": "Optional starter routine",
+    "quickSetupNone": "None (start blank)"
   },
   "plate": {
     "target": "Target",

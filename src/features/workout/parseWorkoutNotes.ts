@@ -206,19 +206,35 @@ const ALIAS_RULES_SRC: Array<{ patterns: RegExp[]; targets: string[] }> = [
     targets: ['overhead press', 'shoulder press'],
   },
   {
+    patterns: [/\bmachine\s*shoulder\s*press\b/, /\bshrouded\s*pres\b/],
+    targets: ['machine shoulder press', 'shoulder press', 'overhead press'],
+  },
+  {
+    patterns: [/\b(?:db|dumbbells?|dumbells?)\s*shoulder\s*press\b/],
+    targets: ['dumbbell shoulder press', 'shoulder press', 'overhead press'],
+  },
+  {
     patterns: [/\bshoulder\s*press\b/, /\bπιεσεις\s*ωμων/],
-    targets: ['shoulder press', 'overhead press'],
+    targets: ['shoulder press', 'overhead press', 'dumbbell shoulder press'],
+  },
+  {
+    patterns: [/\bincline\s*(?:db|dumbbells?|dumbells?)\s*(?:bench|press)\b/],
+    targets: ['incline dumbbell press', 'incline bench press'],
   },
   {
     patterns: [/\bincline\s*(?:bench|press)?\b/, /\bεπικλινης/],
     targets: ['incline bench press'],
   },
   {
+    patterns: [/\b(?:db|dumbbells?|dumbells?)\s*bench(?:\s*press)?\b/],
+    targets: ['dumbbell bench press', 'bench press'],
+  },
+  {
     patterns: [/\bbench(?:\s*press)?\b/, /\bbp\b/, /\bπαγκος/],
     targets: ['bench press'],
   },
   {
-    patterns: [/\bhammer\s*curls?\b/],
+    patterns: [/\bhammer\s*curls?\b/, /\bhamer\s*curls?\b/],
     targets: ['hammer curls', 'biceps curls'],
   },
   {
@@ -226,12 +242,36 @@ const ALIAS_RULES_SRC: Array<{ patterns: RegExp[]; targets: string[] }> = [
     targets: ['reverse curls'],
   },
   {
+    patterns: [/\bpreacher\s*curls?\b/],
+    targets: ['preacher curl', 'biceps curls'],
+  },
+  {
     patterns: [/\bbiceps?(?:\s*curls?)?\b/, /\bδικεφαλ/],
     targets: ['biceps curls'],
   },
   {
+    patterns: [/\btriceps?\s*(?:pushdown|pressdown)\b/, /\bpushdowns?\b/],
+    targets: ['triceps pushdown (cable)', 'triceps extension'],
+  },
+  {
+    patterns: [/\btriceps?\s*one\s*arm\b/, /\bone\s*arm\s*(?:overhead\s*)?triceps?\b/],
+    targets: ['overhead triceps extension (db, 1-arm)', 'triceps extension'],
+  },
+  {
+    patterns: [/\btriceps?\s*two\s*arms?\b/, /\btwo\s*arms?\s*(?:overhead\s*)?triceps?\b/],
+    targets: ['overhead triceps extension (db, 2-arm)', 'triceps extension'],
+  },
+  {
     patterns: [/\btriceps?\b/, /\btri\b/, /\bτρικεφαλ/],
     targets: ['triceps extension'],
+  },
+  {
+    patterns: [/\b(?:forearm|wrist)\s*curls?\b/, /\bπηχ/],
+    targets: ['forearm curls', 'cable wrist curl'],
+  },
+  {
+    patterns: [/\bshadow\s*boxing\b/],
+    targets: ['shadow boxing'],
   },
   {
     patterns: [/\b(?:planche|blanche|πλανς)/],
@@ -444,13 +484,17 @@ export function matchExerciseName(
   if (exact) return { exercise: exact.ex, confidence: 'exact', forceBodyweight };
 
   // 2. Alias rules (handles abbreviations, Greek names, typos like Blanche → Planche Raise)
+  // Προηγούνται τα exact matches σε όλα τα targets του κανόνα πριν από substring fallback
+  // (ώστε «Πιέσεις ώμων» να προτιμά exact «Overhead Press» αντί για substring «Dumbbell Shoulder Press»).
   for (const rule of ALIAS_RULES) {
     if (rule.patterns.some((re) => re.test(norm))) {
       for (const target of rule.targets) {
-        const hit =
-          indexed.find((item) => item.norm === target) ??
-          indexed.find((item) => item.norm.includes(target));
-        if (hit) return { exercise: hit.ex, confidence: 'alias', forceBodyweight };
+        const exactHit = indexed.find((item) => item.norm === target);
+        if (exactHit) return { exercise: exactHit.ex, confidence: 'alias', forceBodyweight };
+      }
+      for (const target of rule.targets) {
+        const subHit = indexed.find((item) => item.norm.includes(target));
+        if (subHit) return { exercise: subHit.ex, confidence: 'alias', forceBodyweight };
       }
     }
   }

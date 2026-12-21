@@ -160,7 +160,24 @@ pub async fn consume(
     Ok(Json(resp))
 }
 
-/// SMTP relay (STARTTLS) — ένα transport για login και password reset.
+/// Port 465 uses implicit TLS (SMTPS); 587/2525/other ports use STARTTLS.
+fn uses_implicit_tls(port: u16) -> bool {
+    port == 465
+}
+
+fn build_mailer(cfg: &EmailConfig) -> Result<AsyncSmtpTransport<Tokio1Executor>, AppError> {
+    let creds = Credentials::new(cfg.username.clone(), cfg.password.clone());
+    let builder = if uses_implicit_tls(cfg.port) {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(&cfg.host)
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&cfg.host)
+    }
+    .map_err(|e| AppError::internal(format!("SMTP relay error: {e}")))?;
+
+    Ok(builder.port(cfg.port).credentials(creds).build())
+}
+
+/// SMTP relay (implicit TLS για port 465, STARTTLS για 587/λοιπά) — ένα transport για login και password reset.
 async fn send_mail(
     cfg: &EmailConfig,
     to: &str,
@@ -183,13 +200,7 @@ async fn send_mail(
         .multipart(MultiPart::alternative_plain_html(text, html))
         .map_err(|e| AppError::internal(format!("Αποτυχία σύνθεσης email: {e}")))?;
 
-    let creds = Credentials::new(cfg.username.clone(), cfg.password.clone());
-    let mailer: AsyncSmtpTransport<Tokio1Executor> =
-        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&cfg.host)
-            .map_err(|e| AppError::internal(format!("SMTP relay error: {e}")))?
-            .port(cfg.port)
-            .credentials(creds)
-            .build();
+    let mailer = build_mailer(cfg)?;
 
     mailer
         .send(message)
@@ -242,4 +253,33 @@ pub(crate) async fn send_password_reset_email(
          <p style=\"color:#999;font-size:12px\">Αν δεν το ζήτησες εσύ, αγνόησέ το.</p></div>"
     );
     send_mail(cfg, to, "Επαναφορά κωδικού στο Anabasis", text, html).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_cfg(port: u16) -> EmailConfig {
+        EmailConfig {
+            host: "smtp.gmail.com".to_string(),
+            port,
+            username: "user@example.com".to_string(),
+            password: "secret".to_string(),
+            from: "Anabasis <user@example.com>".to_string(),
+            public_url: "https://anabasis.axonos.dev".to_string(),
+        }
+    }
+
+    #[test]
+    fn port_465_uses_implicit_tls_and_587_uses_starttls() {
+        assert!(uses_implicit_tls(465));
+        assert!(!uses_implicit_tls(587));
+        assert!(!uses_implicit_tls(2525));
+    }
+
+    #[test]
+    fn build_mailer_accepts_both_465_and_587() {
+        assert!(build_mailer(&sample_cfg(465)).is_ok());
+        assert!(build_mailer(&sample_cfg(587)).is_ok());
+    }
 }

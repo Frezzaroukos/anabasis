@@ -8,8 +8,17 @@ import { Logo, Wordmark } from '@/components/Logo';
 import { cn } from '@/lib/utils';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { setSafetyAck } from '@/lib/safety';
+import { PROGRAM_TEMPLATES } from '@/lib/programTemplates';
+import { createProgramFromTemplate, updateSettings } from '@/lib/db/queries';
+import type { WeightUnit } from '@/lib/db/types';
 
 import { ONBOARDING_STORAGE_KEY, hasOnboarded } from '@/lib/onboarding';
+
+const STARTER_TEMPLATE_IDS = new Set([
+  'full-body-5x5',
+  'upper-lower',
+  'calisthenics-foundations',
+]);
 
 export { ONBOARDING_STORAGE_KEY };
 
@@ -29,8 +38,12 @@ export function OnboardingOverlay() {
   const [slide, setSlide] = useState(0);
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [selectedUnit, setSelectedUnit] = useState<WeightUnit>('kg');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   useFocusTrap(containerRef, !dismissed);
+
+  const starterTemplates = PROGRAM_TEMPLATES.filter((tpl) => STARTER_TEMPLATE_IDS.has(tpl.id));
 
   useEffect(() => {
     if (dismissed) return;
@@ -51,6 +64,18 @@ export function OnboardingOverlay() {
     }
     // Το τελευταίο slide είναι το health-disclaimer· η ολοκλήρωση = αποδοχή.
     setSafetyAck();
+    if (selectedUnit !== 'kg') {
+      void updateSettings({ weight_unit: selectedUnit }).catch(() => {});
+    }
+    if (selectedTemplateId) {
+      const tpl = starterTemplates.find((item) => item.id === selectedTemplateId);
+      if (tpl) {
+        void createProgramFromTemplate({
+          name: t(tpl.nameKey),
+          exercises: tpl.exercises,
+        }).catch(() => {});
+      }
+    }
     setDismissed(true);
   };
 
@@ -192,6 +217,69 @@ export function OnboardingOverlay() {
             <p className="mt-5 max-w-md text-sm leading-6 text-muted-foreground sm:mt-6 sm:text-base sm:leading-7">
               {current.desc}
             </p>
+            {isLast && (
+              <div className="mt-5 max-w-md space-y-3 rounded-xl border border-border/80 bg-card/60 p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t('onboarding.quickSetupUnits')}
+                  </span>
+                  <div className="flex gap-1 rounded-md bg-elevated p-0.5">
+                    {(['kg', 'lb'] as const).map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => setSelectedUnit(u)}
+                        aria-pressed={selectedUnit === u}
+                        className={cn(
+                          'rounded px-3 py-1 font-mono text-xs font-medium uppercase transition-colors',
+                          selectedUnit === u
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-muted-foreground">
+                    {t('onboarding.quickSetupProgram')}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTemplateId(null)}
+                      aria-pressed={selectedTemplateId === null}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1.5 text-xs transition-colors',
+                        selectedTemplateId === null
+                          ? 'border-primary bg-primary/10 font-medium text-primary'
+                          : 'border-border bg-background/60 text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {t('onboarding.quickSetupNone')}
+                    </button>
+                    {starterTemplates.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setSelectedTemplateId(tpl.id)}
+                        aria-pressed={selectedTemplateId === tpl.id}
+                        className={cn(
+                          'rounded-md border px-2.5 py-1.5 text-xs transition-colors',
+                          selectedTemplateId === tpl.id
+                            ? 'border-primary bg-primary/10 font-medium text-primary'
+                            : 'border-border bg-background/60 text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {t(tpl.nameKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="mt-8 flex flex-wrap items-center gap-3 sm:mt-10">
               {slide > 0 && (
                 <Button size="lg" variant="outline" className="w-full sm:w-auto" onClick={prev}>

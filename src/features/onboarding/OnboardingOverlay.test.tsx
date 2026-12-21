@@ -113,4 +113,17 @@ describe('OnboardingOverlay', () => {
     expect(screen.getAllByText('ΣΚΑΛΙ 01').length).toBeGreaterThan(0);
     expect(screen.getByText('ΥΨΟΜΕΤΡΟ')).toBeTruthy();
   });
+
+  it('προσφέρει επιλογή μονάδας (kg/lb) και προαιρετικό starter routine στο τελευταίο βήμα', () => {
+    render(wrap(<OnboardingOverlay />));
+    fireEvent.click(screen.getByLabelText('Anabasis 4'));
+    const lbBtn = screen.getByRole('button', { name: 'lb' });
+    fireEvent.click(lbBtn);
+    expect(lbBtn.getAttribute('aria-pressed')).toBe('true');
+    const starterBtn = screen.getByRole('button', { name: en.templates.calisthenics.name });
+    fireEvent.click(starterBtn);
+    expect(starterBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByText('Start'));
+    expect(window.localStorage.getItem(ONBOARDING_STORAGE_KEY)).toBe('1');
+  });
 });

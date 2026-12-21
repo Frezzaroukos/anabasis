@@ -227,4 +227,65 @@ describe('ExerciseCard — entry friction', () => {
     await waitFor(async () => expect(await db.sets.where('workout_id').equals(workout.id).count()).toBe(1));
     expect(remainingSeconds()).toBe(0);
   });
+
+  it('δείχνει target.notes, group badge και 1-tap Log previous σε κλειστή κάρτα προγράμματος', async () => {
+    const prior = await startWorkout('strength');
+    await addSet({
+      workout_id: prior.id,
+      exercise_id: squat.id,
+      weight_kg: 115,
+      bodyweight_kg: null,
+      reps: 2,
+      hold_seconds: null,
+    });
+    await endWorkout(prior.id);
+
+    const workout = await startWorkout('strength');
+    render(
+      wrap(
+        <ToastProvider>
+          <ExerciseCard
+            exercise={squat}
+            workoutId={workout.id}
+            sets={[]}
+            bodyweightKg={null}
+            weighted
+            startCollapsed
+            target={{
+              id: 'pe-1',
+              program_id: 'p-1',
+              program_day_id: null,
+              exercise_id: squat.id,
+              position: 1,
+              target_sets: 4,
+              target_reps: null,
+              target_weight_kg: null,
+              target_hold_seconds: null,
+              set_type: 'normal',
+              group_key: 'A',
+              notes: 'Ramp 90–100kg → working 115kg',
+              created_at: '',
+              updated_at: '',
+            }}
+            onWeightedChange={vi.fn()}
+            chain={null}
+            onChainChange={vi.fn()}
+          />
+        </ToastProvider>,
+      ),
+    );
+
+    expect(screen.getByText('Ramp 90–100kg → working 115kg')).toBeTruthy();
+    expect(screen.getByText('A')).toBeTruthy();
+
+    const quickBtn = await screen.findByRole('button', { name: /Log 115 kg × 2/i });
+    fireEvent.click(quickBtn);
+
+    await waitFor(async () => {
+      const sets = await db.sets.where('workout_id').equals(workout.id).toArray();
+      expect(sets).toHaveLength(1);
+      expect(sets[0]!.weight_kg).toBe(115);
+      expect(sets[0]!.reps).toBe(2);
+    });
+  });
 });

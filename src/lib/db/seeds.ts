@@ -560,6 +560,63 @@ export const SEED_EXERCISES: Exercise[] = [
     updated_at: NOW,
     deleted_at: null,
   },
+  ...(
+    [
+      // Push variations (33–46)
+      [33, 'Dumbbell Bench Press', 'push', 'compound', ['dumbbell', 'bench'], true, false, 'kg'],
+      [34, 'Incline Dumbbell Press', 'push', 'compound', ['dumbbell', 'bench'], true, false, 'kg'],
+      [35, 'Dumbbell Shoulder Press', 'push', 'compound', ['dumbbell', 'bench'], true, false, 'kg'],
+      [36, 'Machine Shoulder Press', 'push', 'compound', ['machine'], true, false, 'kg'],
+      [37, 'Arnold Press', 'push', 'compound', ['dumbbell'], true, false, 'kg'],
+      [38, 'Cable Lateral Raise', 'push', 'isolation', ['cable'], true, false, 'kg'],
+      [39, 'Triceps Pushdown (Cable)', 'push', 'isolation', ['cable'], true, false, 'kg'],
+      [40, 'Overhead Triceps Extension (DB, 1-Arm)', 'push', 'isolation', ['dumbbell'], true, false, 'kg'],
+      [41, 'Overhead Triceps Extension (DB, 2-Arm)', 'push', 'isolation', ['dumbbell'], true, false, 'kg'],
+      [42, 'Skull Crushers', 'push', 'isolation', ['ez-bar', 'bench'], true, false, 'kg'],
+      [43, 'Cable Chest Fly', 'push', 'isolation', ['cable'], true, false, 'kg'],
+      [44, 'Pec Deck', 'push', 'isolation', ['machine'], true, false, 'kg'],
+      [45, 'Pseudo Planche Push-ups', 'push', 'compound', ['floor', 'parallettes'], true, true, 'reps'],
+      [46, 'Archer Push-ups', 'push', 'compound', ['floor'], false, true, 'reps'],
+      // Pull variations (47–55)
+      [47, 'One-Arm Dumbbell Row', 'pull', 'compound', ['dumbbell', 'bench'], true, false, 'kg'],
+      [48, 'Seated Cable Row', 'pull', 'compound', ['cable'], true, false, 'kg'],
+      [49, 'T-Bar Row', 'pull', 'compound', ['barbell'], true, false, 'kg'],
+      [50, 'Neutral-Grip Pull-ups', 'pull', 'compound', ['pull-up bar'], true, true, 'reps'],
+      [51, 'Preacher Curl', 'pull', 'isolation', ['ez-bar', 'bench'], true, false, 'kg'],
+      [52, 'Incline Dumbbell Curl', 'pull', 'isolation', ['dumbbell', 'bench'], true, false, 'kg'],
+      [53, 'Cable Biceps Curl', 'pull', 'isolation', ['cable'], true, false, 'kg'],
+      [54, 'Rear Delt Cable Fly', 'pull', 'isolation', ['cable'], true, false, 'kg'],
+      [55, 'Cable Wrist Curl', 'pull', 'isolation', ['cable'], true, false, 'kg'],
+      // Legs variations (56–61)
+      [56, 'Leg Press', 'legs', 'compound', ['machine'], true, false, 'kg'],
+      [57, 'Hack Squat', 'legs', 'compound', ['machine'], true, false, 'kg'],
+      [58, 'Hip Thrust', 'legs', 'compound', ['barbell', 'bench'], true, false, 'kg'],
+      [59, 'Lying Leg Curl', 'legs', 'isolation', ['machine'], true, false, 'kg'],
+      [60, 'Seated Leg Curl', 'legs', 'isolation', ['machine'], true, false, 'kg'],
+      [61, 'Seated Calf Raise', 'legs', 'isolation', ['machine'], true, false, 'kg'],
+      // Core & Calisthenics Skills (62–66)
+      [62, 'Cable Crunch', 'core', 'isolation', ['cable'], true, false, 'kg'],
+      [63, 'Toes to Bar', 'core', 'compound', ['pull-up bar'], true, true, 'reps'],
+      [64, 'Dragon Flag', 'core', 'skill', ['bench'], false, true, 'reps'],
+      [65, 'Side Plank', 'core', 'isolation', ['floor'], false, true, 'sec'],
+      [66, 'Back Lever', 'pull', 'skill', ['rings', 'bar'], false, true, 'sec'],
+    ] as const
+  ).map(([n, name, category, movement_type, equipment, is_weighted, is_bodyweight, default_unit]): Exercise => ({
+    id: `ex-00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    user_id: null,
+    name,
+    category,
+    movement_type,
+    equipment: [...equipment],
+    is_weighted,
+    is_bodyweight,
+    default_unit,
+    notes: null,
+    is_archived: false,
+    created_at: NOW,
+    updated_at: NOW,
+    deleted_at: null,
+  })),
 ];
 
 /* ─────────── Skills (8 starters) ─────────── */
