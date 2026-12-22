@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import en from '@/i18n/en.json';
 import { AppBootContext } from '@/app/BootContext';
+import { ONBOARDING_STORAGE_KEY } from '@/lib/onboarding';
 import { AppShell } from './AppShell';
 
 vi.mock('@/hooks/useActiveWorkout', () => ({ useActiveWorkout: () => null }));
@@ -68,4 +69,40 @@ describe('AppShell boot rendering', () => {
     const main = screen.getByRole('main');
     expect(main.id).toBe('main');
   });
+});
+
+describe('AppShell onboarding', () => {
+  afterEach(() => window.localStorage.removeItem(ONBOARDING_STORAGE_KEY));
+
+  function renderAt(path: string) {
+    window.localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+    return render(
+      <I18nextProvider i18n={i18next}>
+        <AppBootContext.Provider value>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="*" element={<Link to="/elsewhere">Leave page</Link>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </AppBootContext.Provider>
+      </I18nextProvider>,
+    );
+  }
+
+  it.each(['/settings/account', '/settings/account/', '/reset-password'])(
+    'δεν καλύπτει το %s, εμφανίζεται μόλις φύγεις από εκεί',
+    async (path) => {
+      renderAt(path);
+      const link = await screen.findByRole('link', { name: 'Leave page' });
+      // Δώσε χρόνο στο lazy chunk: χωρίς την εξαίρεση θα είχε εμφανιστεί.
+      await import('@/features/onboarding/OnboardingOverlay');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      fireEvent.click(link);
+      expect(await screen.findByRole('dialog')).toBeTruthy();
+    },
+  );
 });

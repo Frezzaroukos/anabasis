@@ -37,6 +37,13 @@ const ActiveWorkoutView = lazy(() =>
   })),
 );
 
+/**
+ * Σελίδες σύνδεσης/επαναφοράς κωδικού: όποιος έρχεται εδώ (συχνά από link σε
+ * email, σε νέα συσκευή) θέλει να μπει στον λογαριασμό του. Το onboarding
+ * περιμένει μέχρι να φύγει από αυτές.
+ */
+const ONBOARDING_EXEMPT_PATHS = new Set(['/settings/account', '/reset-password']);
+
 /** Διακριτικό placeholder όσο φορτώνει ένα lazy route chunk. */
 function PageFallback() {
   return (
@@ -55,6 +62,8 @@ export function AppShell() {
   // key ανά διαδρομή → το boundary ξεκαθαρίζει το σφάλμα όταν αλλάζεις σελίδα,
   // αλλιώς μια σπασμένη σελίδα θα έμενε σπασμένη και μετά την πλοήγηση.
   const { pathname, hash } = useLocation();
+
+  const onboardingExempt = ONBOARDING_EXEMPT_PATHS.has(pathname.replace(/\/+$/, ''));
 
   useEffect(() => {
     if (!hash && (window.scrollX !== 0 || window.scrollY !== 0)) window.scrollTo(0, 0);
@@ -124,7 +133,7 @@ export function AppShell() {
             <ActiveWorkoutView workout={active} />
           </Suspense>
         )}
-        {showOnboarding && (
+        {showOnboarding && !onboardingExempt && (
           <Suspense fallback={null}>
             <OnboardingOverlay />
           </Suspense>
