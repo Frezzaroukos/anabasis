@@ -5,10 +5,16 @@ import { I18nextProvider } from 'react-i18next';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import en from '@/i18n/en.json';
 import { AppBootContext } from '@/app/BootContext';
-import { ONBOARDING_STORAGE_KEY } from '@/lib/onboarding';
 import { AppShell } from './AppShell';
 
 vi.mock('@/hooks/useActiveWorkout', () => ({ useActiveWorkout: () => null }));
+
+// Mock αντί για localStorage: σε νεότερο Node το window.localStorage λείπει στα tests.
+const onboarding = vi.hoisted(() => ({ done: true }));
+vi.mock('@/lib/onboarding', () => ({
+  ONBOARDING_STORAGE_KEY: 'anabasis.onboarded',
+  hasOnboarded: () => onboarding.done,
+}));
 
 beforeAll(async () => {
   if (!i18next.isInitialized) {
@@ -72,10 +78,12 @@ describe('AppShell boot rendering', () => {
 });
 
 describe('AppShell onboarding', () => {
-  afterEach(() => window.localStorage.removeItem(ONBOARDING_STORAGE_KEY));
+  afterEach(() => {
+    onboarding.done = true;
+  });
 
   function renderAt(path: string) {
-    window.localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+    onboarding.done = false;
     return render(
       <I18nextProvider i18n={i18next}>
         <AppBootContext.Provider value>
