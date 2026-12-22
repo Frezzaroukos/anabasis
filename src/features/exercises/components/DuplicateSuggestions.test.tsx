@@ -1,12 +1,16 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
 import { db } from '@/lib/db';
 import { setCurrentUserId } from '@/lib/db/session';
 import { addSet, createExercise, startWorkout } from '@/lib/db/queries';
+import * as exerciseMerge from '@/lib/db/exerciseMerge';
 import { DuplicateSuggestions } from './DuplicateSuggestions';
+
+// Spy που καλεί την πραγματική ένωση, ώστε το test να περιμένει το promise της.
+vi.mock('@/lib/db/exerciseMerge', { spy: true });
 
 /**
  * Το panel προτείνει διπλότυπα (ίδιο κανονικοποιημένο όνομα) και ενώνει με
@@ -66,13 +70,18 @@ describe('DuplicateSuggestions', () => {
     const confirmBtns = screen.getAllByRole('button', { name: en.exercises.duplicates.merge });
     fireEvent.click(confirmBtns[confirmBtns.length - 1]!);
 
-    // Ο `confirmMerge` τρέχει async· το `finally` του (setBusy/setPending/setImpact)
-    // πρέπει να ολοκληρωθεί ΜΕΣΑ στο test, αλλιώς τρέχει μετά το teardown και το
-    // setState σκάει με «window is not defined». Περίμενε να κλείσει το dialog —
-    // κλείνει μόνο αφού εκτελεστεί το `finally` (setPending(null)).
-    await waitFor(() =>
-      expect(screen.queryByText(/Merge duplicates into/)).toBeNull(),
-    );
+    // Ο `confirmMerge` τρέχει async και το `finally` του κάνει setState· αν μείνει
+    // για μετά το teardown σκάει με «window is not defined». Το κλείσιμο του dialog
+    // ΔΕΝ αρκεί: το panel εξαφανίζεται μόλις αρχειοθετηθεί η πηγή, ενώ η ένωση
+    // κάνει ακόμα recompute τα PR. Περίμενε το ίδιο το promise της ένωσης.
+    const mergeSpy = vi.mocked(exerciseMerge.mergeExercises);
+    await waitFor(() => expect(mergeSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await mergeSpy.mock.results[0]!.value;
+      // Ένα macrotask ώστε να τρέξει και το `finally` του confirmMerge.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText(/Merge duplicates into/)).toBeNull();
 
     // Μία από τις δύο αρχειοθετείται και τα σετ μαζεύονται σε μία.
     await waitFor(async () => {
