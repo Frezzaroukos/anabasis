@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAppBootReady } from '@/app/BootContext';
 import { PageFallback } from '@/app/PageFallback';
@@ -58,11 +58,17 @@ export function RootLayout() {
   return <NoAccess open={opensWithoutPlan(pathname)} ready={ready} />;
 }
 
+/** Το landing δεν αποθηκεύεται στη συσκευή: αν δεν απαντά, ανοίγει η σύνδεση αντί για σελίδα λάθους. */
 function ToLanding() {
+  const [unreachable, setUnreachable] = useState(false);
   useEffect(() => {
-    window.location.replace(landingPath());
+    const landing = landingPath();
+    fetch(landing, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then(
+      () => window.location.replace(landing),
+      () => setUnreachable(true),
+    );
   }, []);
-  return <PageFallback />;
+  return unreachable ? <Navigate to="/login" replace /> : <PageFallback />;
 }
 
 function NoAccess({ open, ready }: { open: boolean; ready: boolean }) {

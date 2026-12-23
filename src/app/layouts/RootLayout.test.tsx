@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import type { Account } from '@/lib/api/types';
 import type { Workout } from '@/lib/db/types';
@@ -39,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.location = originalLocation;
+  vi.unstubAllGlobals();
 });
 
 function open(path: string) {
@@ -57,15 +58,23 @@ const expired = () =>
   testAccount({ access: { allowed: false, level: 'expired', until: '2026-12-01T00:00:00.000Z' } });
 
 describe('επισκέπτης', () => {
-  it('στη ρίζα βλέπει το landing', () => {
+  it('στη ρίζα βλέπει το landing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response()));
     open('/');
-    expect(window.location.replace).toHaveBeenCalledWith('/en/');
+    await waitFor(() => expect(window.location.replace).toHaveBeenCalledWith('/en/'));
   });
 
   it('στην εγκατεστημένη εφαρμογή βλέπει τη σύνδεση, όχι διαφήμιση', () => {
     state.installed = true;
     open('/');
     expect(at()).toBe('/login');
+    expect(window.location.replace).not.toHaveBeenCalled();
+  });
+
+  it('χωρίς δίκτυο βλέπει τη σύνδεση: το landing δεν υπάρχει στη συσκευή', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
+    open('/');
+    await waitFor(() => expect(at()).toBe('/login'));
     expect(window.location.replace).not.toHaveBeenCalled();
   });
 
