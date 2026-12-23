@@ -3,8 +3,8 @@ import { defineConfig } from 'vite';
 
 /** Η σελίδα «μετακομίσαμε» στο παλιό αντίγραφο του GitHub Pages. Βλ. pages/main.ts. */
 export default defineConfig({
-  root: path.resolve(__dirname, 'pages'),
+  root: path.resolve(import.meta.dirname, 'pages'),
   base: '/anabasis/',
-  resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
-  build: { outDir: path.resolve(__dirname, 'dist-pages'), emptyOutDir: true },
+  resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
+  build: { outDir: path.resolve(import.meta.dirname, 'dist-pages'), emptyOutDir: true },
 });
