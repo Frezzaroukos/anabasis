@@ -20,7 +20,9 @@ import {
   launchBrowser,
   serveApp,
   setRows,
+  reload,
   signIn,
+  visit,
 } from '../lib/app.mjs';
 import { ownExercises } from '../lib/demoData.mjs';
 
@@ -65,7 +67,7 @@ function contextOptions(width, height) {
 }
 
 async function startAdHocWorkout(page, title) {
-  await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/calendar`);
   await checkOverflow(page, 'calendar');
   await page.getByRole('button', { name: 'Add workout', exact: true }).click();
   const sheet = page.getByRole('dialog');
@@ -115,14 +117,14 @@ async function addWorkout(page) {
 async function flow1(page) {
   await addWorkout(page);
   await finishWorkout(page);
-  await page.goto(`${baseUrl}/history`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/history`);
   await expectText(page, 'E2E Smoke');
   await checkOverflow(page, 'history');
   return `saved ${page.url()}`;
 }
 
 async function openDetail(page) {
-  await page.goto(`${baseUrl}/history`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/history`);
   await page.getByText('E2E Smoke', { exact: false }).first().click();
   await page.waitForURL(/\/history\/[^/]+$/);
   await expectText(page, 'Back Squat');
@@ -135,7 +137,7 @@ async function flow2(page) {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText('65kg × 5', { exact: false }).first().waitFor({ state: 'visible' });
 
-  await page.reload({ waitUntil: 'networkidle' });
+  await reload(page);
   await expectText(page, '65kg × 5');
   await checkOverflow(page, 'workout detail');
   return 'weight edit persisted after reload';
@@ -163,7 +165,7 @@ async function flow3(page) {
 }
 
 async function flow4(page) {
-  await page.goto(`${baseUrl}/body`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/body`);
   await page.getByRole('textbox', { name: /^Weight/ }).fill('78.5');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expectText(page, 'Recent entries');
@@ -182,7 +184,7 @@ async function flow4(page) {
 }
 
 async function flow5(page) {
-  await page.goto(`${baseUrl}/settings/data`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/settings/data`);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Workouts (CSV)', exact: true }).click(),
@@ -204,7 +206,7 @@ async function flow5(page) {
 }
 
 async function flow6(page) {
-  await page.goto(`${baseUrl}/activities`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/activities`);
   await page.getByRole('button', { name: 'New activity', exact: true }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByLabel('Name', { exact: true }).fill('E2E Archery');
@@ -249,7 +251,7 @@ async function flow8(page) {
       month: d.getMonth(),
     };
   });
-  await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/calendar`);
   await page.getByRole('button', { name: 'Schedule session', exact: true }).click();
   let sheet = page.getByRole('dialog');
   await sheet.getByLabel('Title').fill('Plan Tomorrow');
@@ -284,14 +286,14 @@ async function flow8(page) {
   await checkOverflow(page, 'calendar planner');
 
   // Σημερινό planned → κύριο CTA «Start Plan Today» → Save → done.
-  await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/calendar`);
   await page.getByRole('button', { name: 'Schedule session', exact: true }).click();
   sheet = page.getByRole('dialog');
   await sheet.getByLabel('Title').fill('Plan Today');
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   await sheet.waitFor({ state: 'detached' });
 
-  await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/`);
   // Η Αρχική έχει πλέον ΕΝΑ κύριο CTA που ξεκινά το σημερινό planned
   // (StartWorkoutCta) — η παλιά κάρτα «Today in your plan» κρύβεται όταν
   // υπάρχει ένα μόνο planned.
@@ -304,14 +306,14 @@ async function flow8(page) {
   await addExercise(page, 'Back Squat');
   await logSet(page, 50, 5);
   await finishWorkout(page);
-  await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/calendar`);
   const row = page.getByText('Plan Today', { exact: false }).first().locator('xpath=ancestor::li');
   await row.getByText('Done', { exact: false }).waitFor({ state: 'visible' });
   return 'tomorrow planned created/edited/deleted; today planned started and done';
 }
 
 async function flow9(page) {
-  await page.goto(`${baseUrl}/goals`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/goals`);
   await checkOverflow(page, 'goals');
   await page.getByRole('button', { name: 'New goal', exact: true }).click();
   const sheet = page.getByRole('dialog');
@@ -328,7 +330,7 @@ async function flow9(page) {
 }
 
 async function flow10(page) {
-  await page.goto(`${baseUrl}/programs`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/programs`);
   await page.getByRole('button', { name: 'New program', exact: true }).click();
   await page.getByLabel('Name').fill('E2E Program');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -340,7 +342,7 @@ async function flow10(page) {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expectText(page, 'Built by the D4 e2e smoke.');
 
-  await page.goto(`${baseUrl}/programs`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/programs`);
   await checkOverflow(page, 'programs');
   await chooseAction(page, 'E2E Program', 'Duplicate');
   await page.waitForURL(/\/programs\/[^/]+$/);
@@ -349,7 +351,7 @@ async function flow10(page) {
 }
 
 async function flow11(page) {
-  await page.goto(`${baseUrl}/exercises`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/exercises`);
   await checkOverflow(page, 'exercises');
   await page.getByRole('button', { name: 'New exercise', exact: true }).click();
   let sheet = page.getByRole('dialog');
@@ -382,19 +384,22 @@ async function flow11(page) {
   await logSet(page, 40, 5);
   await finishWorkout(page);
 
-  await page.goto(`${baseUrl}/exercises`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/exercises`);
   await chooseAction(page, 'E2E History Lift', 'Edit exercise');
   sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: 'Delete exercise', exact: true }).click();
   confirm = page.getByRole('dialog', { name: 'Delete “E2E History Lift”?' });
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.waitFor({ state: 'detached' });
   await expectText(page, 'used in your history');
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
   await expectText(page, 'E2E History Lift');
   return 'no-history delete confirmed; history delete blocked';
 }
 
 async function flow12(page) {
-  await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/`);
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });

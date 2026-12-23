@@ -127,6 +127,9 @@ export async function signIn(context, { language = 'en', rows = {}, offline = fa
       return route.fulfill({ status: 404, json: { error: 'not_found', message: pathname } });
     },
   );
+  // Ο Firefox καμιά φορά δεν αναφέρει ότι τελείωσε το εικονίδιο της καρτέλας, και το «networkidle» δεν
+  // έρχεται ποτέ (2 στις 64 φορτώσεις). Καμία ροή δεν το κοιτάζει.
+  if (BROWSER === 'firefox') await context.route('**/favicon.svg*', (route) => route.abort());
   await context.addInitScript(
     ({ account, language }) => {
       localStorage.setItem('anabasis.auth', JSON.stringify({ token: 'demo', account }));
@@ -159,3 +162,19 @@ export async function chooseAction(page, name, action) {
 
 /** The sets of the open workout. Tapping one edits it. */
 export const setRows = (page) => page.getByRole('button', { name: /^#\d+ .*Edit$/ });
+
+/**
+ * Το παράθυρο που μόλις έκλεισε κάνει ένα βήμα πίσω στο ιστορικό (useOverlay)· αν μια φόρτωση
+ * ξεκινήσει πριν από αυτό, ο browser την ακυρώνει.
+ */
+const windowsClosed = (page) => page.waitForFunction(() => !history.state?.overlay);
+
+export async function visit(page, url) {
+  await windowsClosed(page);
+  await page.goto(url, { waitUntil: 'networkidle' });
+}
+
+export async function reload(page) {
+  await windowsClosed(page);
+  await page.reload({ waitUntil: 'networkidle' });
+}

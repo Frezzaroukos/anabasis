@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { launchBrowser, ROOT, serveApp, signIn } from '../lib/app.mjs';
+import { launchBrowser, ROOT, serveApp, signIn, visit } from '../lib/app.mjs';
 import { demoNow, demoRows } from '../lib/demoData.mjs';
 
 const FRONT_LEVER = '/skills/sk-00000000-0000-4000-8000-000000000002';
@@ -78,8 +78,8 @@ async function capture(browser, baseUrl, shot) {
   page.on('pageerror', (error) => {
     throw error;
   });
-  await page.goto(baseUrl, { waitUntil: 'networkidle' });
-  if (shot.path !== '/') await page.goto(baseUrl + shot.path, { waitUntil: 'networkidle' });
+  await visit(page, baseUrl);
+  if (shot.path !== '/') await visit(page, baseUrl + shot.path);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(400);
   const png = join(temp, `${shot.file.replaceAll('/', '_')}.png`);
@@ -95,7 +95,7 @@ async function linkPreview(browser, baseUrl) {
     reducedMotion: 'reduce',
   });
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/en/`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}/en/`);
   // Ό,τι πατιέται δεν έχει θέση σε εικόνα.
   await page.addStyleTag({
     content: '.top nav, .hero .button, .hero .note { display: none !important }',

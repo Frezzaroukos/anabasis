@@ -22,7 +22,9 @@ import {
   launchBrowser,
   serveApp,
   setRows,
+  reload,
   signIn,
+  visit,
 } from '../lib/app.mjs';
 
 const SHOTS = `/tmp/anabasis-e2e-flows/${BROWSER}`;
@@ -46,7 +48,7 @@ function contextOptions() {
 }
 
 async function goto(page, path) {
-  await page.goto(`${baseUrl}${path}`, { waitUntil: 'networkidle' });
+  await visit(page, `${baseUrl}${path}`);
 }
 
 async function expectText(page, text) {
@@ -135,7 +137,7 @@ async function flowEditWeight(page, state) {
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expectText(page, '77.5kg × 5');
 
-  await page.reload({ waitUntil: 'networkidle' });
+  await reload(page);
   await expectText(page, '77.5kg × 5');
   await checkOverflow(page, 'workout detail');
   return 'weight 77.5kg persisted after reload';
@@ -171,7 +173,7 @@ async function flowDeleteWorkout(page, state) {
   await page.waitForURL('**/history');
   await expectGone(page, state.workoutTitle);
 
-  await page.reload({ waitUntil: 'networkidle' });
+  await reload(page);
   const stillThere = await page.getByText(state.workoutTitle, { exact: false }).count();
   if (stillThere > 0) throw new Error('workout title still visible after reload');
   return 'workout deleted; gone after reload';
