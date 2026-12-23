@@ -9,74 +9,18 @@
  *   npm run e2e:perf
  *   PERF_SKIP_BUILD=1 PERF_OUT=/tmp/anabasis-perf-build node scripts/perf/seed-and-measure.mjs
  *
- * Builds with `vite build` into /tmp (never `npm run build`). Serves that
- * folder with `vite preview` on a free loopback port and kills only that
- * process. Playwright drives the browser. No live service is touched.
+ * The build, the local server and the signed-in account come from
+ * scripts/lib/app.mjs. No live service is touched.
  */
-import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
 import process from 'node:process';
-import { chromium } from 'playwright';
+import { launchBrowser, serveApp, signIn, USER_ID } from '../lib/app.mjs';
 
-const ROOT = resolve(import.meta.dirname, '../..');
-const VITE = join(ROOT, 'node_modules/vite/bin/vite.js');
 const OUT = process.env.PERF_OUT || '/tmp/anabasis-perf-runtime';
 const SKIP_BUILD = process.env.PERF_SKIP_BUILD === '1';
 const WORKOUTS = 300;
 const SETS_PER = 20;
 const SPAN_DAYS = 730;
 const ROUNDS = 3;
-const USER = 'local-user-00000-0000-4000-8000-000000000001';
-
-function freePort() {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
-  });
-}
-
-function build() {
-  console.log(`building ${OUT} …`);
-  const result = spawnSync(
-    process.execPath,
-    [VITE, 'build', '--outDir', OUT, '--emptyOutDir'],
-    { cwd: ROOT, stdio: 'inherit' },
-  );
-  if (result.status !== 0) throw new Error(`vite build failed (${result.status})`);
-}
-
-async function waitForServer(url, child) {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`vite preview exited with ${child.exitCode}`);
-    try {
-      const response = await fetch(url);
-      if (response.ok) return;
-    } catch {
-      // Still starting.
-    }
-    await new Promise((r) => setTimeout(r, 125));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
-}
-
-async function launchBrowser() {
-  try {
-    return await chromium.launch({ headless: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!message.includes("Executable doesn't exist") && !message.includes('browserType.launch')) {
-      throw error;
-    }
-    return chromium.launch({ headless: true, executablePath: '/usr/bin/brave' });
-  }
-}
 
 /** Median of a non-empty list of numbers. */
 function median(values) {
@@ -230,7 +174,7 @@ async function seed(page) {
         bench,
       };
     },
-    { userId: USER, workouts: WORKOUTS, setsPer: SETS_PER, spanDays: SPAN_DAYS },
+    { userId: USER_ID, workouts: WORKOUTS, setsPer: SETS_PER, spanDays: SPAN_DAYS },
   );
 }
 
@@ -242,28 +186,17 @@ async function elapsedUntil(page, path, ready) {
 }
 
 async function main() {
-  if (!SKIP_BUILD) build();
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const preview = spawn(
-    process.execPath,
-    [VITE, 'preview', '--outDir', OUT, '--port', String(port), '--strictPort', '--host', '127.0.0.1'],
-    { cwd: ROOT, stdio: 'ignore' },
-  );
-  const stop = () => {
-    if (preview.exitCode === null) preview.kill('SIGTERM');
-  };
-  process.on('exit', stop);
-
+  const app = await serveApp(OUT, { skipBuild: SKIP_BUILD });
+  const origin = app.url;
+  const browser = await launchBrowser();
   try {
-    await waitForServer(origin, preview);
-    const browser = await launchBrowser();
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
-    await page.addInitScript(() => {
-      localStorage.setItem('anabasis.onboarded', '1');
-      localStorage.setItem('anabasis.safety.ack', '1');
-      localStorage.setItem('sa.lang', 'en');
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      locale: 'en-US',
+      serviceWorkers: 'block',
     });
+    await signIn(context);
+    const page = await context.newPage();
     page.on('pageerror', (error) => {
       console.error(`PAGEERROR ${error.message}`);
     });
@@ -327,9 +260,9 @@ async function main() {
       );
     }
     console.log(`PERF_JSON ${JSON.stringify({ seeded, results })}`);
-    await browser.close();
   } finally {
-    stop();
+    await browser.close();
+    await app.close();
   }
 }
 
