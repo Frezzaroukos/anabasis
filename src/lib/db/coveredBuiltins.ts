@@ -22,12 +22,16 @@ export async function hideCoveredBuiltins(exercises: Exercise[]): Promise<Exerci
     .map((e) => e.id);
   if (covered.length === 0) return exercises;
 
-  const used = await Promise.all(
+  const used = await Promise.all(covered.map(isUsed));
+  const hidden = new Set(covered.filter((_, i) => !used[i]));
+  return exercises.filter((e) => !hidden.has(e.id));
+}
+
+async function isUsed(exerciseId: string): Promise<boolean> {
+  const counts = await Promise.all(
     [db.sets, db.program_exercises, db.goals].map((table) =>
-      table.where('exercise_id').anyOf(covered).uniqueKeys(),
+      table.where('exercise_id').equals(exerciseId).count(),
     ),
   );
-  const keep = new Set<unknown>(used.flat());
-  const hidden = new Set(covered.filter((id) => !keep.has(id)));
-  return exercises.filter((e) => !hidden.has(e.id));
+  return counts.some((count) => count > 0);
 }

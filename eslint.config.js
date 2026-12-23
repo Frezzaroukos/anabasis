@@ -18,5 +18,15 @@ export default defineConfig([
     languageOptions: {
       globals: globals.browser,
     },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'CallExpression[callee.property.name=/^(uniqueKeys|eachUniqueKey)$/]',
+          message:
+            'Safari throws "Unable to open cursor" when a unique cursor finds nothing. Use count() or keys().',
+        },
+      ],
+    },
   },
 ])
