@@ -49,7 +49,11 @@ export function PlanCard({ account }: { account: Account }) {
   return (
     <Card>
       <SectionTitle>{t('account.plan')}</SectionTitle>
-      <p className="text-lg font-semibold">{t(`account.level.${key}.title`)}</p>
+      <p className="font-semibold">
+        {account.subscription && level === 'pro'
+          ? t(`plans.${account.subscription.plan}.name`)
+          : t(`account.level.${key}.title`)}
+      </p>
       <p className="mt-0.5 text-sm text-muted-foreground">
         {t(`account.level.${key}.note`, {
           date:
@@ -75,13 +79,13 @@ export function PlanCard({ account }: { account: Account }) {
       <FormError>{error}</FormError>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {canBuy && (
-          <Button asChild variant={level === 'pro' ? 'outline' : 'default'}>
+        {(canBuy || level === 'open') && (
+          <Button asChild variant={level === 'pro' || level === 'open' ? 'secondary' : 'default'}>
             <Link to="/plans">{t(level === 'pro' ? 'account.goLifetime' : 'account.seePlans')}</Link>
           </Button>
         )}
         {account.has_billing && (
-          <Button variant="outline" loading={busy} onClick={() => void manage()}>
+          <Button variant="secondary" loading={busy} onClick={() => void manage()}>
             {t('account.manageBilling')}
           </Button>
         )}

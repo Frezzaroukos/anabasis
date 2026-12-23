@@ -34,10 +34,10 @@ export default defineConfig({
           name: 'Anabasis: weighted calisthenics log',
           short_name: 'Anabasis',
           description:
-            'Every skill is a ladder. A training log for weighted calisthenics that works offline and on every device.',
+            'Every workout, one step. A training log for weighted calisthenics that works offline and on every device.',
           lang: 'en',
-          theme_color: '#FCFCFD',
-          background_color: '#FCFCFD',
+          theme_color: '#A9B9EA',
+          background_color: '#C9C9EE',
           display: 'standalone',
           categories: ['health', 'fitness', 'sports'],
           icons: [
@@ -49,11 +49,11 @@ export default defineConfig({
           shortcuts: [
             { name: 'Calendar', url: '/calendar' },
             { name: 'Progress', url: '/progress' },
-            { name: 'Skills', url: '/skills' },
+            { name: 'Friends', url: '/friends' },
           ],
           // Με αυτά το Chrome δείχνει προεπισκόπηση πριν από την εγκατάσταση.
           screenshots: [
-            { src: '/screenshots/mobile-dashboard.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Your progress at a glance' },
+            { src: '/screenshots/mobile-dashboard.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Every workout is a step up a real mountain' },
             { src: '/screenshots/mobile-calendar.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Every workout on the calendar' },
             { src: '/screenshots/mobile-skills.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Every skill is a ladder' },
             { src: '/screenshots/desktop-dashboard.png', sizes: '1920x1200', type: 'image/png', form_factor: 'wide', label: 'Anabasis on a computer' },
@@ -73,7 +73,6 @@ export default defineConfig({
             'screenshots/**',
             'og.*',
             'sw-takeover.js',
-            '**/*-{cyrillic,cyrillic-ext,vietnamese}-*.woff2',
           ],
           navigateFallbackDenylist: [/^\/api\//, /^\/(en|el)(\/|$)/, /^\/landing\.html/],
         },

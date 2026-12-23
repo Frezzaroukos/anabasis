@@ -1,31 +1,13 @@
 import { cn } from '@/lib/utils';
 
-/**
- * Κοινά δομικά στοιχεία καρτών.
- *
- * Το app έπασχε από «κουτί-μέσα-σε-κουτί»: κάθε section ήταν το ίδιο
- * `rounded-lg border bg-card p-4` με έναν `h2 text-sm` — μονότονο, χωρίς
- * ιεραρχία. Εδώ κωδικοποιούμε ΕΝΑΝ τρόπο να φτιάχνεις κάρτα, με:
- *  - σταθερό ρυθμό (radius/padding/border),
- *  - «eyebrow» τίτλο (uppercase, tracked) που διαβάζεται ως ετικέτα, όχι
- *    ως επικεφαλίδα κειμένου,
- *  - προαιρετική δράση δεξιά (link «→», φίλτρο κ.λπ.).
- *
- * Έτσι όλες οι κάρτες μοιάζουν συγγενείς αλλά η ματιά βρίσκει αμέσως τον
- * τίτλο και τη δράση.
- */
-
 export function Card({
   className,
   children,
   ...rest
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    // Borderless: το ύψος έρχεται από τη διαφορά φωτεινότητας
-    // background→card (βλ. DESIGN-SPEC-V2 «βάθος & επιφάνειες»), όχι από
-    // περίγραμμα — shadow-elevated προσθέτει το ελάχιστο ambient lift.
     <section
-      className={cn('rounded-xl bg-card p-4 shadow-elevated', className)}
+      className={cn('rounded-xl bg-card p-4.5 shadow-elevated', className)}
       {...rest}
     >
       {children}
@@ -45,7 +27,7 @@ export function SectionTitle({
 }) {
   return (
     <div className={cn('mb-3 flex items-baseline justify-between gap-2', className)}>
-      <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+      <h2 className="min-w-0 font-display text-lg font-bold leading-tight tracking-tight">
         {children}
       </h2>
       {action}
@@ -53,11 +35,7 @@ export function SectionTitle({
   );
 }
 
-/**
- * Στατιστικό «κελί» — μεγάλος αριθμός εμπρός, μικρή ετικέτα από πάνω.
- * Οι αριθμοί είναι το προϊόν σε μια fitness app· τους αφήνουμε να αναπνεύσουν
- * αντί να τους στριμώχνουμε σε `text-sm`.
- */
+/** Ένας αριθμός με την ετικέτα του από πάνω. */
 export function Stat({
   label,
   value,
@@ -72,16 +50,13 @@ export function Stat({
   className?: string;
 }) {
   return (
-    <div className={cn('rounded-lg bg-muted/40 px-3 py-2.5', className)}>
-      <div className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+    <div className={cn('rounded-lg bg-elevated px-3.5 py-3', className)}>
+      <div className="text-[13px] leading-tight text-muted-foreground">
         {label}
       </div>
       <div
         className={cn(
-          'mt-0.5 font-mono text-xl leading-none',
-          // Mono, όχι off-palette hue — «ένα accent» (βλ. brief §4). Το 'up'
-          // παίρνει πλήρη έμφαση, το 'down' υποχωρεί ελαφρά.
-          tone === 'up' && 'text-foreground',
+          'mt-1 font-display text-xl font-bold leading-none tabular-nums',
           tone === 'down' && 'text-muted-foreground',
         )}
       >

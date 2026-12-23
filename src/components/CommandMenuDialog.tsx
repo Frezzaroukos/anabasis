@@ -19,6 +19,7 @@ import {
   Download,
   HelpCircle,
   Info,
+  Library,
   MessageSquare,
   Palette,
   Play,
@@ -30,7 +31,7 @@ import {
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { afterOverlayCloses, useOverlay } from '@/hooks/useOverlay';
 import { cn } from '@/lib/utils';
-import { PRIMARY_NAV, SECONDARY_NAV } from '@/components/layout/navItems';
+import { HUBS, SETTINGS_PAGE } from '@/components/layout/navItems';
 import { fuzzyScore } from './commandSearch';
 import type { CommandCopy } from './CommandMenu';
 
@@ -48,6 +49,8 @@ interface CommandEntry {
   labelKey: string;
   Icon: ComponentType<{ className?: string }>;
   group: CommandGroup;
+  /** Δεύτερο όνομα με το οποίο βρίσκεται. */
+  alsoKey?: string;
   keywords?: string;
 }
 
@@ -65,7 +68,7 @@ const SETTINGS_ENTRIES: CommandEntry[] = [
     labelKey: 'account.title',
     Icon: Cloud,
     group: 'settings',
-    keywords: 'account email sync login συνδεση λογαριασμος',
+    keywords: 'account name password email sync login συνδεση λογαριασμος ονομα κωδικος',
   },
   {
     id: 'settings-appearance',
@@ -153,20 +156,26 @@ const ACTION_ENTRIES: CommandEntry[] = [
 ];
 
 const COMMAND_ENTRIES: CommandEntry[] = [
-  ...PRIMARY_NAV.map((item, index) => ({
-    id: `nav-primary-${index}`,
-    to: item.to,
-    labelKey: item.labelKey,
-    Icon: item.Icon,
-    group: 'nav' as const,
-  })),
-  ...SECONDARY_NAV.map((item, index) => ({
-    id: `nav-secondary-${index}`,
-    to: item.to,
-    labelKey: item.labelKey,
-    Icon: item.Icon,
-    group: 'nav' as const,
-  })),
+  ...HUBS.flatMap((hub) =>
+    // Η πρώτη σελίδα κάθε χώρου λέγεται όπως ο χώρος, και βρίσκεται και με το δικό της όνομα.
+    [hub, ...hub.pages.filter((page) => page.to !== hub.to)].map(({ to, labelKey, Icon }) => ({
+      id: `nav-${to}`,
+      to,
+      labelKey,
+      Icon,
+      group: 'nav' as const,
+      alsoKey: hub.pages.find((page) => page.to === to)?.labelKey,
+    })),
+  ),
+  { ...SETTINGS_PAGE, id: 'nav-settings', group: 'nav' },
+  {
+    id: 'nav-library',
+    to: '/exercises',
+    labelKey: 'exercises.title',
+    Icon: Library,
+    group: 'nav',
+    keywords: 'exercises library ασκησεις βιβλιοθηκη',
+  },
   ...SETTINGS_ENTRIES,
   ...ACTION_ENTRIES,
 ];
@@ -188,8 +197,9 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
         entry,
         order,
         searchText: [
-          i18n.t(entry.labelKey, { lng: 'el' }),
-          i18n.t(entry.labelKey, { lng: 'en' }),
+          ...[entry.labelKey, entry.alsoKey].flatMap((key) =>
+            key ? [i18n.t(key, { lng: 'el' }), i18n.t(key, { lng: 'en' })] : [],
+          ),
           entry.keywords ?? '',
           entry.to,
         ].join(' '),
@@ -285,6 +295,7 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
         <div className="flex items-center gap-2 border-b border-border/60 px-3">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
+            autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onInputKeyDown}
@@ -330,7 +341,7 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
               >
                 <p
                   id={`${listId}-group-${group.group}`}
-                  className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+                  className="px-3 pb-1 pt-2 text-sm font-semibold text-foreground"
                 >
                   {copy.groups[group.group]}
                 </p>

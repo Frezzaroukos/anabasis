@@ -43,7 +43,8 @@ function ownedTables(): [string, OwnedTable][] {
 export async function deleteProfile(id: string): Promise<void> {
   const tables = tablesByName();
   const seeds = await loadSeeds();
-  await db.transaction('rw', [...Object.values(tables), db.events_outgoing], async () => {
+  const local = [db.events_outgoing, db.friends_cache];
+  await db.transaction('rw', [...Object.values(tables), ...local], async () => {
     for (const [name, { parent, key }] of Object.entries(CHILD_TABLES)) {
       const parentIds = await tables[parent]!.where('user_id').equals(id).primaryKeys();
       if (parentIds.length > 0) await tables[name]!.where(key).anyOf(parentIds).delete();
@@ -51,6 +52,8 @@ export async function deleteProfile(id: string): Promise<void> {
     for (const [, table] of ownedTables()) await table.where('user_id').equals(id).delete();
     await db.events_outgoing.where('user_id').equals(id).delete();
     await db.users.delete(id);
+    // Οι φίλοι του δεν μένουν για τον επόμενο που θα συνδεθεί εδώ.
+    await db.friends_cache.clear();
     await resetBuiltins(seeds);
   });
   unmarkAccountProfile(id);

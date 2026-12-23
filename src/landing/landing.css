@@ -1,21 +1,29 @@
-@import '@fontsource/fira-sans-condensed/600.css';
-@import '@fontsource-variable/manrope';
-@import '@fontsource-variable/jetbrains-mono';
+@import '../styles/fonts.css';
 
-/* Ίδια χρώματα με το styles/globals.css: βιολετί = δράση και πρόοδος, πορτοκαλί = κορυφή. */
+/* Ίδια χρώματα με το styles/globals.css: βιολετί = εσύ που ανεβαίνεις, πορτοκαλί = κορυφή. */
 :root {
-  --primary: 264 85% 58%;
-  --bg: hsl(0 0% 99%);
-  --band: hsl(240 8% 96%);
-  --ink: hsl(240 7% 12%);
-  --soft: hsl(240 5% 38%);
-  --line: hsl(240 6% 86%);
-  --violet: hsl(var(--primary));
-  --night: #17102b;
-  --lilac: #c4adff;
+  --primary: 255 86% 57%;
+  --bg: hsl(250 33% 96%);
+  --ink: hsl(249 39% 14%);
+  --soft: hsl(250 14% 38%);
+  --line: hsl(251 24% 84%);
+  --violet: hsl(255 86% 57%);
+  --night: hsl(250 47% 13%);
+  --rock: hsl(249 28% 43%);
+  --lilac: #c9b8ff;
+  --gold: 21 82% 54%;
   --summit: #ff9d5c;
-  --display: 'Fira Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
-  --gap: clamp(88px, 11vw, 150px);
+  --ridge-1: 258 34% 79%;
+  --ridge-2: 252 30% 70%;
+  --ridge-3: 249 25% 56%;
+  --ridge-4: 249 28% 43%;
+  --sky:
+    linear-gradient(
+      hsl(225 62% 79%), hsl(240 53% 86%) 28%, hsl(329 40% 88%) 52%, hsl(27 87% 87%) 70%,
+      hsl(27 60% 92%) 84%
+    );
+  --display: 'Commissioner Variable', system-ui, sans-serif;
+  --gap: clamp(84px, 10vw, 140px);
   color-scheme: light;
 }
 
@@ -33,7 +41,7 @@ html {
 body {
   background: var(--bg);
   color: var(--ink);
-  font: 400 1.0625rem/1.6 'Manrope Variable', system-ui, sans-serif;
+  font: 400 1.0625rem/1.6 'Commissioner Variable', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 ul,
@@ -57,7 +65,8 @@ img {
   outline-offset: 3px;
   border-radius: 6px;
 }
-.night :focus-visible {
+.night :focus-visible,
+.rock :focus-visible {
   outline-color: #fff;
 }
 
@@ -65,21 +74,26 @@ h1,
 h2,
 h3,
 .end-title,
-.price strong,
+.price,
 summary {
   font-family: var(--display);
-  font-weight: 600;
+  font-variation-settings: 'FLAR' 100, 'VOLM' 100;
+  font-weight: 700;
 }
 h1,
 h2,
 .end-title {
-  letter-spacing: -0.015em;
+  letter-spacing: -0.025em;
   text-wrap: balance;
 }
 h2,
 .end-title {
-  font-size: clamp(2.3rem, 1.6rem + 3vw, 4rem);
-  line-height: 1;
+  font-size: clamp(2.1rem, 1.5rem + 2.7vw, 3.6rem);
+  line-height: 1.04;
+}
+h2 em {
+  color: var(--summit);
+  font-style: normal;
 }
 .lead {
   color: var(--soft);
@@ -97,7 +111,7 @@ h2,
   justify-content: center;
   min-height: 56px;
   padding: 0.5rem 1.75rem;
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--violet);
   color: #fff;
   font-weight: 700;
@@ -106,7 +120,7 @@ h2,
   transition: background-color 0.15s;
 }
 .button:hover {
-  background: hsl(264 78% 48%);
+  background: hsl(255 72% 48%);
 }
 .button.small {
   min-height: 44px;
@@ -115,16 +129,24 @@ h2,
   white-space: nowrap;
 }
 .button.quiet {
-  background: none;
-  box-shadow: inset 0 0 0 1.5px var(--line);
+  background: hsl(249 39% 14% / 0.07);
   color: var(--ink);
 }
 .button.quiet:hover {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+  background: hsl(249 39% 14% / 0.13);
 }
-.night {
+.night,
+.rock {
   background: var(--night);
   color: #fff;
+}
+/* Η μπροστινή ράχη του βουνού συνεχίζει ως φόντο της επόμενης ενότητας. */
+.rock {
+  --line: rgb(255 255 255 / 0.28);
+  --soft: rgb(255 255 255 / 0.82);
+  --violet: var(--lilac);
+  --ink: #fff;
+  background: var(--rock);
 }
 .skip {
   position: absolute;
@@ -145,8 +167,10 @@ h2,
   top: 0;
   z-index: 2;
   padding-top: env(safe-area-inset-top);
-  background: hsl(0 0% 99% / 0.88);
-  backdrop-filter: blur(14px);
+  margin-bottom: calc(-72px - env(safe-area-inset-top));
+  background: hsl(250 60% 97% / 0.5);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
 }
 .top .wrap,
 .top nav {
@@ -186,38 +210,96 @@ h2,
   height: 30px;
 }
 .brand span {
-  font: 600 1.1rem var(--display);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font: 700 1.2rem var(--display);
+  letter-spacing: -0.01em;
 }
 
-/* ── Αρχή: η διαδρομή έρχεται από το έδαφος και ανεβαίνει τα μονόζυγα ── */
+/* ── Αρχή: το βουνό πιάνει όλο το πλάτος και το κείμενο στέκεται στον ουρανό ── */
 .hero {
-  overflow-x: clip;
-  padding-top: clamp(28px, 5vw, 64px);
+  position: relative;
+  overflow: clip;
+  padding-top: calc(72px + clamp(36px, 9vh, 110px) + env(safe-area-inset-top));
+  background: var(--sky);
 }
 .hero .wrap {
-  display: grid;
-  gap: clamp(40px, 6vw, 72px);
+  position: relative;
+  z-index: 1;
 }
 h1 {
-  font-size: clamp(3.2rem, 1.3rem + 8vw, 6.2rem);
-  line-height: 1;
-}
-h1 em {
-  display: block;
-  color: var(--violet);
-  font-style: normal;
+  max-width: 9em;
+  font-size: clamp(3.1rem, 1.5rem + 6.6vw, 6.4rem);
+  line-height: 0.98;
 }
 .hero .lead {
-  margin-block: 1.4rem 2rem;
+  max-width: 27em;
+  margin-block: 1.3rem 1.9rem;
+  color: hsl(249 39% 14% / 0.86);
 }
 .note {
   color: var(--soft);
   font-size: 0.95rem;
 }
 .hero .note {
-  margin-top: 1rem;
+  margin-top: 0.9rem;
+}
+.mountain {
+  position: relative;
+  height: clamp(300px, 76vw, 420px);
+  margin-top: 8px;
+}
+.mountain svg,
+.peak svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.stairs path {
+  stroke: rgb(255 255 255 / 0.6);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.stairs path + path {
+  stroke: var(--violet);
+  stroke-width: 3.8;
+}
+.summit {
+  position: absolute;
+  translate: -50% -100%;
+  padding-bottom: 0.4rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.marker {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 6px solid var(--violet);
+  border-radius: 50%;
+  background: #fff;
+  translate: -50% -50%;
+}
+@media (min-width: 860px) {
+  .hero .wrap {
+    min-height: 34rem;
+  }
+  .mountain {
+    height: clamp(420px, 42vw, 720px);
+    margin-top: calc(-1 * clamp(230px, 24vw, 420px));
+  }
+}
+
+/* ── Σκάλα skill: η διαδρομή έρχεται από το έδαφος και ανεβαίνει τα μονόζυγα ── */
+.skills {
+  overflow-x: clip;
+  padding-block: clamp(40px, 7vw, 100px) 0;
+}
+.skills .wrap {
+  display: grid;
+  gap: clamp(48px, 6vw, 72px);
+}
+.skills .lead {
+  margin-top: 1.3rem;
 }
 
 .ladder {
@@ -247,7 +329,7 @@ h1 em {
 }
 .ladder li.ahead {
   --path: var(--line);
-  color: hsl(240 6% 70%);
+  color: rgb(255 255 255 / 0.45);
 }
 /* Κάθε σκαλί: η διαδρομή ανεβαίνει, πατά στο μονόζυγο, και αυτό συνεχίζει ως την άκρη. */
 .ladder li::before,
@@ -310,13 +392,13 @@ h1 em {
 }
 .ladder em {
   color: var(--violet);
-  font: 700 0.9rem/1.3 'Manrope Variable', sans-serif;
+  font: 700 0.9rem/1.3 'Commissioner Variable', sans-serif;
 }
 .ladder strong {
   font: 600 1.1rem/1.15 var(--display);
 }
 .ladder p span {
-  font-family: 'JetBrains Mono Variable', monospace;
+  font-variant-numeric: tabular-nums;
   word-spacing: -0.35em;
 }
 
@@ -340,16 +422,13 @@ h1 em {
   }
 }
 @media (min-width: 1000px) {
-  .hero .wrap {
+  .skills .wrap {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
     align-items: end;
   }
-  .hero-text {
+  .skills .wrap > div {
     align-self: center;
-    padding-bottom: 4rem;
-  }
-  h1 {
-    font-size: clamp(4rem, 8vw, 6.2rem);
+    padding-bottom: 3rem;
   }
   .ladder {
     --lead: 0px;
@@ -364,7 +443,6 @@ h1 em {
 /* ── Σημειώσεις ── */
 .band {
   padding-block: var(--gap);
-  background: var(--band);
 }
 .band h2 {
   max-width: 17em;
@@ -379,7 +457,7 @@ h1 em {
 .notes-label {
   display: block;
   margin-bottom: 0.75rem;
-  font: 700 1rem 'Manrope Variable', sans-serif;
+  font: 700 1rem 'Commissioner Variable', sans-serif;
 }
 .notes textarea {
   display: block;
@@ -387,16 +465,16 @@ h1 em {
   min-height: 14rem;
   padding: 1.25rem;
   border: 1.5px solid var(--line);
-  border-radius: 12px;
+  border-radius: 20px;
   background: #fff;
   color: var(--ink);
-  font: 400 1rem/1.9 'JetBrains Mono Variable', monospace;
+  font: 500 1.0625rem/1.9 var(--display);
   resize: vertical;
 }
 .notes textarea:focus-visible {
   border-color: var(--violet);
   outline-offset: 0;
-  border-radius: 12px;
+  border-radius: 20px;
 }
 .notes-out li {
   padding-block: 0.8rem;
@@ -408,14 +486,14 @@ h1 em {
 .notes-name small {
   margin-left: 0.6rem;
   color: var(--violet);
-  font: 700 0.85rem 'Manrope Variable', sans-serif;
+  font: 700 0.85rem 'Commissioner Variable', sans-serif;
 }
 .notes-sets {
   display: flex;
   flex-wrap: wrap;
   gap: 0.15rem 1.25rem;
   color: var(--soft);
-  font: 500 1rem 'JetBrains Mono Variable', monospace;
+  font-variant-numeric: tabular-nums;
 }
 .notes-empty {
   color: var(--soft);
@@ -429,7 +507,7 @@ h1 em {
 
 /* ── Οθόνες ── */
 .screens {
-  padding-block: var(--gap);
+  padding-block: 0 var(--gap);
 }
 .screens ul {
   display: grid;
@@ -469,6 +547,53 @@ h1 em {
   }
 }
 
+/* ── Τα οκτώ βουνά ── */
+.mountains {
+  padding-bottom: var(--gap);
+}
+.mountains .lead {
+  margin-block: 1.1rem 2.25rem;
+}
+.mountains ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem clamp(12px, 2vw, 24px);
+}
+.mountains li {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.mountains li strong {
+  display: block;
+  color: var(--ink);
+  font-size: 1.15rem;
+}
+.peak {
+  position: relative;
+  aspect-ratio: 1.7;
+  margin-bottom: 0.7rem;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--sky);
+}
+.friends {
+  max-width: 34em;
+  margin-top: 3rem;
+  color: var(--soft);
+  font-size: clamp(1.15rem, 1rem + 0.6vw, 1.45rem);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.friends strong {
+  color: var(--ink);
+}
+@media (min-width: 860px) {
+  .mountains ul {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 /* ── Τι ισχύει ── */
 .facts {
   display: grid;
@@ -480,7 +605,7 @@ h1 em {
   gap: 2.25rem clamp(2rem, 5vw, 5rem);
 }
 .facts dt {
-  font: 600 1.6rem/1.15 var(--display);
+  font: 700 1.45rem/1.15 var(--display);
 }
 .facts dd {
   margin-top: 0.4rem;
@@ -513,31 +638,30 @@ h1 em {
   flex-direction: column;
   gap: 0.75rem;
   padding: clamp(1.5rem, 3vw, 2.25rem);
-  border-radius: 18px;
+  border-radius: 28px;
   background: #fff;
-  box-shadow: inset 0 0 0 1.5px var(--line);
 }
-.pricing li[data-plan='lifetime'] {
+.pricing li[data-plan='yearly'] {
   box-shadow: inset 0 0 0 3px var(--violet);
 }
 .pricing h3 {
-  font-size: 1.5rem;
+  font-size: 1.35rem;
 }
-.price strong {
-  font-size: clamp(3rem, 2.4rem + 2.2vw, 4.25rem);
+.price {
+  font-size: clamp(2.6rem, 2.2rem + 1.4vw, 3.4rem);
+  letter-spacing: -0.025em;
   line-height: 1;
-  letter-spacing: -0.02em;
 }
-.pricing li p:not(.price, .left) {
+.pricing [data-text] {
   flex: 1;
   color: var(--soft);
 }
-.left {
-  color: var(--violet);
-  font-weight: 700;
-}
 .pricing li .button {
   margin-top: 0.75rem;
+}
+[data-status] {
+  color: var(--ink);
+  font-weight: 700;
 }
 .terms {
   margin-top: 1.25rem;
@@ -551,7 +675,7 @@ h1 em {
 }
 @media (min-width: 760px) {
   .pricing ul {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 
@@ -574,8 +698,8 @@ h1 em {
   gap: 1rem;
   min-height: 64px;
   padding-block: 0.9rem;
-  font-size: 1.35rem;
-  line-height: 1.2;
+  font-size: 1.25rem;
+  line-height: 1.25;
   list-style: none;
   cursor: pointer;
 }
@@ -665,11 +789,14 @@ h1 em {
   }
 }
 @media (max-width: 479px) {
+  .top {
+    margin-bottom: calc(-60px - env(safe-area-inset-top));
+  }
   .top .wrap {
     height: 60px;
   }
-  .brand span {
-    display: none;
+  .hero {
+    padding-top: calc(60px + 36px + env(safe-area-inset-top));
   }
 }
 
@@ -678,33 +805,24 @@ h1 em {
   html {
     scroll-behavior: smooth;
   }
-  .ladder ol::before {
-    animation: run 0.5s ease-in backwards;
+  .stairs path {
+    stroke-dasharray: 1;
+    animation: climb 1.9s cubic-bezier(0.3, 0, 0.2, 1) 0.15s backwards;
   }
-  .ladder li::before {
-    animation: rise 0.12s linear calc(0.5s + var(--i) * 0.24s) backwards;
-  }
-  .ladder li::after {
-    animation: run 0.12s linear calc(0.62s + var(--i) * 0.24s) backwards;
-  }
-  .ladder .lever,
-  .ladder li p {
-    animation: arrive 0.45s ease-out calc(0.55s + var(--i) * 0.24s) backwards;
+  .marker {
+    animation: arrive 0.4s ease-out 1.8s backwards;
   }
 }
-@keyframes run {
+@keyframes climb {
   from {
-    transform: scaleX(0);
+    stroke-dashoffset: 1;
   }
-}
-@keyframes rise {
-  from {
-    transform: scaleY(0);
+  to {
+    stroke-dashoffset: 0;
   }
 }
 @keyframes arrive {
   from {
     opacity: 0;
-    transform: translateY(-10px);
   }
 }

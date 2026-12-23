@@ -21,7 +21,7 @@ export function SettingsGroup({
 }) {
   return (
     <section>
-      <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+      <h2 className="mb-2 px-1 text-sm font-semibold text-foreground">
         {title}
       </h2>
       <div className="divide-y divide-border/50 overflow-hidden rounded-xl bg-card shadow-elevated">

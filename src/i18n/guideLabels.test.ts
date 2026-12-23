@@ -13,7 +13,7 @@ function strings(node: Texts[string]): string[] {
 }
 
 /** Παραδείγματα και μενού του κινητού, όχι δικά μας κουμπιά. */
-const NOT_OURS = /^(?:⋯|.*\d.*|Add to Home Screen|Install app|Προσθήκη στην οθόνη Αφετηρίας|Εγκατάσταση εφαρμογής)$/;
+const NOT_OURS = /^(?:⋯|\+|.*\d.*|Add to Home Screen|Install app|Προσθήκη στην οθόνη Αφετηρίας|Εγκατάσταση εφαρμογής)$/;
 const plain = (text: string) => text.replace(/^[\s.…:]+|[\s.…:]+$/g, '').toLowerCase();
 
 describe.each([

@@ -41,9 +41,10 @@ const GoalsPage = lazyPage(() => import('@/features/goals/GoalsPage'), 'GoalsPag
 const WorkoutDetailPage = lazyPage(() => import('@/features/history/WorkoutDetailPage'), 'WorkoutDetailPage');
 const BrandingPage = lazyPage(() => import('@/features/branding/BrandingPage'), 'BrandingPage');
 const AdminPage = lazyPage(() => import('@/features/admin/AdminPage'), 'AdminPage');
-const AchievementsPage = lazyPage(() => import('@/features/achievements/AchievementsPage'), 'AchievementsPage');
-const CommunityPage = lazyPage(() => import('@/features/community/CommunityPage'), 'CommunityPage');
-const PublicProfilePage = lazyPage(() => import('@/features/achievements/PublicProfilePage'), 'PublicProfilePage');
+const ProfilePage = lazyPage(() => import('@/features/profile/ProfilePage'), 'ProfilePage');
+const FriendsPage = lazyPage(() => import('@/features/friends/FriendsPage'), 'FriendsPage');
+const PersonPage = lazyPage(() => import('@/features/friends/PersonPage'), 'PersonPage');
+const InvitePage = lazyPage(() => import('@/features/friends/InvitePage'), 'InvitePage');
 const LegalPage = lazyPage(() => import('@/features/legal/LegalPage'), 'LegalPage');
 const WithdrawPage = lazyPage(() => import('@/features/legal/WithdrawPage'), 'WithdrawPage');
 const HelpPage = lazyPage(() => import('@/features/support/HelpPage'), 'HelpPage');
@@ -69,9 +70,12 @@ export const router = createBrowserRouter([
       { path: 'workout', element: <Navigate to="/calendar" replace /> },
       { path: 'workout/active', element: <ActiveWorkoutRoute /> },
       { path: 'admin', element: <AdminPage /> },
-      { path: 'achievements', element: <AchievementsPage /> },
-      { path: 'community', element: <CommunityPage /> },
-      { path: 'u/:username', element: <PublicProfilePage /> },
+      { path: 'me', element: <ProfilePage /> },
+      { path: 'friends', element: <FriendsPage /> },
+      { path: 'u/:username', element: <PersonPage /> },
+      { path: 'i/:token', element: <InvitePage /> },
+      ...['achievements', 'profile'].map((path) => ({ path, element: <Navigate to="/me" replace /> })),
+      { path: 'community', element: <Navigate to="/friends" replace /> },
       { path: 'programs', element: <ProgramsPage /> },
       { path: 'exercises', element: <ExercisesPage /> },
       { path: 'exercises/:exerciseId', element: <ExerciseDetailPage /> },
@@ -84,8 +88,6 @@ export const router = createBrowserRouter([
       { path: 'progress', element: <ProgressPage /> },
       { path: 'skills', element: <SkillsPage /> },
       { path: 'skills/:skillId', element: <SkillDetailPage /> },
-      // Οι Ρυθμίσεις είναι hub + υποσελίδες: η μία μακριά στήλη είχε γίνει
-      // αδιάβαστη. Το /profile μένει ως redirect — παλιά links & PWA shortcuts.
       { path: 'settings', element: <SettingsPage /> },
       { path: 'settings/account', element: <AccountPage /> },
       { path: 'reset-password', element: <PasswordResetPage /> },
@@ -94,7 +96,6 @@ export const router = createBrowserRouter([
       { path: 'settings/training', element: <TrainingSettingsPage /> },
       { path: 'settings/data', element: <DataSettingsPage /> },
       { path: 'settings/about', element: <AboutSettingsPage /> },
-      { path: 'profile', element: <Navigate to="/settings/account" replace /> },
       { path: 'goals', element: <GoalsPage /> },
       { path: 'import', element: <ImportPage /> },
       { path: 'branding', element: <BrandingPage /> },

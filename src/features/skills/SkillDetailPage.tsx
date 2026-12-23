@@ -30,13 +30,13 @@ import { dateAxis } from '@/components/charts/timeRange';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { formatDay } from '@/lib/format';
+import { SkillStairs } from './components/SkillStairs';
 import { skillText, skillUnit } from '@/lib/skillText';
 import { formatWeight, parseWeightToKg, toDisplayWeight } from '@/lib/units';
 import type { SkillStep } from '@/lib/db/types';
 import { ActionMenu } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { SkillMark } from '@/components/SkillMark';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
 import {
@@ -121,7 +121,6 @@ export function SkillDetailPage() {
 
   const { skill, steps, completions } = data;
   const doneCount = steps.filter((s) => completions.has(s.id)).length;
-  const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
   // Πρώτο μη-ολοκληρωμένο = το τρέχον· ό,τι έπεται είναι κλειδωμένο.
   const currentIdx = steps.findIndex((s) => !completions.has(s.id));
   const stepById = new Map(steps.map((s) => [s.id, s]));
@@ -178,25 +177,15 @@ export function SkillDetailPage() {
 
   return (
     <div className="space-y-6">
-      {/* Χωρίς δικό του «← Skills»: το NavBar δίνει ήδη back (parentRoute), και
-          δύο βέλη πίσω σε 60px ήταν ακριβώς το bug του WorkoutDetail. */}
-      <header className="space-y-3">
+      <header>
         <div className="flex items-start gap-3">
-          <SkillMark code={skill.short_code} name={skill.name} className="h-12 w-12 text-sm" />
           <div className="min-w-0 flex-1">
-            <h1 className="break-words font-display text-2xl font-semibold tracking-tight">
+            <h1 className="break-words font-display text-[1.9rem] font-bold leading-tight tracking-tight">
               {skill.name}
             </h1>
-            {/* Ο τελικός στόχος είναι το «τι» του skill — υπότιτλος, όχι μία
-                ακόμα γραμμή «Goal: …» ανάμεσα σε ισοβαρή blocks. */}
-            <p className="text-sm text-muted-foreground">{skillText(skill.ultimate_goal)}</p>
-            {masteredSkill && (
-              <span className="mt-1.5 inline-block rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-gold-strong">
-                ★ {t('skills.mastered')}
-              </span>
-            )}
+            <p className="text-muted-foreground">{skillText(skill.ultimate_goal)}</p>
           </div>
-          {/* Διαγραφή μόνο για ΔΙΚΑ ΣΟΥ skills — τα builtin αρχειοθετούνται. */}
+          {/* Τα έτοιμα skills δεν σβήνονται, μόνο αρχειοθετούνται. */}
           {skill.user_id !== null && (
             <button
               type="button"
@@ -205,59 +194,50 @@ export function SkillDetailPage() {
                 setDeleteSkillOpen(true);
               }}
               aria-label={t('skills.deleteSkill')}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4.5 w-4.5" />
             </button>
           )}
         </div>
         {deleteSkillBlock && (
-          <p className="text-xs text-destructive" role="alert">
+          <p className="text-sm text-destructive" role="alert">
             {t(deleteSkillBlock === 'builtin' ? 'skills.deleteBlockedBuiltin' : 'skills.deleteBlockedInUse')}
           </p>
         )}
-        {skill.description && (
-          <p className="text-sm leading-relaxed text-muted-foreground">{skillText(skill.description)}</p>
-        )}
-
-        <div>
-          <div className="mb-1.5 flex items-baseline justify-between text-xs text-muted-foreground">
-            <span className="font-mono tabular-nums">
-              {doneCount}/{steps.length} {t('skills.stepsDone')}
-            </span>
-            <span className="font-mono tabular-nums">{pct}%</span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div
-              className={cn(
-                'h-full rounded-full transition-all',
-                progress?.status === 'mastered' ? 'bg-gold' : 'bg-primary',
+        {steps.length > 0 && (
+          <div className="mt-4 rounded-xl bg-card p-4.5 shadow-elevated md:grid md:grid-cols-2 md:items-end md:gap-8">
+            <SkillStairs done={doneCount} total={steps.length} />
+            <div className="mt-4 space-y-1 md:mt-0">
+              <p className="font-semibold">
+                {masteredSkill
+                  ? t('skills.mastered')
+                  : `${doneCount}/${steps.length} ${t('skills.stepsDone')}`}
+              </p>
+              {!masteredSkill && steps[currentIdx ?? -1] && (
+                <p className="text-sm text-muted-foreground">
+                  {t('skills.currentStep')}:{' '}
+                  <span className="font-medium text-foreground">{steps[currentIdx!]!.name}</span>
+                  {', '}
+                  {steps[currentIdx!]!.target_value} {skillUnit(steps[currentIdx!]!.target_unit)}
+                  {plus(steps[currentIdx!]!.added_weight_kg)}
+                </p>
               )}
-              style={{ width: `${pct}%` }}
-            />
+              {lastAchieved && (
+                <p className="text-sm text-muted-foreground">
+                  {t('skills.lastAchieved')}: {lastAchieved.completion!.achieved_value}{' '}
+                  {skillUnit(lastAchieved.step.target_unit)} ·{' '}
+                  {formatDay(lastAchieved.completion!.achieved_at)}
+                </p>
+              )}
+            </div>
           </div>
-          {!masteredSkill && steps[currentIdx ?? -1] && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {t('skills.currentStep')}:{' '}
-              <span className="font-medium text-foreground">{steps[currentIdx!]!.name}</span>
-              {' · '}
-              {t('skills.nextTarget')}:{' '}
-              <span className="font-mono tabular-nums">
-                {steps[currentIdx!]!.target_value} {skillUnit(steps[currentIdx!]!.target_unit)}
-                {plus(steps[currentIdx!]!.added_weight_kg)}
-              </span>
-            </p>
-          )}
-          {lastAchieved && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              {t('skills.lastAchieved')}:{' '}
-              <span className="font-mono tabular-nums">
-                {lastAchieved.completion!.achieved_value} {skillUnit(lastAchieved.step.target_unit)}
-              </span>{' '}
-              · {formatDay(lastAchieved.completion!.achieved_at)}
-            </p>
-          )}
-        </div>
+        )}
+        {skill.description && (
+          <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
+            {skillText(skill.description)}
+          </p>
+        )}
       </header>
 
       {/*
@@ -266,7 +246,7 @@ export function SkillDetailPage() {
         αθλητής πρέπει να βλέπει πού πάει, όχι μόνο πού είναι.
       */}
       {reordering && <ReorderBar onDone={() => setReordering(false)} />}
-      <ol className="stagger">
+      <ol>
         {steps.map((step, i) => {
           const done = completions.get(step.id);
           const isCurrent = i === currentIdx;
@@ -287,7 +267,7 @@ export function SkillDetailPage() {
                       : done
                         ? 'bg-primary text-primary-foreground'
                         : isCurrent
-                          ? 'animate-ladder-step bg-elevated text-primary ring-2 ring-primary'
+                          ? 'bg-card text-primary ring-2 ring-primary'
                           : 'bg-muted text-muted-foreground',
                   )}
                 >

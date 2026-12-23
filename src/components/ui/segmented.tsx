@@ -28,7 +28,7 @@ export function Segmented<T extends string>({
       role="radiogroup"
       aria-label={label}
       className={cn(
-        'rounded-lg bg-muted p-0.5 text-sm font-medium',
+        'rounded-full bg-foreground/7 p-1 text-sm font-semibold',
         // Δύο επιλογές έχουν ίδιο πλάτος· περισσότερες παίρνουν όσο θέλει η λέξη τους.
         options.length > 2 ? 'flex' : 'grid auto-cols-fr grid-flow-col',
         className,
@@ -48,7 +48,7 @@ export function Segmented<T extends string>({
           />
           <span
             className={cn(
-              'flex min-h-9 items-center justify-center gap-x-1.5 gap-y-1 rounded-md px-1.5 text-center leading-tight text-muted-foreground transition-colors hover:text-foreground peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background sm:px-3 tap:min-h-11',
+              'flex min-h-9 items-center justify-center gap-x-1.5 gap-y-1 rounded-full px-2 text-center leading-tight text-muted-foreground transition-colors hover:text-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-elevated dark:peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background sm:px-3 tap:min-h-11',
               // Σε στενή οθόνη το εικονίδιο ανεβαίνει πάνω από τη λέξη, για να χωρά ολόκληρη.
               Icon && 'flex-col py-1.5 sm:flex-row',
             )}

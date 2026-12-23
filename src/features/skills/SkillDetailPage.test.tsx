@@ -161,14 +161,14 @@ describe('SkillDetailPage — ορατή πρόοδος, undo και αναδι�
     return { skill, steps: rows };
   }
 
-  it('δείχνει τρέχον βήμα, επόμενο στόχο και τελευταία επίτευξη', async () => {
+  it('δείχνει πόσα σκαλιά έγιναν, το τρέχον και την τελευταία επίτευξη', async () => {
     const { skill, steps } = await customSkill('E2E Progress Skill', ['One', 'Two']);
     await achieveStep(skill.id, steps[0]!.id, steps[0]!.target_value);
 
     renderAt(skill.id);
     await waitFor(() => expect(screen.getByText('E2E Progress Skill')).toBeTruthy());
     expect(screen.getByText(/Current step:/)).toBeTruthy();
-    expect(screen.getByText(/Next target:/)).toBeTruthy();
+    expect(screen.getByText('1/2 steps done')).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Last achieved:/)).toBeTruthy());
   });
 

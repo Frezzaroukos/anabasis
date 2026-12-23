@@ -68,13 +68,13 @@ export function ConfirmDialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`relative z-10 w-full max-w-sm rounded-xl border border-border/60 bg-elevated p-5 shadow-elevated-lg [--field:var(--background)] duration-200 focus:outline-hidden ${
+        className={`relative z-10 w-full max-w-sm rounded-xl border border-border/60 bg-background p-5 shadow-elevated-lg [--field:var(--card)] duration-200 focus:outline-hidden ${
           closing
             ? 'animate-out fade-out-0 zoom-out-95 motion-reduce:animate-none'
             : 'animate-in fade-in zoom-in-95 motion-reduce:animate-none'
         }`}
       >
-        <p id={titleId} className="break-words text-base font-semibold">
+        <p id={titleId} className="break-words font-display text-xl font-bold leading-tight">
           {shown.title}
         </p>
         {shown.description != null && (

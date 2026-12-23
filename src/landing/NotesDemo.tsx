@@ -7,7 +7,7 @@ import { COPY, type Language } from './copy';
 
 function setLabel(set: QuickSet, isHold: boolean, language: Language): string {
   const work =
-    set.reps == null ? 'max' : isHold ? COPY[language].hero.hold(set.reps) : formatNumber(set.reps);
+    set.reps == null ? 'max' : isHold ? COPY[language].skills.hold(set.reps) : formatNumber(set.reps);
   return set.weightKg ? `${formatNumber(set.weightKg)} kg × ${work}` : isHold ? work : `× ${work}`;
 }
 

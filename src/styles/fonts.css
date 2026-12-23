@@ -1,0 +1,15 @@
+/* Commissioner, με αριθμούς ίσου πλάτους. Τα αρχεία τα φτιάχνει το scripts/fonts.py. */
+@font-face {
+  font-family: 'Commissioner Variable';
+  src: url('../assets/fonts/commissioner-latin.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+20-17F, U+192, U+218-21B, U+2010-2044, U+20AC, U+2122, U+2212;
+}
+@font-face {
+  font-family: 'Commissioner Variable';
+  src: url('../assets/fonts/commissioner-greek.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+370-3FF;
+}

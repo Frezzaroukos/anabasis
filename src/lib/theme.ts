@@ -29,7 +29,7 @@ export const ACCENTS: AccentPreset[] = [
   { key: 'mono', label: 'Carbon', swatch: 'linear-gradient(135deg,#E8E8EC 50%,#101013 50%)', dark: [240, 9, 92], light: [240, 8, 12] },
   { key: 'blue', label: 'Ocean', swatch: 'hsl(212 90% 56%)', dark: [212, 90, 60], light: [214, 85, 46] },
   { key: 'emerald', label: 'Emerald', swatch: 'hsl(152 62% 45%)', dark: [152, 60, 50], light: [152, 65, 36] },
-  { key: 'violet', label: 'Aurora', swatch: 'hsl(264 100% 68%)', dark: [264, 100, 70], light: [264, 85, 58] },
+  { key: 'violet', label: 'Aurora', swatch: 'hsl(255 90% 64%)', dark: [255, 100, 70], light: [255, 86, 59] },
   { key: 'crimson', label: 'Crimson', swatch: 'hsl(348 83% 58%)', dark: [348, 85, 62], light: [348, 75, 50] },
   { key: 'cyan', label: 'Cyan', swatch: 'hsl(190 85% 50%)', dark: [190, 85, 55], light: [190, 80, 40] },
   { key: 'orange', label: 'Ember', swatch: 'hsl(22 90% 56%)', dark: [24, 90, 58], light: [22, 85, 48] },
@@ -38,13 +38,13 @@ export const ACCENTS: AccentPreset[] = [
 
 /** Τα φόντα του globals.css όπου γράφονται έγχρωμα γράμματα. */
 export const SURFACES = {
-  light: { card: [0, 0, 100], elevated: [240, 8, 96] },
-  dark: { card: [240, 9, 11], elevated: [240, 8, 16] },
+  light: { card: [0, 0, 100], elevated: [252, 32, 95] },
+  dark: { card: [250, 34, 14], elevated: [249, 32, 19] },
 } as const;
 
 const LETTERS: Hsl[] = [
   [0, 0, 100],
-  [240, 10, 6],
+  [250, 41, 9],
 ];
 
 const css = ([h, s, l]: Hsl) => `${h} ${s}% ${l}%`;
@@ -64,13 +64,10 @@ export function accentTokens(base: Hsl, theme: 'dark' | 'light') {
     return [h, s, light];
   };
 
-  // Τα κουμπιά σβήνουν προς τα κάτω στο 90% (button.tsx): στη μέση τους είναι στο 95%.
   const lettersOn = (color: Rgb) =>
-    LETTERS.map((hsl) => {
-      const letters = toRgb(hsl);
-      const onButton = contrast(letters, mix(color, card, 0.95));
-      return { hsl, ratio: Math.min(contrast(letters, color), onButton) };
-    }).sort((a, b) => b.ratio - a.ratio)[0]!;
+    LETTERS.map((hsl) => ({ hsl, ratio: contrast(toRgb(hsl), color) })).sort(
+      (a, b) => b.ratio - a.ratio,
+    )[0]!;
 
   const fill = shade(
     base,
@@ -83,10 +80,9 @@ export function accentTokens(base: Hsl, theme: 'dark' | 'light') {
   return { fill, text, onFill: lettersOn(toRgb(fill)).hsl };
 }
 
-/*
- * Daylight/violet = το default του brand v4 — λευκό + γκρι + βιολετί, με
- * πορτοκαλί μόνο στα ρεκόρ. Ο χρήστης διαλέγει άλλο χρώμα ή custom.
- */
+/** Η κορυφή του ουρανού (`--sky`): με αυτήν ταιριάζει η μπάρα του κινητού. */
+const THEME_COLOR = { light: '#A9B9EA', dark: '#0B0920' } as const;
+
 const DEFAULT_ACCENT = 'violet';
 const CUSTOM_ACCENT_KEY = 'anabasis.accent.custom';
 
@@ -236,7 +232,7 @@ export function applyTheme(theme: Theme): void {
   root.classList.toggle('dark', resolved === 'dark');
   // theme-color meta ώστε η μπάρα του browser/PWA να ταιριάζει
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#101013' : '#FCFCFD');
+  if (meta) meta.setAttribute('content', THEME_COLOR[resolved]);
   // Το accent primary έχει διαφορετική φωτεινότητα σε dark/light — ξανα-εφάρμοσέ το.
   applyAccent(getStoredAccent());
 }

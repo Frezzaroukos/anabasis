@@ -75,7 +75,8 @@ describe('GuidePage — in-app οδηγός', () => {
     for (const [term, title] of [
       ['tricks', 'Quick tricks'],
       ['paste', 'Quick paste notes'],
-      ['home', 'Home in one tap'],
+      ['week', 'Today, at a glance'],
+      ['mountains', 'Mountains, profile and friends'],
       ['skills', 'Skills and progressions'],
       ['activities', 'Activities (run, bike, swim…)'],
     ] as const) {

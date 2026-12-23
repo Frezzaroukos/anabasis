@@ -1,21 +1,16 @@
 /**
- * Κοινή γλώσσα για ΟΛΑ τα charts (DESIGN-SPEC-V2 §Charts):
- * λεπτή accent γραμμή 1.5-2px + gradient area fill (accent 18% → διάφανο)
- * + απαλό glow στο ενεργό σημείο. ΕΝΑ accent ανά chart — τα semantic χρώματα
- * μένουν για status, ποτέ για διακόσμηση.
- *
- * Τα Recharts SVG attributes δεν διαβάζουν CSS vars σε <linearGradient>,
- * γι' αυτό το gradient ορίζεται ως component με hsl(var(--...)) — o browser
- * τα λύνει κανονικά μέσα στο SVG.
+ * Κοινή όψη για όλα τα γραφήματα. Ό,τι ανεβαίνει με προπονήσεις ζωγραφίζεται σε
+ * σκαλοπάτια (`CLIMB`): μια επίδοση ισχύει μέχρι την επόμενη, δεν μεγαλώνει ενδιάμεσα.
+ * Ό,τι αλλάζει μόνο του, όπως το βάρος σώματος, μένει γραμμή.
  */
 
+export const CLIMB = 'stepAfter' as const;
 export const CHART_STROKE = 'hsl(var(--primary))';
-export const CHART_STROKE_WIDTH = 2;
+export const CHART_STROKE_WIDTH = 2.6;
 export const CHART_GRID = 'hsl(var(--border) / 0.6)';
 export const CHART_TICK = {
   fill: 'hsl(var(--muted-foreground))',
-  fontSize: 11,
-  fontFamily: 'JetBrains Mono Variable, JetBrains Mono, ui-monospace, monospace',
+  fontSize: 12,
   fontVariantNumeric: 'tabular-nums',
 } as const;
 export const CHART_GOLD = 'hsl(var(--gold))';
@@ -30,16 +25,11 @@ export const CHART_MOTION = {
 export const ACCENT_FILL_ID = 'anabasis-accent-fill';
 export const GOLD_FILL_ID = 'anabasis-gold-fill';
 
-/**
- * Active dot με halo: δακτύλιος στο χρώμα του background γύρω από το σημείο
- * ώστε να «ξεκολλάει» από τη γραμμή (Whoop/Hevy grade) + το ίδιο glow που
- * είχε πριν. r=5 αντί για 4 — πιο ευδιάκριτο σε μικρή κινητή οθόνη.
- */
+/** Το σημείο που αγγίζεις, με δακτύλιο ώστε να ξεχωρίζει από τη γραμμή. */
 export const ACTIVE_DOT = {
   r: 5,
   strokeWidth: 2,
-  stroke: 'hsl(var(--background))',
-  style: { filter: 'drop-shadow(0 0 6px hsl(var(--primary) / 0.65))' },
+  stroke: 'hsl(var(--card))',
 } as const;
 
 /** Κάθετη crosshair γραμμή στο hover — προαιρετικό, πέρασέ το στο Tooltip `cursor`. */
@@ -70,15 +60,11 @@ export function ChartGradientDefs() {
   );
 }
 
-/** Κοινό tooltip style — elevated επιφάνεια, όχι default λευκό κουτί, με
- * απαλή ambient σκιά (ίδια κλίμακα με .shadow-elevated στο globals.css) —
- * «floats» πάνω από το chart αντί να κολλάει επίπεδο. */
 export const TOOLTIP_STYLE = {
   backgroundColor: 'hsl(var(--elevated))',
   border: '1px solid hsl(var(--border))',
   borderRadius: 'var(--radius)',
-  boxShadow: '0 10px 28px -18px hsl(var(--foreground) / 0.4)',
   color: 'hsl(var(--foreground))',
-  fontSize: 12,
-  padding: '8px 10px',
+  fontSize: 13,
+  padding: '8px 12px',
 } as const;

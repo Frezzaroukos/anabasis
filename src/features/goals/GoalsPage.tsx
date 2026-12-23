@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
@@ -109,20 +110,18 @@ export function GoalsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            {t('goals.title')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t('goals.intro')}</p>
-        </div>
-        {progress.length > 0 && (
-          <Button variant="outline" className="shrink-0" onClick={openCreate}>
-            <Plus className="h-4 w-4" />
-            {t('goals.new')}
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        title={t('goals.title')}
+        description={t('goals.intro')}
+        action={
+          progress.length > 0 && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4.5 w-4.5" aria-hidden />
+              {t('goals.new')}
+            </Button>
+          )
+        }
+      />
 
       {progress.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border bg-card p-8 text-center">
@@ -176,7 +175,7 @@ export function GoalsPage() {
               })}
             </div>
           ) : (
-            <ul className="stagger space-y-3">
+            <ul className="space-y-3">
               {progress.map((p, index) => (
                 <GoalRow
                   key={p.goal.id}

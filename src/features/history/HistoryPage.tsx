@@ -1,4 +1,5 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -24,7 +25,6 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { formatWeight } from '@/lib/units';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, Input, Select } from '@/components/ui/input';
-import { ProgressHistoryTabs } from './components/ProgressHistoryTabs';
 import { Link } from 'react-router-dom';
 import { Segmented } from '@/components/ui/segmented';
 import { nameMatches } from '@/lib/domain/exerciseNames';
@@ -178,10 +178,7 @@ export function HistoryPage() {
   if (loading) {
     return (
       <div className="space-y-6">
-        <header>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">{t('history.title')}</h1>
-        </header>
-        <ProgressHistoryTabs />
+        <PageHeader title={t('history.title')} />
         <HistorySkeleton />
       </div>
     );
@@ -189,18 +186,10 @@ export function HistoryPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="font-display text-2xl font-semibold tracking-tight">
-          {t('history.title')}
-        </h1>
-        {list.length > 0 && (
-          <p className="mt-1 font-mono text-sm tabular-nums text-muted-foreground">
-            {t('history.completedCount', { count: list.length })}
-          </p>
-        )}
-      </header>
-
-      <ProgressHistoryTabs />
+      <PageHeader
+        title={t('history.title')}
+        description={list.length > 0 && t('history.completedCount', { count: list.length })}
+      />
 
       {list.length > 0 && (
         <section aria-label={t('history.filtersLabel')}>
@@ -347,7 +336,7 @@ export function HistoryPage() {
                 unit={unit}
                 t={t}
               />
-              <ul className="stagger space-y-2">
+              <ul className="space-y-2">
                 {items.map((summary) => (
                   <li key={summary.workout.id}>
                     <WorkoutHistoryCard
@@ -381,7 +370,7 @@ function GroupHeader({
 }) {
   return (
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 px-1 pt-5 first:pt-0">
-      <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+      <h2 className="text-sm font-semibold text-foreground">
         {label}
       </h2>
       <span className="font-mono text-xs tabular-nums text-muted-foreground">

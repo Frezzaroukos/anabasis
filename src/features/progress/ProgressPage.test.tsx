@@ -1,9 +1,10 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
+import { ExerciseDetailPage } from '@/features/exercises/ExerciseDetailPage';
 import { ProgressPage } from './ProgressPage';
 import { setCurrentUserId } from '@/lib/db/session';
 import {
@@ -36,16 +37,14 @@ const renderAt = (path = '/progress') =>
   render(
     <I18nextProvider i18n={i18next}>
       <MemoryRouter initialEntries={[path]}>
-        <ProgressPage />
+        <Routes>
+          <Route path="/progress" element={<ProgressPage />} />
+          <Route path="/exercises/:exerciseId" element={<ExerciseDetailPage />} />
+        </Routes>
       </MemoryRouter>
     </I18nextProvider>,
   );
 
-/**
- * Item #7 του backlog: ενοποίηση ProgressPage/ExerciseDetailPage γύρω από το
- * κοινό ExerciseProgressChart. Το ExerciseDetailPage είχε ήδη tests (τα
- * κρατάει το refactor πράσινα) — το ProgressPage δεν είχε ΚΑΝΕΝΑ test πριν.
- */
 describe('ProgressPage', () => {
   it('αρχειοθετημένη άσκηση: δεν μπαίνει στη λίστα, ανοίγει όμως από ένα ρεκόρ της', async () => {
     const ex = await createExercise({ name: 'Archived Press', category: 'push' });
@@ -123,7 +122,23 @@ describe('ProgressPage', () => {
     await endWorkout(w1.id);
 
     renderAt(`/progress?exerciseId=${ex.id}`);
-    await waitFor(() => expect(screen.getByText('Deep Linked Row')).toBeTruthy());
+    expect(await screen.findByRole('heading', { name: 'Deep Linked Row' })).toBeTruthy();
+  });
+
+  it('κάθε άσκηση δείχνει το καλύτερό της με το δικό της μέτρο', async () => {
+    const ex = await createExercise({ name: 'Zz Best Lift', category: 'push' });
+    for (const [ago, weight_kg] of [[20, 60], [10, 72.5], [5, 65]] as const) {
+      const w = await startWorkout('strength', daysAgo(ago));
+      await addSet({
+        workout_id: w.id, exercise_id: ex.id,
+        weight_kg, bodyweight_kg: null, reps: 5, hold_seconds: null,
+      });
+      await endWorkout(w.id);
+    }
+    renderAt();
+    const row = (await screen.findByText('Zz Best Lift')).closest('a')!;
+    expect(row.textContent).toContain('72.5 kg');
+    expect(row.getAttribute('href')).toBe(`/exercises/${ex.id}`);
   });
 
   it('χωρίς αποτελέσματα αναζήτησης δείχνει το empty state', async () => {

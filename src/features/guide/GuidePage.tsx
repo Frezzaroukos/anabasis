@@ -60,7 +60,7 @@ export function GuidePage() {
   return (
     <div className="space-y-5">
       <header className="space-y-2">
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
           <BookOpen className="h-3.5 w-3.5" aria-hidden />
           {t('guide.eyebrow')}
         </p>
@@ -136,7 +136,7 @@ export function GuidePage() {
                     {section.examples && (
                       <div className="space-y-3">
                         <div>
-                          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          <p className="mb-1.5 text-sm font-semibold text-foreground">
                             {t('guide.quickExamples')}
                           </p>
                           <pre className="overflow-x-auto rounded-lg bg-elevated p-3 font-mono text-xs leading-6">
@@ -144,7 +144,7 @@ export function GuidePage() {
                           </pre>
                         </div>
                         <div>
-                          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          <p className="mb-1.5 text-sm font-semibold text-foreground">
                             {t('guide.pasteExamples')}
                           </p>
                           <pre className="overflow-x-auto rounded-lg bg-elevated p-3 font-mono text-xs leading-6">
@@ -165,7 +165,7 @@ export function GuidePage() {
 
                     {section.labels.length > 0 && (
                       <div>
-                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <p className="mb-1.5 text-sm font-semibold text-foreground">
                           {t('guide.buttonsHeading')}
                         </p>
                         <ul className="flex flex-wrap gap-1.5">

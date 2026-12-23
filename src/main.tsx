@@ -1,16 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-/*
- * Fonts: bundled τοπικά (fontsource) — offline-first app δεν φορτώνει από
- * CDN. Fira Sans Condensed/Manrope/JetBrains Mono = τα verified με πλήρη
- * ελληνικά subsets (τα «αθλητικά» Oswald/Bebas/Space Grotesk ΔΕΝ έχουν).
- */
-import '@fontsource/fira-sans-condensed/500.css';
-import '@fontsource/fira-sans-condensed/600.css';
-import '@fontsource/fira-sans-condensed/700.css';
-import '@fontsource-variable/manrope';
-import '@fontsource-variable/jetbrains-mono';
 import '@/styles/globals.css';
 import { detectLanguage, initI18n } from '@/i18n';
 import { applyTheme, getStoredTheme } from '@/lib/theme';
@@ -40,16 +30,14 @@ if (import.meta.env.PROD && !IS_DESKTOP_APP && 'serviceWorker' in navigator) {
 }
 
 /**
- * Οι γραμματοσειρές της πρώτης οθόνης, στο αλφάβητο του χρήστη. Χωρίς αυτές η σελίδα
- * ζωγραφιζόταν πρώτα με τη γραμματοσειρά της συσκευής και άλλαζε ύψος μόλις έφταναν.
- * Ένα αργό δίκτυο δεν κρατά την εφαρμογή κλειστή.
+ * Η γραμματοσειρά στο αλφάβητο του χρήστη. Χωρίς αυτήν η σελίδα ζωγραφιζόταν πρώτα με
+ * τη γραμματοσειρά της συσκευής και άλλαζε ύψος μόλις έφτανε. Ένα αργό δίκτυο δεν κρατά
+ * την εφαρμογή κλειστή.
  */
-function loadFonts(): Promise<unknown> {
+function loadFont(): Promise<unknown> {
   const letters = detectLanguage() === 'el' ? 'Aα' : 'A';
-  const fonts = ['Manrope Variable', 'JetBrains Mono Variable', 'Fira Sans Condensed'].map(
-    (family) => document.fonts.load(`600 1em "${family}"`, letters),
-  );
-  return Promise.race([Promise.allSettled(fonts), new Promise((done) => setTimeout(done, 400))]);
+  const font = document.fonts.load('600 1em "Commissioner Variable"', letters);
+  return Promise.race([font.catch(() => {}), new Promise((done) => setTimeout(done, 400))]);
 }
 
 // Η γλώσσα είναι ξεχωριστό chunk. Περιμένουμε τη δική του πριν το πρώτο
@@ -58,7 +46,7 @@ void Promise.all([
   initI18n().catch((err: unknown) => {
     console.error('[i18n]', err);
   }),
-  loadFonts(),
+  loadFont(),
 ]).then(() => {
   createRoot(root).render(
     <StrictMode>

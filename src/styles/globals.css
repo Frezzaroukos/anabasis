@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './fonts.css';
 
 /* Tailwind v4: το v3-style JS config (χρώματα HSL-var, fonts, container, το
    `tap:` variant, tailwindcss-animate) φορτώνεται ρητά — δεν ανιχνεύεται αυτόματα
@@ -28,129 +29,136 @@
 }
 
 /*
- * Χρωματικό σύστημα Anabasis v4 — «Daylight».
+ * Χρώματα: μια ράχη την ώρα που ανάβει. Σκιές σε βιολετί και μπλε, φως σε βερίκοκο.
  *
- * Λευκό + γκρι βάση, βιολετί δράση, πορτοκαλί επίτευγμα. Καθαρό, premium,
- * ήρεμο: το λευκό κάνει τους αριθμούς να διαβάζονται, το βιολετί δείχνει
- * «πάτα εδώ», το πορτοκαλί γιορτάζει μόνο τα ρεκόρ. Το γκρι κρατά βάθος
- * (background → card → elevated) χωρίς βαριά borders.
- *
- * Δύο χρώματα με ξεχωριστές δουλειές — ποτέ εναλλάξιμα:
- *  --primary (violet) = δράση & πρόοδος (κουμπιά, ενεργά, ring)
- *  --gold (orange)    = ΕΠΙΤΕΥΓΜΑ (PR, mastery, κορυφή του σήματος)
- * Ο χρήστης αλλάζει το accent (lib/theme.ts, default Aurora/violet)· το
- * πορτοκαλί των ρεκόρ μένει σταθερό, όποιο accent κι αν διαλέξει.
+ *  --primary = εσύ που ανεβαίνεις: η σκάλα σου και το ένα κύριο κουμπί της οθόνης.
+ *  --gold    = ό,τι κατακτήθηκε: κορυφές, ρεκόρ. Δεν αλλάζει με το χρώμα που διαλέγεις.
+ *  --ridge-1…4 = οι ράχες από μακριά προς κοντά, --sky ο ουρανός πίσω τους.
+ *  --glass   = επιφάνειες πάνω από τη σκηνή ή πάνω από περιεχόμενο που κυλά.
  */
 @layer base {
   :root {
     color-scheme: light;
 
-    /* Όσο πιάνουν τα tabs στον πάτο του κινητού. Από το md και πάνω δεν υπάρχουν. */
-    --tabs: calc(3.5rem + env(safe-area-inset-bottom));
+    /* Η αιωρούμενη μπάρα του κινητού με το κενό της. Από το md και πάνω δεν υπάρχει. */
+    --tabs: calc(4.75rem + max(0.75rem, env(safe-area-inset-bottom)));
     @media (width >= 48rem) {
       --tabs: 0px;
     }
 
-    --background: 0 0% 99%;
-    --foreground: 240 7% 12%;
+    --background: 250 33% 96%;
+    --foreground: 249 39% 14%;
 
     --card: 0 0% 100%;
-    --card-foreground: 240 7% 12%;
-    --elevated: 240 8% 96%;
-    /* Τα πεδία: γκρι πάνω σε λευκή σελίδα· μέσα σε γκρι παράθυρο (sheet, dialog) λευκά. */
+    --card-foreground: 249 39% 14%;
+    --elevated: 252 32% 95%;
+    /* Τα πεδία: αχνά πάνω σε λευκή κάρτα, λευκά μέσα σε παράθυρο (sheet, dialog). */
     --field: var(--elevated);
-    --shadow: 240 7% 12%;
+    --shadow: 250 45% 25%;
 
-    /* violet default — καθαρή δράση πάνω σε λευκό */
-    --primary: 264 85% 58%;
-    --primary-text: 264 85% 58%;
+    --primary: 255 86% 59%;
+    --primary-text: 255 86% 59%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 264 18% 95%;
-    --secondary-foreground: 264 30% 18%;
+    --secondary: 252 32% 94%;
+    --secondary-foreground: 249 39% 14%;
 
-    --muted: 240 6% 94%;
-    --muted-foreground: 240 5% 42%;
+    --muted: 252 24% 92%;
+    --muted-foreground: 250 14% 41%;
 
-    --accent: 264 22% 94%;
-    --accent-foreground: 264 30% 18%;
+    --accent: 253 38% 93%;
+    --accent-foreground: 249 39% 14%;
 
     --destructive: 0 72% 48%;
-    --destructive-text: 0 72% 45%;
+    --destructive-text: 0 72% 43%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 6% 90%;
-    --input: 240 6% 88%;
-    --ring: 264 85% 58%;
+    --border: 251 24% 89%;
+    --input: 251 24% 87%;
+    --ring: 255 86% 59%;
 
-    /* Πορτοκαλί επίτευξης — PR badges, mastery. */
-    --gold: 24 92% 52%;
-    /* Σκουρότερο για ΚΕΙΜΕΝΟ πάνω σε λευκό: 2.88:1 → 4.98:1 (WCAG AA 4.5). */
-    --gold-strong: 24 90% 36%;
+    --gold: 21 82% 54%;
+    /* Ως κείμενο: το ίδιο, όσο σκούρο χρειάζεται για 4,5:1. */
+    --gold-strong: 20 87% 35%;
 
-    /* Κατηγορίες ως ΚΕΙΜΕΝΟ (badges, CategoryBadge) πάνω σε αχνό tint 12%:
-       τα αρχικά L έβγαιναν 2.57–4.74:1 · εδώ ≥4.55:1 σε card+elevated. */
+    /* Κατηγορίες ως κείμενο πάνω σε αχνό tint 12%: ≥4,55:1 σε card και elevated. */
     --cat-push: 14 80% 39%;
     --cat-pull: 217 80% 45%;
     --cat-legs: 142 60% 28%;
     --cat-core: 38 85% 29%;
-    --cat-mixed: 271 70% 52%;
+    --cat-mixed: 285 60% 45%;
 
-    --radius: 0.625rem;
+    --sky:
+      linear-gradient(
+        hsl(225 62% 79%), hsl(240 53% 86%) 28%, hsl(329 40% 88%) 52%, hsl(27 87% 87%) 70%,
+        hsl(27 60% 92%) 84%
+      );
+    --sky-top: hsl(225 62% 79%);
+    --ridge-1: 258 34% 79%;
+    --ridge-2: 252 30% 70%;
+    --ridge-3: 249 25% 56%;
+    --ridge-4: 249 28% 43%;
+
+    --glass: 0 0% 100% / 0.68;
+    --glass-edge: 0 0% 100% / 0.75;
+    --radius: 1rem;
   }
 
   .dark {
     color-scheme: dark;
-    /*
-     * «Night» — #101013 βάση / #1C1C21 κάρτες / #26262C elevated. Καθαρός
-     * γραφίτης, ελάχιστα βιολετί. Το violet primary + το πορτοκαλί PR είναι
-     * τα μόνα φωτεινά σημεία — μέγιστη σοβαρότητα, οι αριθμοί κυριαρχούν.
-     */
-    --background: 240 12% 7%;
-    --foreground: 240 10% 95%;
 
-    --card: 240 9% 11%;
-    --card-foreground: 240 10% 95%;
-    --elevated: 240 8% 16%;
+    --background: 250 41% 9%;
+    --foreground: 256 58% 96%;
+
+    --card: 250 34% 14%;
+    --card-foreground: 256 58% 96%;
+    --elevated: 249 32% 19%;
     /* Μαύρη: με το χρώμα των γραμμάτων η σκιά γινόταν άσπρη λάμψη κάτω από τις κάρτες. */
-    --shadow: 0 0% 0%;
+    --shadow: 250 60% 3%;
 
-    /* violet default — φωτεινό, καθαρό, χωρίς να «καίει» */
-    --primary: 264 100% 70%;
-    --primary-text: 264 100% 72%;
-    --primary-foreground: 240 10% 6%;
+    --primary: 255 100% 70%;
+    --primary-text: 255 100% 73%;
+    --primary-foreground: 250 41% 9%;
 
-    --secondary: 240 8% 16%;
-    --secondary-foreground: 240 10% 95%;
+    --secondary: 249 32% 19%;
+    --secondary-foreground: 256 58% 96%;
 
-    --muted: 240 8% 16%;
-    --muted-foreground: 240 6% 64%;
+    --muted: 249 30% 20%;
+    --muted-foreground: 251 22% 71%;
 
-    --accent: 264 18% 20%;
-    --accent-foreground: 264 20% 95%;
+    --accent: 251 34% 23%;
+    --accent-foreground: 256 58% 96%;
 
-    /* 58%→52%: λευκό κείμενο πάνω στο destructive ήταν 3.88:1 (<4.5:1 WCAG AA).
-       Στο 52% γίνεται 4.53:1 χωρίς να πάψει να «διαβάζεται» ως κίνδυνος. */
     --destructive: 0 70% 52%;
-    --destructive-text: 0 88% 68%;
+    --destructive-text: 0 88% 70%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 8% 19%;
-    --input: 240 8% 20%;
-    --ring: 264 100% 70%;
+    --border: 250 28% 22%;
+    --input: 250 28% 25%;
+    --ring: 255 100% 70%;
 
-    --gold: 24 95% 60%;
-    /* Dark: αρκετά φωτεινό ώστε το gold text να ναι ≥4.5:1 πάνω σε κάθε surface. */
-    --gold-strong: 24 95% 68%;
+    --gold: 23 100% 66%;
+    --gold-strong: 23 100% 70%;
 
-    --cat-push: 14 85% 60%;
-    --cat-pull: 217 85% 64%;
-    --cat-legs: 142 60% 50%;
-    --cat-core: 38 88% 54%;
-    /* L 68%→74%: το «mixed» badge (text-category-mixed πάνω σε bg-category-mixed/12)
-       έβγαινε 4.48:1 — οριακά κάτω από το WCAG AA 4.5:1. Ελαφρύ φωτεινότερο
-       μωβ ανεβάζει το contrast ≥4.5 χωρίς αισθητή οπτική αλλαγή. */
-    --cat-mixed: 271 75% 74%;
+    --cat-push: 14 85% 64%;
+    --cat-pull: 217 85% 69%;
+    --cat-legs: 142 55% 53%;
+    --cat-core: 38 88% 56%;
+    --cat-mixed: 285 75% 76%;
+
+    --sky:
+      linear-gradient(
+        hsl(245 56% 8%), hsl(249 52% 16%) 32%, hsl(276 41% 25%) 55%, hsl(338 33% 41%) 71%,
+        hsl(14 51% 54%) 86%
+      );
+    --sky-top: hsl(245 56% 8%);
+    --ridge-1: 271 32% 33%;
+    --ridge-2: 260 37% 26%;
+    --ridge-3: 253 43% 19%;
+    --ridge-4: 250 47% 13%;
+
+    --glass: 250 36% 17% / 0.66;
+    --glass-edge: 0 0% 100% / 0.09;
   }
 
   * {
@@ -168,15 +176,7 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: 'cv11', 'ss01';
     -webkit-tap-highlight-color: transparent;
-  }
-
-  /* Οι αριθμοί (βάρη/επαναλήψεις) ευθυγραμμίζονται σε στήλες — αλλιώς δεν
-     συγκρίνονται με τη ματιά. Κάθε mono στοιχείο παίρνει tabular figures. */
-  .font-mono,
-  [class*='tabular'] {
-    font-variant-numeric: tabular-nums;
   }
 
   /* Disable text selection on UI chrome (re-enable on content if needed) */
@@ -225,254 +225,80 @@
     padding-top: env(safe-area-inset-top);
   }
 
-  /*
-   * Μία κλίμακα ambient elevation — «floating» επιφάνεια πάνω στο βάθος από
-   * κάτω, όχι περίγραμμα (βλ. Card.tsx: depth-by-lightness, όχι border). Δύο
-   * βαθμίδες: κάρτες (χαμηλά, πάνω από background) και overlays/modals
-   * (ψηλά, πάνω από backdrop) — ένα σημείο αλήθειας αντί για επαναλαμβανόμενο
-   * arbitrary box-shadow σε κάθε component.
-   */
+  /* Κάρτες πάνω στη σελίδα, και παράθυρα πάνω από όλα. */
   .shadow-elevated {
-    box-shadow:
-      0 1px 0 0 hsl(var(--foreground) / 0.03),
-      0 10px 28px -18px hsl(var(--shadow) / 0.35);
+    box-shadow: 0 12px 32px -22px hsl(var(--shadow) / 0.35);
   }
   .shadow-elevated-lg {
-    box-shadow:
-      0 1px 0 0 hsl(var(--foreground) / 0.04),
-      0 24px 60px -20px hsl(var(--shadow) / 0.45);
+    box-shadow: 0 24px 60px -18px hsl(var(--shadow) / 0.45);
+  }
+
+  /* Γυαλί: ό,τι αιωρείται πάνω από τη σκηνή ή πάνω από περιεχόμενο που κυλά. */
+  .glass {
+    background: hsl(var(--glass));
+    border: 1px solid hsl(var(--glass-edge));
+    -webkit-backdrop-filter: blur(24px) saturate(1.5);
+    backdrop-filter: blur(24px) saturate(1.5);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass {
+      background: hsl(var(--card));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 
   /*
-   * Microinteractions — επιβεβαιώνουν, δεν διασκεδάζουν.
-   * Ένα app που το ανοίγεις 6 φορές την ώρα δεν επιτρέπεται να σε καθυστερεί.
+   * Κίνηση. Κάθε μία απαντά σε κάτι που έκανε ο χρήστης· καμία δεν περιμένει να
+   * τελειώσει για να πατήσει το επόμενο.
+   *  page-enter  → άλλαξε η σελίδα
+   *  set-commit  → γράφτηκε το σετ
+   *  slide-in    → άλλαξε ο μήνας, προς τα εκεί που πήγες
+   *  climb       → η σκάλα σου φτάνει ως το σημείο που είσαι
    */
-  @keyframes set-commit {
-    0% { transform: translateY(-4px); opacity: 0; }
-    100% { transform: translateY(0); opacity: 1; }
+  @keyframes page-enter {
+    from { transform: translateY(8px); opacity: 0; }
   }
-  @keyframes pr-pulse {
-    0% { transform: scale(1); }
-    35% { transform: scale(1.18); filter: brightness(1.4); }
-    100% { transform: scale(1); }
+  .animate-page-enter {
+    animation: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes set-commit {
+    from { transform: translateY(-4px); opacity: 0; }
   }
   .animate-set-commit {
     animation: set-commit 150ms ease-out;
   }
-  .animate-pr-pulse {
-    animation: pr-pulse 420ms ease-out;
+  @keyframes slide-in {
+    from { transform: translateX(var(--from)); opacity: 0; }
   }
-
-  /*
-   * «Mini cinematics» — μικρές σκηνές, όχι διακόσμηση.
-   * Κανόνας: κάθε κίνηση απαντά σε ένα ερώτημα του χρήστη.
-   *  rise-in      → «η σελίδα άλλαξε» (τα περιεχόμενα ανεβαίνουν· ανάβαση)
-   *  ladder-step  → «αυτό είναι το σκαλί σου» (ο δακτύλιος αναπνέει)
-   *  climb        → «κάτι κερδήθηκε» (το σήμα ανεβαίνει ένα σκαλί)
-   *  count-up     → «ο αριθμός μόλις ανέβηκε»
-   * Καμία δεν ξεπερνά τα 600ms: το app το ανοίγεις 6 φορές την ώρα.
-   */
-  @keyframes rise-in {
-    from { transform: translateY(10px); opacity: 0; }
-    to { transform: translateY(0); opacity: 1; }
+  .animate-slide-in-forward,
+  .animate-slide-in-back {
+    --from: 18px;
+    animation: slide-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
-  @keyframes ladder-step {
-    0%, 100% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0.35); }
-    50% { box-shadow: 0 0 0 7px hsl(var(--primary) / 0); }
+  .animate-slide-in-back {
+    --from: -18px;
   }
   @keyframes climb {
-    0% { transform: translateY(0); }
-    40% { transform: translateY(-6px); }
-    100% { transform: translateY(0); }
-  }
-  @keyframes sheen {
-    from { background-position: -180% 0; }
-    to { background-position: 280% 0; }
-  }
-
-  .animate-rise-in {
-    animation: rise-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-  /* Κλιμακωτή είσοδος: κάθε κάρτα λίγο μετά την προηγούμενη → η οθόνη
-     «χτίζεται» από πάνω προς τα κάτω αντί να εμφανίζεται μονομιάς. */
-  .stagger > * {
-    animation: rise-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-  .stagger > *:nth-child(1) { animation-delay: 0ms; }
-  .stagger > *:nth-child(2) { animation-delay: 40ms; }
-  .stagger > *:nth-child(3) { animation-delay: 80ms; }
-  .stagger > *:nth-child(4) { animation-delay: 120ms; }
-  .stagger > *:nth-child(5) { animation-delay: 160ms; }
-  .stagger > *:nth-child(6) { animation-delay: 200ms; }
-  .stagger > *:nth-child(n + 7) { animation-delay: 240ms; }
-
-  .animate-ladder-step {
-    animation: ladder-step 2.4s ease-out infinite;
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
   }
   .animate-climb {
-    animation: climb 520ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-  /* Λάμψη που περνά μία φορά πάνω από ένα PR — «κάτι έλαμψε», όχι glitter. */
-  .animate-sheen {
-    background-image: linear-gradient(
-      100deg,
-      transparent 35%,
-      hsl(var(--gold) / 0.22) 50%,
-      transparent 65%
-    );
-    background-size: 220% 100%;
-    background-repeat: no-repeat;
-    animation: sheen 900ms ease-out;
+    stroke-dasharray: 1;
+    animation: climb 900ms cubic-bezier(0.3, 0, 0.2, 1) both;
   }
 
-  /* Προσβασιμότητα: μηδέν κίνηση όταν ο χρήστης το ζητά — όχι προαιρετικό. */
   @media (prefers-reduced-motion: reduce) {
+    .animate-page-enter,
     .animate-set-commit,
-    .animate-pr-pulse,
-    .animate-rise-in,
-    .animate-ladder-step,
+    .animate-slide-in-forward,
+    .animate-slide-in-back,
     .animate-climb,
-    .animate-sheen,
-    .stagger > * {
-      animation: none;
-    }
-
-    /* Καθολικό δίχτυ για τις ενσωματωμένες utilities του Tailwind που
-       χρησιμοποιούνται παντού (skeletons `animate-pulse`, spinners
-       `animate-spin`, entrance `animate-in`/fade) αλλά δεν είχαν όλες το
-       `motion-reduce:` σε κάθε σημείο χρήσης. Το `!important` νικά την
-       utility· οι ίδιες κλάσεις παραμένουν λειτουργικές, απλά στατικές. */
     .animate-pulse,
     .animate-spin,
     .animate-bounce,
     .animate-ping {
       animation: none !important;
-    }
-  }
-
-  /*
-   * «Θεατρικό» λεξιλόγιο (M3) — για τις λίγες μεγάλες στιγμές: αλλαγή
-   * σελίδας, ρεκόρ. Ίδιο πνεύμα με πάνω (καμία μεμονωμένη κίνηση >600ms,
-   * ποτέ μπλοκάρει input), αλλά εδώ επιτρέπεται μια πιο σκηνοθετημένη,
-   * επικαλυπτόμενη ακολουθία — π.χ. η γιορτή ρεκόρ, που συνολικά δεν
-   * ξεπερνά ποτέ τα 900ms.
-   *  page-enter        → «άλλαξε η σελίδα» (απαλό fade + 8px ανάβαση)
-   *  glow-pulse         → «αυτός ο αριθμός μόλις άλλαξε» (προαιρετική κλάση)
-   *  summit-ring-draw   → ο δακτύλιος της σφραγίδας «σχεδιάζεται»
-   *  summit-mountain-rise → η οροσειρά γεμίζει
-   *  flag-pop           → η σημαία «καρφώνεται» στην κορυφή
-   */
-  @keyframes page-enter {
-    from { transform: translateY(8px); opacity: 0; }
-    to { transform: translateY(0); opacity: 1; }
-  }
-  .animate-page-enter {
-    animation: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  @keyframes slide-in-forward {
-    from { transform: translateX(18px); opacity: 0; }
-    to { transform: translateX(0); opacity: 1; }
-  }
-  @keyframes slide-in-back {
-    from { transform: translateX(-18px); opacity: 0; }
-    to { transform: translateX(0); opacity: 1; }
-  }
-  .animate-slide-in-forward {
-    animation: slide-in-forward 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-  .animate-slide-in-back {
-    animation: slide-in-back 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  @keyframes onboard-spin-forward {
-    from { transform: rotate(-160deg) scale(0.72); opacity: 0; }
-    to { transform: rotate(0deg) scale(1); opacity: 1; }
-  }
-  @keyframes onboard-spin-back {
-    from { transform: rotate(160deg) scale(0.72); opacity: 0; }
-    to { transform: rotate(0deg) scale(1); opacity: 1; }
-  }
-  .animate-onboard-spin-forward {
-    animation: onboard-spin-forward 360ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  }
-  .animate-onboard-spin-back {
-    animation: onboard-spin-back 360ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  }
-
-  /* Έμφαση αριθμού όταν αλλάζει τιμή — opt-in, το στοιχείο (π.χ. δίπλα σε
-     useCountUp) την παίρνει μόνο τη στιγμή της αλλαγής, όχι μόνιμα. */
-  @keyframes glow-pulse {
-    0% { text-shadow: 0 0 0 hsl(var(--gold) / 0); }
-    35% { text-shadow: 0 0 14px hsl(var(--gold) / 0.55); }
-    100% { text-shadow: 0 0 0 hsl(var(--gold) / 0); }
-  }
-  .animate-glow-pulse {
-    animation: glow-pulse 560ms ease-out;
-  }
-
-  /* Summit celebration (RungCelebration) — ίδιες αναλογίες με το brand mark
-     (Logo.tsx: δακτύλιος r=26 σε viewBox 64x64), άρα σταθερή περιφέρεια. */
-  @keyframes summit-ring-draw {
-    from { stroke-dashoffset: var(--ring-circumference, 163.36); }
-    to { stroke-dashoffset: 0; }
-  }
-  @keyframes summit-mountain-rise {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes flag-pop {
-    0% { opacity: 0; transform: scale(0) translateY(2px); }
-    65% { opacity: 1; transform: scale(1.3) translateY(-1px); }
-    100% { opacity: 1; transform: scale(1) translateY(0); }
-  }
-  .animate-summit-ring {
-    animation: summit-ring-draw 380ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  }
-  .animate-summit-mountain {
-    animation: summit-mountain-rise 320ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  }
-  .animate-flag-pop {
-    animation: flag-pop 260ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  }
-
-  /* Στατική χρυσή λάμψη — η ΜΟΝΗ κίνηση της γιορτής που επιτρέπεται με
-     reduced-motion (βλ. media query πιο κάτω)· by default ανενεργή. */
-  @keyframes summit-flash {
-    0% { opacity: 0; }
-    30% { opacity: 0.6; }
-    100% { opacity: 0; }
-  }
-  .animate-summit-flash {
-    animation: none;
-    opacity: 0;
-    background: radial-gradient(circle, hsl(var(--gold) / 0.9), transparent 70%);
-  }
-
-  @keyframes theatrical-reduced-fade {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  /* Προσβασιμότητα: το θεατρικό λεξιλόγιο καταρρέει σε ένα απλό, σύντομο
-     fade — καμία μετατόπιση/κλιμάκωση/draw, ποτέ κενή ανατροφοδότηση. Η
-     γιορτή ρεκόρ κρατά μόνο μια στατική χρυσή λάμψη. */
-  @media (prefers-reduced-motion: reduce) {
-    .animate-page-enter,
-    .animate-glow-pulse,
-    .animate-summit-ring,
-    .animate-summit-mountain,
-    .animate-flag-pop {
-      animation: theatrical-reduced-fade 150ms ease-out both;
-    }
-    .animate-summit-flash {
-      animation: summit-flash 500ms ease-out;
-    }
-    .animate-slide-in-forward,
-    .animate-slide-in-back,
-    .animate-onboard-spin-forward,
-    .animate-onboard-spin-back {
-      animation: none;
     }
   }
 }

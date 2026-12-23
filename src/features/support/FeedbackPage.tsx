@@ -70,7 +70,7 @@ export function FeedbackPage() {
 
       <Card className="space-y-5">
         <fieldset>
-          <legend className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <legend className="mb-2 text-sm font-semibold text-foreground">
             {t('feedback.typeLabel')}
           </legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

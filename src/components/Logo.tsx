@@ -53,7 +53,7 @@ export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('flex items-center gap-2', className)}>
       <Logo className="h-6 w-6 text-primary" />
-      <span className="font-display text-base font-semibold uppercase tracking-[0.18em]">
+      <span className="font-display text-base font-semibold">
         Anabasis
       </span>
     </span>

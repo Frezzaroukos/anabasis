@@ -18,13 +18,13 @@ export function SessionTimer({ workoutId }: { workoutId: string }) {
       type="button"
       onClick={toggle}
       aria-label={`${running ? t('workout.timer.pause') : t('workout.timer.start')}, ${formatHMS(seconds)}`}
-      className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs tabular-nums transition-colors tap:hit-area ${
+      className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[15px] font-semibold tabular-nums transition-colors tap:h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
         running
-          ? 'bg-primary/15 text-foreground'
-          : 'text-muted-foreground hover:bg-elevated hover:text-foreground'
+          ? 'bg-primary/12 text-primary'
+          : 'bg-foreground/7 text-muted-foreground hover:text-foreground'
       }`}
     >
-      {running ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+      {running ? <Pause className="h-3.5 w-3.5 fill-current" /> : <Play className="h-3.5 w-3.5 fill-current" />}
       {formatHMS(seconds)}
     </button>
   );

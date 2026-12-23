@@ -113,7 +113,7 @@ export function ExercisePickerSheet({
           {grouped.map(({ category, items }) =>
             items.length === 0 ? null : (
               <section key={category} className="mb-2">
-                <h3 className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="px-3 pb-1 pt-2 text-sm font-semibold text-foreground">
                   {t(`workout.category.${category}`, { defaultValue: category })}
                 </h3>
                 <ul>
@@ -141,7 +141,7 @@ export function ExercisePickerSheet({
                         />
                         <span className="flex-1 truncate">{ex.name}</span>
                         {ex.is_bodyweight && (
-                          <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             BW
                           </span>
                         )}

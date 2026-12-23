@@ -15,7 +15,10 @@ export interface ParentRoute {
  * θα ήταν ψέμα.
  */
 const PARENTS: { match: RegExp; parent: ParentRoute }[] = [
+  { match: /^\/settings$/, parent: { to: '/me', labelKey: 'nav.profile' } },
   { match: /^\/settings\/.+/, parent: { to: '/settings', labelKey: 'nav.settings' } },
+  { match: /^\/u\/.+/, parent: { to: '/friends', labelKey: 'nav.friends' } },
+  { match: /^\/exercises$/, parent: { to: '/progress', labelKey: 'nav.progress' } },
   { match: /^\/exercises\/.+/, parent: { to: '/exercises', labelKey: 'exercises.title' } },
   { match: /^\/skills\/.+/, parent: { to: '/skills', labelKey: 'skills.title' } },
   { match: /^\/history\/.+/, parent: { to: '/history', labelKey: 'history.title' } },

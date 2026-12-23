@@ -44,10 +44,16 @@ describe('parentRouteOf', () => {
     expect(parentRouteOf('/admin')?.to).toBe('/settings');
   });
 
-  it('δεν δίνει γονέα στις ρίζες — εκεί πλοηγεί το bottom nav', () => {
-    for (const p of ['/', '/calendar', '/exercises', '/settings', '/goals']) {
+  it('δεν δίνει γονέα στις κύριες σελίδες: εκεί πλοηγούν τα tabs', () => {
+    for (const p of ['/', '/calendar', '/progress', '/goals', '/me', '/friends']) {
       expect(parentRouteOf(p)).toBeNull();
     }
+  });
+
+  it('οι ρυθμίσεις ανήκουν στο προφίλ και η βιβλιοθήκη στην πρόοδο', () => {
+    expect(parentRouteOf('/settings')?.to).toBe('/me');
+    expect(parentRouteOf('/exercises')?.to).toBe('/progress');
+    expect(parentRouteOf('/u/niki')?.to).toBe('/friends');
   });
 
   it('αγνοεί trailing slash', () => {
@@ -58,49 +64,20 @@ describe('parentRouteOf', () => {
 describe('NavBar', () => {
   it('σε deep link (χωρίς ιστορικό) πέφτει στον γονέα και πλοηγεί εκεί', () => {
     renderAt('/exercises/abc');
-    fireEvent.click(screen.getByRole('button', { name: 'Exercises' }));
+    fireEvent.click(screen.getByRole('button', { name: en.exercises.title }));
     expect(screen.getByTestId('here').textContent).toBe('/exercises');
   });
 
-  it('δεν δείχνει κανένα control σε σελίδα-ρίζα χωρίς ιστορικό', () => {
-    renderAt('/');
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  it('λείπει από τις κύριες σελίδες: τον τίτλο τους τον γράφουν τα tabs', () => {
+    for (const path of ['/', '/calendar', '/me']) {
+      const { container, unmount } = renderAt(path);
+      expect(container.querySelector('header')).toBeNull();
+      unmount();
+    }
   });
 
   it('δεν δείχνει «μπροστά» όταν δεν υπάρχει τίποτα μπροστά', () => {
     renderAt('/history/w1');
     expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
-  });
-});
-
-describe('NavBar — settings shortcut', () => {
-  it('shows the Settings shortcut on normal pages but not on the Settings hub', () => {
-    const { unmount } = renderAt('/calendar');
-    expect(screen.getByRole('link', { name: en.nav.settings })).toBeTruthy();
-    unmount();
-    renderAt('/settings');
-    expect(screen.queryByRole('link', { name: en.nav.settings })).toBeNull();
-  });
-
-  it('keeps the shortcut on settings sub-pages (it is the way up to the hub)', () => {
-    renderAt('/settings/training');
-    expect(screen.getByRole('link', { name: en.nav.settings })).toBeTruthy();
-  });
-});
-
-describe('NavBar — chrome on phones', () => {
-  it('root pages: the bar scrolls away on mobile (sticky only from md up)', () => {
-    const { container } = renderAt('/calendar');
-    const bar = container.firstElementChild as HTMLElement;
-    expect(bar.getAttribute('data-sticky')).toBe('mobile-off');
-    expect(bar.className).toContain('md:sticky');
-    expect(bar.className.split(' ')).not.toContain('sticky');
-  });
-
-  it('deep pages keep a sticky bar: «back» is the way out', () => {
-    const { container } = renderAt('/history/w1');
-    const bar = container.firstElementChild as HTMLElement;
-    expect(bar.getAttribute('data-sticky')).toBe('true');
-    expect(bar.className.split(' ')).toContain('sticky');
   });
 });

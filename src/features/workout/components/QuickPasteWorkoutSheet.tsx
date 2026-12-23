@@ -345,17 +345,17 @@ export function QuickPasteWorkoutSheet({
               >
                 {line.isHold ? reps : `${load} × ${reps}`}
                 {isDrop && (
-                  <span className="font-sans text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">
+                  <span className="font-sans text-xs font-semibold text-amber-700 dark:text-amber-400">
                     drop
                   </span>
                 )}
                 {isAmrap && (
-                  <span className="font-sans text-xs font-semibold uppercase text-primary">
+                  <span className="font-sans text-xs font-semibold text-primary">
                     amrap
                   </span>
                 )}
                 {isFail && (
-                  <span className="font-sans text-xs font-semibold uppercase text-destructive">
+                  <span className="font-sans text-xs font-semibold text-destructive">
                     fail
                   </span>
                 )}

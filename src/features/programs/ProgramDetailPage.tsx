@@ -438,7 +438,7 @@ export function ProgramDetailPage() {
           </div>
 
           {addingDay && (
-            <div className="animate-rise-in flex gap-2 rounded-xl bg-elevated p-3">
+            <div className="animate-page-enter flex gap-2 rounded-xl bg-elevated p-3">
               <Input
                 autoFocus
                 value={newDayName}
@@ -548,7 +548,7 @@ export function ProgramDetailPage() {
           </button>
 
           {addingDay && (
-            <div className="animate-rise-in space-y-2 rounded-xl bg-elevated p-3">
+            <div className="animate-page-enter space-y-2 rounded-xl bg-elevated p-3">
               <p className="text-xs leading-relaxed text-muted-foreground">{t('programs.addDaysHint')}</p>
               <div className="flex gap-2">
                 <Input
@@ -613,7 +613,7 @@ export function ProgramDetailPage() {
               </ul>
             </>
           ) : (
-            <ul className="stagger space-y-3">
+            <ul className="space-y-3">
               {groups.map((group, index) => (
                 <li
                   key={group.key}
@@ -623,7 +623,7 @@ export function ProgramDetailPage() {
                   )}
                 >
                   {group.kind !== 'single' && (
-                    <p className="border-b border-border/40 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-primary">
+                    <p className="border-b border-border/40 px-3 py-2 text-xs font-semibold text-primary">
                       {t(group.kind === 'dropset' ? 'setType.dropset' : 'setType.superset')}
                     </p>
                   )}

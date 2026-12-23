@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll } from 'vitest';
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { chooseAction } from '@/test/menu';
 import { MemoryRouter } from 'react-router-dom';
 import i18next from 'i18next';
@@ -84,10 +84,8 @@ describe('ExercisesPage', () => {
     render(wrap(<ExercisesPage />));
 
     await waitFor(() => expect(screen.getByText('Test Merge Skill')).toBeTruthy());
-    const row = screen.getByText('Test Merge Skill').closest('li');
-    expect(row).toBeTruthy();
     // η αρχειοθέτηση δουλεύει ίδια με τις ασκήσεις (ίδιο φίλτρο, ίδιο σχήμα)
-    fireEvent.click(within(row as HTMLElement).getByLabelText('Archive'));
+    await chooseAction('Test Merge Skill', 'Archive');
     await waitFor(() => expect(screen.queryByText('Test Merge Skill')).toBeNull());
   });
 

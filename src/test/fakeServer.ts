@@ -209,17 +209,17 @@ export class FakeServer {
 /** Τα πλάνα όπως τα δίνει ο server, με ενδεικτικές τιμές. */
 export function billingConfig(founding: { remaining: number } = { remaining: 250 }): BillingConfig {
   const available = founding.remaining > 0;
-  const plan = { currency: 'eur', days: null, remaining: null, available: true };
+  const plan = { currency: 'eur', remaining: null, available: true };
   return {
     enabled: true,
-    price_label: '€9 / month',
-    days: 31,
+    opens_at: null,
     founding_limit: 250,
     trial_days: 14,
     plans: [
-      { ...plan, id: 'monthly', kind: 'subscription', price_label: '€9 / month', amount: 900, days: 31 },
-      { ...plan, id: 'founding', kind: 'lifetime', price_label: '€40', amount: 4000, available, remaining: founding.remaining },
-      { ...plan, id: 'standard', kind: 'lifetime', price_label: '€80', amount: 8000 },
+      { ...plan, id: 'monthly', kind: 'subscription', amount: 500 },
+      { ...plan, id: 'yearly', kind: 'subscription', amount: 3000 },
+      { ...plan, id: 'founding', kind: 'lifetime', amount: 4000, available, remaining: founding.remaining },
+      { ...plan, id: 'standard', kind: 'lifetime', amount: 8000 },
     ],
   };
 }

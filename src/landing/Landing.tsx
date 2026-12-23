@@ -1,10 +1,11 @@
-import firaGreek from '@fontsource/fira-sans-condensed/files/fira-sans-condensed-greek-600-normal.woff2';
-import firaLatin from '@fontsource/fira-sans-condensed/files/fira-sans-condensed-latin-600-normal.woff2';
+import greek from '@/assets/fonts/commissioner-greek.woff2';
+import latin from '@/assets/fonts/commissioner-latin.woff2';
 import { LeverFigure } from '@/components/LeverFigure';
 import { Logo } from '@/components/Logo';
 import { formatPrice } from '@/lib/money';
-import { COPY, FOUNDING_LIMIT, PRICES, TRIAL_DAYS, type Copy, type Language } from './copy';
+import { COPY, FOUNDING_LIMIT, PRICES, type Copy, type Language } from './copy';
 import { Ladder } from './Ladder';
+import { HeroMountain, Mountains } from './Mountain';
 import { NotesDemo } from './NotesDemo';
 
 const SITE = 'https://anabasis.axonos.dev';
@@ -29,7 +30,8 @@ export function Landing({ language }: { language: Language }) {
         </a>
         <Header copy={copy} />
         <main id="main">
-          <Hero language={language} copy={copy} />
+          <Hero copy={copy} />
+          <Skills copy={copy} />
           <section className="band">
             <div className="wrap">
               <h2>{copy.notes.title}</h2>
@@ -40,6 +42,7 @@ export function Landing({ language }: { language: Language }) {
             </div>
           </section>
           <Screens language={language} copy={copy} />
+          <Mountains copy={copy} />
           <Facts copy={copy} />
           <Pricing language={language} copy={copy} />
           <Questions copy={copy} />
@@ -51,14 +54,14 @@ export function Landing({ language }: { language: Language }) {
 }
 
 function Head({ language, copy }: Props) {
-  const preload = language === 'el' ? [firaGreek, firaLatin] : [firaLatin];
+  const preload = language === 'el' ? [greek, latin] : [latin];
   return (
     <head>
       <meta charSet="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       <title>{copy.title}</title>
       <meta name="description" content={copy.description} />
-      <meta name="theme-color" content="#FCFCFD" />
+      <meta name="theme-color" content="#A9B9EA" />
       <script src="/landing-init.js" />
       {preload.map((href) => (
         <link key={href} rel="preload" as="font" type="font/woff2" href={href} crossOrigin="" />
@@ -120,12 +123,8 @@ function Header({ copy }: { copy: Copy }) {
           <a href={`/${other.code}/`} hrefLang={other.code} lang={other.code} aria-label={`${other.short}, ${other.name}`}>
             {other.short}
           </a>
-          <a href="/login">{nav.login}</a>
-          <a className="button small" href="/login" data-trial>
-            {nav.start}
-          </a>
-          <a className="button small" href="/login" data-no-trial hidden>
-            {nav.startPlain}
+          <a className="button small" href="/login">
+            {nav.login}
           </a>
         </nav>
       </div>
@@ -133,35 +132,40 @@ function Header({ copy }: { copy: Copy }) {
   );
 }
 
+/** Χωρίς δοκιμή δεν λέμε «δωρεάν»· το ξέρει ο server, και το διορθώνει το main.ts. */
 function StartButton({ copy }: { copy: Copy }) {
   return (
-    <>
-      <a className="button" href="/login" data-trial>
-        {copy.hero.cta(TRIAL_DAYS)}
-      </a>
-      <a className="button" href="/login" data-no-trial hidden>
-        {copy.hero.ctaPlain}
-      </a>
-    </>
+    <a className="button" href="/login" data-start>
+      {copy.hero.cta}
+    </a>
   );
 }
 
-function Hero({ language, copy }: Props) {
+function Hero({ copy }: { copy: Copy }) {
   const { hero } = copy;
-  const price = (cents: number) => formatPrice(cents, PRICES.currency, language);
   return (
     <section className="hero">
       <div className="wrap">
-        <div className="hero-text">
-          <h1>
-            {hero.title} <em>{hero.climb}</em>
-          </h1>
-          <p className="lead">{hero.lead}</p>
-          <StartButton copy={copy} />
-          <p className="note">
-            <span data-trial>{hero.noCard} </span>
-            <span data-price-note>{hero.note(price(PRICES.monthly), price(PRICES.founding))}</span>
-          </p>
+        <h1>{hero.title}</h1>
+        <p className="lead">{hero.lead}</p>
+        <StartButton copy={copy} />
+        <p className="note">{hero.note}</p>
+      </div>
+      <HeroMountain copy={copy} />
+    </section>
+  );
+}
+
+function Skills({ copy }: { copy: Copy }) {
+  const { skills } = copy;
+  return (
+    <section className="rock skills">
+      <div className="wrap">
+        <div>
+          <h2>
+            {skills.title} <em>{skills.climb}</em>
+          </h2>
+          <p className="lead">{skills.lead}</p>
         </div>
         <Ladder copy={copy} />
       </div>
@@ -216,34 +220,39 @@ function Facts({ copy }: { copy: Copy }) {
 function Pricing({ language, copy }: Props) {
   const { pricing } = copy;
   const price = (cents: number) => formatPrice(cents, PRICES.currency, language);
+  const plans = [
+    { id: 'monthly', amount: PRICES.monthly, ...pricing.monthly },
+    { id: 'yearly', amount: PRICES.yearly, name: pricing.yearly.name, text: pricing.yearly.text(price(PRICES.yearly / 12)) },
+    {
+      id: 'lifetime',
+      amount: PRICES.founding,
+      name: pricing.lifetime.name,
+      text: pricing.lifetime.founding(FOUNDING_LIMIT, price(PRICES.standard)),
+    },
+  ];
   return (
     <section className="wrap pricing" id="pricing">
       <h2>{pricing.title}</h2>
       <p className="lead">
-        {pricing.lead} <span data-trial>{pricing.trial(TRIAL_DAYS)}</span>
+        {pricing.lead} <span data-status />
       </p>
       <ul>
-        <li data-plan="monthly">
-          <h3>{pricing.monthly.name}</h3>
-          <p className="price">
-            <strong data-amount>{price(PRICES.monthly)}</strong> {pricing.monthly.unit}
-          </p>
-          <p>{pricing.monthly.text}</p>
-          <a className="button quiet" href="/login?plan=monthly">
-            {pricing.monthly.cta}
-          </a>
-        </li>
-        <li data-plan="lifetime">
-          <h3>{pricing.lifetime.name}</h3>
-          <p className="price">
-            <strong data-amount>{price(PRICES.founding)}</strong> {pricing.lifetime.unit}
-          </p>
-          <p data-text>{pricing.lifetime.founding(FOUNDING_LIMIT, price(PRICES.standard))}</p>
-          <p className="left" data-left hidden />
-          <a className="button" href="/login?plan=founding">
-            {pricing.lifetime.cta}
-          </a>
-        </li>
+        {plans.map(({ id, amount, name, text }) => (
+          <li key={id} data-plan={id}>
+            <h3>{name}</h3>
+            <p className="price" data-amount>
+              {price(amount)}
+            </p>
+            <p data-text>{text}</p>
+            <a
+              className={id === 'yearly' ? 'button' : 'button quiet'}
+              href={`/login?plan=${id === 'lifetime' ? 'founding' : id}`}
+              aria-label={`${pricing.choose}: ${name}`}
+            >
+              {pricing.choose}
+            </a>
+          </li>
+        ))}
       </ul>
       <p className="terms">
         {pricing.terms} <a href="/legal/refund">{pricing.refund}</a>
@@ -258,7 +267,7 @@ function Questions({ copy }: { copy: Copy }) {
       <h2>{copy.questions.title}</h2>
       <div>
         {copy.questions.items.map((item) => (
-          <details key={item.q} data-trial={item.trial}>
+          <details key={item.q}>
             <summary>{item.q}</summary>
             <p>{item.a}</p>
           </details>
@@ -277,6 +286,7 @@ function End({ copy }: { copy: Copy }) {
     ['/withdraw', footer.withdraw],
     ['/legal/safety', footer.safety],
     ['/help', footer.help],
+    ['mailto:contact@axonos.dev', footer.contact],
     [SOURCE, footer.source],
   ];
   return (

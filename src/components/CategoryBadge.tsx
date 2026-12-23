@@ -41,7 +41,7 @@ export function CategoryBadge({
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide',
+        'inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-xs font-semibold',
         tone.text,
         tone.bg,
         className,

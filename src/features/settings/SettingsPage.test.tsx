@@ -51,10 +51,10 @@ describe('SettingsPage — hub', () => {
     expect(hrefFor('About & share')).toBe('/settings/about');
   });
 
-  it('κρατά τη βιβλιοθήκη προσβάσιμη — το bottom nav δεν χωρά άλλα tabs', async () => {
+  it('από εδώ ανοίγει και η βιβλιοθήκη ασκήσεων και δραστηριοτήτων', async () => {
     renderHub();
     await waitFor(() => expect(screen.getByText('Your library')).toBeTruthy());
-    expect(screen.getByText('Exercises')).toBeTruthy();
+    expect(screen.getByText('Exercise library')).toBeTruthy();
     expect(screen.getByText('Activities')).toBeTruthy();
   });
 

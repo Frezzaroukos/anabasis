@@ -1,4 +1,5 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from 'lucide-react';
@@ -11,7 +12,6 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/input';
 import { LoadingState } from '@/components/ui/loading-state';
-import { useCountUp } from '@/hooks/useCountUp';
 import { ChartSkeleton } from '@/components/charts/ChartSkeleton';
 import { cn } from '@/lib/utils';
 import { MeasurementsForm, MeasurementsSummary } from './BodyMeasurements';
@@ -124,7 +124,6 @@ export function BodyPage() {
   const first = weightPoints[0]?.weight ?? null;
   const deltaKg = latest != null && first != null ? latest - first : null;
   const delta = deltaKg != null ? toDisplayWeight(deltaKg, unit, 'body') : null;
-  const displayWeight = useCountUp(latest != null ? toDisplayWeight(latest, unit, 'body') : 0, 450, 1);
 
   const weightTrend = useMemo(
     () =>
@@ -173,19 +172,16 @@ export function BodyPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex items-baseline justify-between gap-2">
-        <h1 className="font-display text-2xl font-semibold tracking-tight">{t('body.title')}</h1>
-        {latest != null && (
-          <div className="text-right">
-            <p className="font-mono text-lg font-semibold leading-none tabular-nums">
+      <PageHeader
+        title={t('body.title')}
+        description={
+          latest != null && (
+            <span className="font-display text-3xl font-bold tabular-nums text-foreground">
               {formatWeight(latest, unit, { granularity: 'body' })}
-            </p>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('body.current')}
-            </p>
-          </div>
-        )}
-      </header>
+            </span>
+          )
+        }
+      />
 
       {/* Καταγραφή για σήμερα ή οποιαδήποτε παλαιότερη ημερομηνία */}
       <section className="rounded-xl bg-card p-4">
@@ -284,7 +280,7 @@ export function BodyPage() {
             {bodyweightLoads.map((row) => (
               <li key={row.exerciseId}>
                 <Link
-                  to={`/progress?exerciseId=${row.exerciseId}`}
+                  to={`/exercises/${row.exerciseId}`}
                   className="flex items-center justify-between gap-3 py-2 text-sm tap:min-h-11 transition-colors hover:text-primary"
                 >
                   <span className="min-w-0 flex-1 truncate">{row.name}</span>
@@ -369,7 +365,7 @@ export function BodyPage() {
             <div>
               <h2 className="text-sm font-medium text-muted-foreground">{t('body.weightTrend')}</h2>
               <p className="font-display text-3xl font-semibold leading-none tracking-tight tabular-nums">
-                {displayWeight}
+                {latest != null ? toDisplayWeight(latest, unit, 'body') : 0}
                 <span className="ml-1 font-sans text-sm font-normal text-muted-foreground">{unit}</span>
               </p>
             </div>

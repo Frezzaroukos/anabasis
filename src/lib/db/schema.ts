@@ -32,13 +32,7 @@ import type {
 } from './types';
 // Social cache: LOCAL-ONLY (ΠΟΤΕ στο USER_DATA_TABLES/ALLOWED_TABLES) — καθρεφτίζει
 // τα /api/social reads ώστε το leaderboard/friends να δείχνουν last-known offline.
-import type { FriendRow, LeaderboardRow } from '../api/types';
-
-export interface LeaderboardCacheRow {
-  scope: string;
-  rows: LeaderboardRow[];
-  updated_at: string;
-}
+import type { KnownPerson } from '../api/types';
 
 export const SCHEMA_VERSION = 19;
 
@@ -63,9 +57,8 @@ export class AnabasisDB extends Dexie {
   custom_trackers!: Table<CustomTracker, string>;
   custom_tracker_entries!: Table<CustomTrackerEntry, string>;
   events_outgoing!: Table<OutgoingEvent, string>;
-  // Local-only social caches (offline reads· δεν συγχρονίζονται ΠΟΤΕ).
-  friends_cache!: Table<FriendRow, string>;
-  leaderboard_cache!: Table<LeaderboardCacheRow, string>;
+  /** Μόνο σε αυτή τη συσκευή: τι έδωσε τελευταία ο server. */
+  friends_cache!: Table<KnownPerson, string>;
 
   constructor() {
     super('anabasis');
@@ -370,9 +363,8 @@ export class AnabasisDB extends Dexie {
         }
       });
 
-    // v15: local-only social caches για offline reads (friends/leaderboard). Απλά
-    // νέοι πίνακες — καμία μετάβαση δεδομένων. ΕΞΑΙΡΟΥΝΤΑΙ από sync (δεν είναι στο
-    // USER_DATA_TABLES ούτε στο server ALLOWED_TABLES).
+    // Τοπικά αντίγραφα για χρήση χωρίς σύνδεση, εκτός sync. Το leaderboard_cache δεν
+    // γράφεται πια.
     this.version(15).stores({
       friends_cache: 'account_id, direction',
       leaderboard_cache: 'scope',

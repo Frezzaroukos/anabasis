@@ -125,7 +125,7 @@ export function AddExerciseSheet({ open, onClose, onPick, excludeIds = [], title
         <div className="px-2 pb-4">
           {recent.length > 0 && (
             <section className="mb-2" aria-label={t('workout.recent')}>
-              <h3 className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <h3 className="px-3 pb-1 pt-2 text-sm font-semibold text-foreground">
                 {t('workout.recent')}
               </h3>
               <div className="flex flex-wrap gap-1.5 px-3">
@@ -149,7 +149,7 @@ export function AddExerciseSheet({ open, onClose, onPick, excludeIds = [], title
           {grouped.map(({ category, items }) =>
             items.length === 0 ? null : (
               <section key={category} className="mb-2">
-                <h3 className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="px-3 pb-1 pt-2 text-sm font-semibold text-foreground">
                   {t(`workout.category.${category}`, { defaultValue: category })}
                 </h3>
                 <ul>
@@ -166,7 +166,7 @@ export function AddExerciseSheet({ open, onClose, onPick, excludeIds = [], title
                       >
                         <span className="flex-1 truncate">{ex.name}</span>
                         {ex.is_bodyweight && (
-                          <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             BW
                           </span>
                         )}

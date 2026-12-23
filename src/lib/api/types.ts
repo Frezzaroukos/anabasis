@@ -15,6 +15,7 @@ export interface Access {
 }
 
 export interface Subscription {
+  plan: 'monthly' | 'yearly';
   status: string;
   cancel_at_period_end: boolean;
   current_period_end: string | null;
@@ -23,6 +24,11 @@ export interface Subscription {
 export interface Account {
   id: string;
   email: string;
+  username?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  /** Αιτήματα φιλίας που περιμένουν απάντηση. */
+  friend_requests?: number;
   role: AccountRole;
   created_at: string;
   last_sync_at?: string | null;
@@ -47,23 +53,23 @@ export interface SignInResponse {
   is_new: boolean;
 }
 
-export type BillingPlanId = 'monthly' | 'founding' | 'standard';
+export type BillingPlanId = 'monthly' | 'yearly' | 'founding' | 'standard';
 
 export interface BillingPlan {
   id: BillingPlanId;
   kind: 'subscription' | 'lifetime';
-  price_label: string;
+  /** Σε λεπτά. */
   amount: number;
   currency: string;
-  days: number | null;
   available: boolean;
   remaining: number | null;
 }
 
 export interface BillingConfig {
+  /** Μπορεί να αγοράσει κάποιος τώρα. */
   enabled: boolean;
-  price_label: string | null;
-  days: number;
+  /** Πότε ανοίγουν οι συνδρομές· `null` = είναι ανοιχτές ή δεν έχει οριστεί. */
+  opens_at: string | null;
   founding_limit: number;
   /** Μέρες δωρεάν δοκιμής για νέο λογαριασμό· 0 = καμία. */
   trial_days: number;
@@ -167,104 +173,84 @@ export interface SignInMethods {
   password_signup: boolean;
 }
 
-// ── Social (φιλίες, aggregate προφίλ, leaderboard) — server/src/social.rs ──────
+// ── Προφίλ και φίλοι — server/src/social.rs ────────────────────────────────────
 
-/** GET /api/social/me — η δική μου δημόσια ταυτότητα + μετρητές. */
-export interface SocialMe {
+/** `in` = μου ζήτησε φιλία, `out` = του ζήτησα. */
+export type Friendship = 'self' | 'friend' | 'in' | 'out' | null;
+
+/** Σε ποιο σκαλί μιας έτοιμης σκάλας βρίσκεται κάποιος. */
+export interface Ladder {
+  /** Ο αριθμός της σκάλας στα seeds. */
+  skill: number;
+  done: number;
+  total: number;
+}
+
+/** Ό,τι βλέπει ο ένας για τον άλλο. Ποτέ email, προπονήσεις ή βάρη. */
+export interface Person {
+  /** `null` όταν κοιτάς χωρίς σύνδεση. */
+  account_id: string | null;
   username: string | null;
   display_name: string | null;
-  avatar_url?: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  altitude_m: number;
+  /** Μέτρα των τελευταίων 7 ημερών. */
+  week_m: number;
+  streak_days: number;
+  longest_streak_days: number;
+  badges: string[];
+  ladders: Ladder[];
+  friendship: Friendship;
+}
+
+/** Όποιος εμφανίζεται σε λίστα συνδεδεμένου χρήστη έχει πάντα id. */
+export type KnownPerson = Person & { account_id: string };
+
+export type ReportReason = 'spam' | 'harassment' | 'nudity' | 'impersonation' | 'other';
+
+/** GET /api/social/me */
+export interface MyProfile {
+  username: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  bio: string | null;
   share_profile: boolean;
   friends_count: number;
   incoming_count: number;
   outgoing_count: number;
-  has_stats: boolean;
+  /** Ο διαχειριστής αφαίρεσε το περιεχόμενο του προφίλ και ο χρήστης δεν το έχει δει. */
+  moderation: { at: string; reason: ReportReason } | null;
 }
 
-/** Κατάσταση σχέσης όπως τη βλέπει ο τρέχων χρήστης. */
-export type FriendshipState = 'self' | 'friend' | 'in' | 'out' | null;
-
-/** Μία δημόσια πρόταση από το search (aggregate stats μόνο). */
-export interface SocialSearchResult {
-  username: string;
-  display_name: string | null;
-  avatar_url?: string | null;
-  level: number;
-  xp: number;
-  tier: string;
-  altitude_m: number;
-  streak_days: number;
-  /** JSON array από earned badge ids */
-  badges: string;
-  friendship: FriendshipState;
+/** Ό,τι λείπει μένει όπως είναι· το κενό κείμενο σβήνει. */
+export interface ProfilePatch {
+  username?: string;
+  display_name?: string;
+  avatar_url?: string;
+  bio?: string;
+  share_profile?: boolean;
+  moderation_seen?: boolean;
 }
 
-/** Ένας φίλος ή εκκρεμές αίτημα (aggregate stats μόνο). */
-export interface FriendRow {
-  account_id: string;
-  username: string | null;
-  display_name: string | null;
-  avatar_url?: string | null;
-  status: 'accepted' | 'pending';
-  /** 'friend' | 'in' (εισερχόμενο) | 'out' (εξερχόμενο) */
-  direction: 'friend' | 'in' | 'out';
-  level: number;
+export interface PublishedStats {
   xp: number;
-  tier: string;
-  altitude_m: number;
-  streak_days: number;
-  /** JSON array από earned badge ids */
-  badges: string;
-}
-
-/** Μία σειρά στον πίνακα κατάταξης — aggregate, με SQL-enforced privacy. */
-export interface LeaderboardRow {
-  username: string | null;
-  display_name: string | null;
-  avatar_url?: string | null;
-  level: number;
-  xp: number;
-  tier: string;
-  altitude_m: number;
-  streak_days: number;
-  /** JSON array από earned badge ids */
-  badges: string;
-  /** XP τελευταίων 7 ημερών (ο server το επιστρέφει πάντα· optional για mocks). */
-  week_xp?: number;
-  is_self: boolean;
-}
-
-/** GET /api/social/user/{username} — δημόσια προβολή προφίλ. */
-export interface PublicProfile {
-  username: string | null;
-  display_name: string | null;
-  avatar_url?: string | null;
-  level: number;
-  xp: number;
-  tier: string;
-  altitude_m: number;
-  /** JSON array από earned badge ids */
-  badges: string;
-  streak_days: number;
-  longest_streak_days: number;
-  /** Μόνο στο logged-in endpoint· null στο δημόσιο/anonymous. */
-  account_id?: string | null;
-  friendship?: FriendshipState;
-}
-
-/** Το snapshot που δημοσιεύει ο client (server ξαναϋπολογίζει level/tier). */
-export interface PublishStatsBody {
-  xp: number;
+  week_xp: number;
   streak_days: number;
   longest_streak_days: number;
   badges: string[];
+  ladders: Ladder[];
 }
 
-/** POST /api/social/report — λόγοι που δέχεται ο server (allowlist). */
-export type ReportReason = 'spam' | 'harassment' | 'nudity' | 'impersonation' | 'other';
+/** Ποιος καλεί: ό,τι βλέπει όποιος ανοίγει τον σύνδεσμο. */
+export type InvitePreview = Pick<
+  Person,
+  'username' | 'display_name' | 'avatar_url' | 'altitude_m'
+>;
 
-/** GET /api/admin/reports — admin-only moderation queue (manual review). */
-export type Purchase = 'monthly' | 'lifetime';
+export type BlockedPerson = Pick<KnownPerson, 'account_id' | 'username' | 'display_name'>;
+
+export type Purchase = 'monthly' | 'yearly' | 'lifetime';
 
 export interface WithdrawalReceipt {
   id: string;
@@ -286,6 +272,7 @@ export interface AdminWithdrawal {
   last_payment_at: string | null;
 }
 
+/** GET /api/admin/reports */
 export interface AdminReport {
   id: string;
   reporter_id: string;

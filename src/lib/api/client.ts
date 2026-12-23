@@ -20,12 +20,13 @@ import type {
   BillingConfig,
   BillingPlanId,
   AdminTableBreakdown,
-  SocialMe,
-  FriendRow,
-  SocialSearchResult,
-  LeaderboardRow,
-  PublicProfile,
-  PublishStatsBody,
+  BlockedPerson,
+  InvitePreview,
+  KnownPerson,
+  MyProfile,
+  Person,
+  ProfilePatch,
+  PublishedStats,
   ReportReason,
   AdminReport,
   AdminWithdrawal,
@@ -124,16 +125,11 @@ function resolveBaseUrl(): string {
   return import.meta.env.DEV ? 'http://localhost:8121/api' : 'https://anabasis.axonos.dev/api';
 }
 
-/** Τα social payloads επιστρέφουν API-relative avatar paths. Το <img> δεν
- * περνά από το fetch wrapper, οπότε το Tauri χρειάζεται τον πλήρη API origin. */
-export function resolveAssetUrl(path: string | null | undefined): string | null {
-  if (!path) return null;
-  if (/^(?:https?:|data:|blob:)/i.test(path)) return path;
+/** Διεύθυνση εικόνας που έδωσε ο server. Στην εφαρμογή υπολογιστή θέλει και το domain. */
+export function assetUrl(path: string): string {
   const base = resolveBaseUrl();
-  if (base.startsWith('http') && path.startsWith('/api/')) {
-    return `${base.slice(0, -4)}${path}`;
-  }
-  return path;
+  const isOurs = base.startsWith('http') && path.startsWith('/api/');
+  return isOurs ? `${base.slice(0, -'/api'.length)}${path}` : path;
 }
 
 /** Σύνδεση με Google: πλοήγηση της σελίδας, όχι fetch (ο server κάνει redirect). */
@@ -171,7 +167,11 @@ async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Pro
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const stored = readStoredAuth();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    // Σε αυτή τη γλώσσα γράφει ο server όσα email δεν τα ζήτησε ο χρήστης εκείνη τη στιγμή.
+    'Accept-Language': document.documentElement.lang === 'el' ? 'el' : 'en',
+  };
   if (stored?.token) headers.Authorization = `Bearer ${stored.token}`;
 
   const res = await fetchWithTimeout(
@@ -266,6 +266,22 @@ export const api = {
       method: 'POST',
       body: { current_password: currentPassword, new_password: newPassword },
     });
+  },
+
+  /** Κωδικός στη νέα διεύθυνση. Λογαριασμός με κωδικό επιβεβαιώνει πρώτα τον τωρινό. */
+  changeEmailStart(
+    email: string,
+    password: string,
+    lang: string,
+  ): Promise<{ resend_in: number }> {
+    return request('/auth/email/change/start', {
+      method: 'POST',
+      body: { email, password, lang },
+    });
+  },
+
+  changeEmailVerify(email: string, code: string): Promise<Account> {
+    return request<Account>('/auth/email/change/verify', { method: 'POST', body: { email, code } });
   },
 
   setPassword(newPassword: string): Promise<void> {
@@ -371,11 +387,12 @@ export const api = {
   /** Σημάνει μια αναφορά ως ελεγμένη/απορριφθείσα. Idempotent. */
   adminReviewReport(
     id: string,
-    status: 'reviewed' | 'dismissed' = 'reviewed',
+    status: 'reviewed' | 'dismissed',
+    clearProfile = false,
   ): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>(`/admin/reports/${id}/review`, {
       method: 'POST',
-      body: { status },
+      body: { status, clear_profile: clearProfile },
     });
   },
 
@@ -430,72 +447,83 @@ export const api = {
     });
   },
 
-  // ── Social ──────────────────────────────────────────────────────────────────
-  socialMe(): Promise<SocialMe> {
-    return request<SocialMe>('/social/me');
+  // ── Προφίλ και φίλοι ────────────────────────────────────────────────────────
+
+  myProfile(): Promise<MyProfile> {
+    return request<MyProfile>('/social/me');
   },
 
-  socialUpdateProfile(body: {
-    username?: string;
-    display_name?: string;
-    avatar_url?: string | null;
-    share_profile?: boolean;
-  }): Promise<SocialMe> {
-    return request<SocialMe>('/social/profile', { method: 'POST', body });
+  updateProfile(patch: ProfilePatch): Promise<MyProfile> {
+    return request<MyProfile>('/social/profile', { method: 'POST', body: patch });
   },
 
-  socialPublishStats(body: PublishStatsBody): Promise<unknown> {
-    return request('/social/stats', { method: 'POST', body });
+  publishStats(stats: PublishedStats): Promise<unknown> {
+    return request('/social/stats', { method: 'POST', body: stats });
   },
 
-  socialFriends(): Promise<FriendRow[]> {
-    return request<FriendRow[]>('/social/friends');
+  /** Φίλοι και εκκρεμή αιτήματα μαζί· τα ξεχωρίζει το `friendship`. */
+  friends(): Promise<KnownPerson[]> {
+    return request<KnownPerson[]>('/social/friends');
   },
 
-  socialRequests(): Promise<FriendRow[]> {
-    return request<FriendRow[]>('/social/requests');
+  searchPeople(query: string): Promise<KnownPerson[]> {
+    return request<KnownPerson[]>(`/social/search?q=${encodeURIComponent(query)}`);
   },
 
-  socialSearch(query: string): Promise<SocialSearchResult[]> {
-    return request<SocialSearchResult[]>(`/social/search?q=${encodeURIComponent(query)}`);
+  person(username: string): Promise<Person> {
+    return request<Person>(`/social/user/${encodeURIComponent(username)}`);
   },
 
-  socialSendRequest(username: string): Promise<{ status: string }> {
+  /** Χωρίς σύνδεση: μόνο όσα προφίλ είναι ανοιχτά σε όλους. */
+  publicPerson(username: string): Promise<Person> {
+    return request<Person>(`/social/public/user/${encodeURIComponent(username)}`);
+  },
+
+  askFriend(username: string): Promise<{ status: 'pending' | 'accepted' }> {
     return request('/social/requests', { method: 'POST', body: { username } });
   },
 
-  socialReport(
-    username: string,
-    reason: ReportReason,
-    note?: string,
-  ): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>('/social/report', {
-      method: 'POST',
-      body: { username, reason, ...(note ? { note } : {}) },
-    });
-  },
-
-  socialAccept(id: string): Promise<void> {
+  acceptFriend(id: string): Promise<void> {
     return request(`/social/requests/${id}/accept`, { method: 'POST', body: {} });
   },
 
-  socialRemove(id: string): Promise<void> {
+  /** Απόρριψη, ακύρωση αιτήματος ή διαγραφή φίλου. */
+  removeFriend(id: string): Promise<void> {
     return request(`/social/friends/${id}/remove`, { method: 'POST', body: {} });
   },
 
-  socialLeaderboard(
-    scope: 'friends' | 'global',
-    period: 'all' | 'week' = 'all',
-  ): Promise<LeaderboardRow[]> {
-    return request<LeaderboardRow[]>(`/social/leaderboard?scope=${scope}&period=${period}`);
+  myInvite(): Promise<{ token: string }> {
+    return request('/social/invite');
   },
 
-  socialPublicProfile(username: string): Promise<PublicProfile> {
-    return request<PublicProfile>(`/social/user/${encodeURIComponent(username)}`);
+  resetInvite(): Promise<{ token: string }> {
+    return request('/social/invite/reset', { method: 'POST', body: {} });
   },
 
-  /** Logged-out άνοιγμα invite link — μόνο ό,τι έχει `share_profile=1`. */
-  socialPublicProfilePublic(username: string): Promise<PublicProfile> {
-    return request<PublicProfile>(`/social/public/user/${encodeURIComponent(username)}`);
+  invitePreview(token: string): Promise<InvitePreview> {
+    return request<InvitePreview>(`/social/public/invite/${encodeURIComponent(token)}`);
+  },
+
+  acceptInvite(token: string): Promise<void> {
+    return request(`/social/invite/${encodeURIComponent(token)}/accept`, {
+      method: 'POST',
+      body: {},
+    });
+  },
+
+  blockedPeople(): Promise<BlockedPerson[]> {
+    return request<BlockedPerson[]>('/social/blocks');
+  },
+
+  block(id: string): Promise<void> {
+    return request(`/social/blocks/${id}`, { method: 'POST', body: {} });
+  },
+
+  unblock(id: string): Promise<void> {
+    return request(`/social/blocks/${id}/remove`, { method: 'POST', body: {} });
+  },
+
+  report(id: string, reason: ReportReason, note: string): Promise<void> {
+    return request('/social/report', { method: 'POST', body: { account_id: id, reason, note } });
   },
 };

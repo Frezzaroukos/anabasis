@@ -148,7 +148,14 @@ describe('τι δείχνει η σελίδα', () => {
     renderAt('/login', <LoginPage />);
     expect(await screen.findByRole('button', { name: 'Use a password instead' })).toBeTruthy();
     expect(screen.queryByText('Continue with Google')).toBeNull();
-    expect(screen.queryByText(/free for/)).toBeNull();
+    expect(screen.queryByText(/free/)).toBeNull();
+  });
+
+  it('πριν ανοίξουν οι συνδρομές λέει ότι είναι δωρεάν, όχι ότι υπάρχει δοκιμή', async () => {
+    server.billing = { ...server.billing, enabled: false };
+    renderAt('/login', <LoginPage />);
+    expect(await screen.findByText(/Everything is free for now/)).toBeTruthy();
+    expect(screen.queryByText(/14 days/)).toBeNull();
   });
 
   it('στέλνει μέσα όποιον είναι ήδη συνδεδεμένος', async () => {

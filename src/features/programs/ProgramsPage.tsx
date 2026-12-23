@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -192,50 +193,37 @@ export function ProgramsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            {t('programs.title')}
-          </h1>
-          {programs.length > 0 && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('programs.count', { count: programs.length })}
-            </p>
-          )}
-        </div>
-        {!creating && (
-          <div className="flex flex-col gap-2 min-[360px]:flex-row">
-            <Button
-              variant="outline"
-              className="min-[360px]:flex-1 sm:flex-none"
-              onClick={() => setTemplatesOpen((v) => !v)}
-            >
-              <LayoutTemplate className="h-4 w-4" />
-              {t('programs.fromTemplate')}
-            </Button>
-            <Button
-              className="min-[360px]:flex-1 sm:flex-none"
-              onClick={() => setCreating(true)}
-            >
-              <Plus className="h-4 w-4" />
-              {t('programs.newProgram')}
-            </Button>
-          </div>
-        )}
-      </header>
+      <PageHeader
+        title={t('programs.title')}
+        description={programs.length > 0 && t('programs.count', { count: programs.length })}
+        action={
+          !creating && (
+            <>
+              <Button variant="secondary" onClick={() => setTemplatesOpen((v) => !v)}>
+                <LayoutTemplate className="h-4.5 w-4.5" aria-hidden />
+                {t('programs.fromTemplate')}
+              </Button>
+              <Button onClick={() => setCreating(true)}>
+                <Plus className="h-4.5 w-4.5" aria-hidden />
+                {t('programs.newProgram')}
+              </Button>
+            </>
+          )
+        }
+      />
 
       {error && !creating && (
         <p className="text-xs text-destructive" role="alert">{error}</p>
       )}
 
       {templatesOpen && (
-        <section className="animate-rise-in space-y-2 rounded-xl bg-elevated p-4">
+        <section className="animate-page-enter space-y-2 rounded-xl bg-elevated p-4">
           {/* Ένα πρόγραμμα ΕΙΝΑΙ ήδη αποθηκευμένο, επαναχρησιμοποιήσιμο πρότυπο:
               το πατάς εδώ και φτιάχνει ένα αντίγραφο που προσαρμόζεις. Έτσι
               «αποθήκευση custom template» = απλώς φτιάχνεις ένα πρόγραμμα. */}
           {programs.length > 0 && (
             <>
-              <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              <p className="text-sm font-semibold text-foreground">
                 {t('programs.reuseTitle')}
               </p>
               <ul className="grid gap-2">
@@ -266,7 +254,7 @@ export function ProgramsPage() {
               <div className="h-px bg-border/60" />
             </>
           )}
-          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <p className="text-sm font-semibold text-foreground">
             {t('programs.templatesHint')}
           </p>
           <ul className="grid gap-2">
@@ -293,9 +281,9 @@ export function ProgramsPage() {
       )}
 
       {creating && (
-        <section className="animate-rise-in space-y-3 rounded-xl bg-elevated p-4">
+        <section className="animate-page-enter space-y-3 rounded-xl bg-elevated p-4">
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            <span className="mb-1.5 block text-sm font-semibold text-foreground">
               {t('programs.nameLabel')}
             </span>
             <Input
@@ -307,7 +295,7 @@ export function ProgramsPage() {
             />
           </label>
           <div>
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            <p className="mb-1.5 text-sm font-semibold text-foreground">
               {t('programs.activityLabel')}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -363,7 +351,7 @@ export function ProgramsPage() {
       ) : (
         <>
           {reordering && <ReorderBar onDone={() => setReordering(false)} />}
-          <ul className="stagger space-y-2">
+          <ul className="space-y-2">
             {programs.map((p, index) => {
               const days = programDays.get(p.id) ?? [];
               return (

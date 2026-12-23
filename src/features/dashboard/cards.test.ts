@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DASHBOARD_CARD_KEYS, LOCKED_VISIBLE, resolveCardOrder } from './cards';
+import { DASHBOARD_CARD_KEYS, resolveCardOrder } from './cards';
 
 /**
  * Ο resolver είναι το σημείο όπου «οι προτιμήσεις του χρήστη» συναντούν «το
@@ -7,10 +7,16 @@ import { DASHBOARD_CARD_KEYS, LOCKED_VISIBLE, resolveCardOrder } from './cards';
  * που ΘΑ γίνει κάποτε: νέα κάρτα, κάρτα που καταργήθηκε, χαλασμένα δεδομένα.
  */
 describe('resolveCardOrder', () => {
-  it('χωρίς προτιμήσεις: όλες οι κάρτες, ορατές, στην προεπιλεγμένη σειρά', () => {
+  it('χωρίς προτιμήσεις: πρώτα όσα αφορούν το σήμερα, τα στατιστικά κρυμμένα', () => {
     const out = resolveCardOrder(undefined);
     expect(out.map((c) => c.key)).toEqual([...DASHBOARD_CARD_KEYS]);
-    expect(out.every((c) => c.visible)).toBe(true);
+    const visible = out.filter((c) => c.visible).map((c) => c.key);
+    expect(visible).toEqual(['skillLadder', 'scheduled', 'goals', 'community', 'prs', 'recentActivity']);
+  });
+
+  it('όποιος έχει διαλέξει στατιστικά τα κρατά', () => {
+    const out = resolveCardOrder([{ key: 'heatmap', visible: true }]);
+    expect(out[0]).toEqual({ key: 'heatmap', visible: true });
   });
 
   it('κρατά τη σειρά του χρήστη', () => {
@@ -50,14 +56,6 @@ describe('resolveCardOrder', () => {
     ]);
     expect(out.filter((c) => c.key === 'prs')).toHaveLength(1);
     expect(out[0]!.visible).toBe(false);
-  });
-
-  it('οι κλειδωμένες κάρτες μένουν ορατές ακόμα κι αν τα δεδομένα λένε αλλιώς', () => {
-    // Διαφορετικά μια χαλασμένη/παλιά εγγραφή θα άφηνε την Αρχική χωρίς
-    // τρόπο να ξεκινήσεις προπόνηση — αδιέξοδο από ρύθμιση.
-    const locked = LOCKED_VISIBLE[0]!;
-    const out = resolveCardOrder([{ key: locked, visible: false }]);
-    expect(out.find((c) => c.key === locked)!.visible).toBe(true);
   });
 
   it('επιστρέφει πάντα ΟΛΑ τα υπαρκτά κλειδιά', () => {

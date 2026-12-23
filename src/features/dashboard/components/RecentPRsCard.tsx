@@ -50,7 +50,7 @@ export function RecentPRsCard() {
               : '—';
           // Δείκτης προόδου υπάρχει μόνο για ασκήσεις· τα PR δραστηριότητας
           // (π.χ. μεγαλύτερη απόσταση) δεν έχουν αντίστοιχη σελίδα ακόμα.
-          const to = pr.exercise_id ? `/progress?exerciseId=${pr.exercise_id}` : '/history';
+          const to = pr.exercise_id ? `/exercises/${pr.exercise_id}` : '/history';
 
           return (
             <li key={pr.id}>

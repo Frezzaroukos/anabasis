@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ClipboardPaste, Copy, Pencil, Plus, Repeat } from 'lucide-react';
@@ -15,7 +15,9 @@ import {
 import { restoreExerciseInWorkout } from '@/lib/db/workoutRestore';
 import { formatHMS } from '@/hooks/useSessionTimer';
 import { useAppSettings } from '@/hooks/useAppSettings';
-import { FEEL_FACE } from '@/lib/domain/feel';
+import { ClimbMoment } from '@/features/ascent/ClimbMoment';
+import { useAscent } from '@/features/ascent/useAscent';
+import { toMeters } from '@/lib/ascent';
 import { formatDay } from '@/lib/format';
 import { formatNumber } from '@/lib/number';
 import { formatWeight } from '@/lib/units';
@@ -48,6 +50,8 @@ export function WorkoutDetailPage() {
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
   const { workoutId } = useParams<{ workoutId: string }>();
+  const justFinished = (useLocation().state as { finished?: boolean } | null)?.finished === true;
+  const ascent = useAscent();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [sheet, setSheet] = useState<'edit' | 'duplicate' | 'addExercise' | 'paste' | null>(null);
@@ -85,6 +89,8 @@ export function WorkoutDetailPage() {
   if (detail === null) return <MissingState label={t('history.notFound')} />;
 
   const { workout, activity, exercises, totalVolume, totalSets, prs } = detail;
+  const day = localDay(new Date(workout.started_at));
+  const gained = toMeters(ascent?.days.find((d) => d.day === day)?.points ?? 0);
   const title = workout.workout_type ?? activity?.label ?? workout.activity_kind;
   // Ένα τρέξιμο δεν έχει ασκήσεις, εκτός αν γράφτηκαν σετ και άλλαξε μετά το είδος.
   const withSets = isSetLoggedActivity(activity, workout.activity_kind) || totalSets > 0;
@@ -126,11 +132,14 @@ export function WorkoutDetailPage() {
 
   return (
     <div className="space-y-6">
+      {justFinished && ascent && <ClimbMoment ascent={ascent} day={day} />}
       <header>
-        <h1 className="break-words font-display text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="break-words font-display text-[1.75rem] font-bold leading-tight tracking-tight">
+          {title}
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {formatDay(workout.started_at, 'long')}
-          {feel && ` · ${FEEL_FACE[feel]} ${t(`workout.feelScale.${feel}`)}`}
+          {feel && ` · ${t(`workout.feelScale.${feel}`)}`}
         </p>
         <div className="mt-4 grid grid-cols-3 gap-2">
           <Tile
@@ -155,6 +164,7 @@ export function WorkoutDetailPage() {
       </header>
 
       <dl className="grid auto-cols-fr grid-flow-col gap-2 text-center">
+        {gained > 0 && <Stat label={t('ascent.climbed')} value={`+${formatNumber(gained)} m`} />}
         {withSets && (
           <>
             <Stat label={t('history.totalSets')} value={String(totalSets)} />
@@ -319,7 +329,7 @@ function Tile({
       onClick={onClick}
       aria-label={name}
       title={name}
-      className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl bg-card px-1 py-2 text-xs font-medium shadow-elevated transition-colors hover:bg-elevated active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex min-h-15 flex-col items-center justify-center gap-1 rounded-lg bg-card px-1 py-2 text-xs font-semibold transition-colors hover:bg-accent active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Icon className="h-4 w-4 text-muted-foreground" />
       {label}
@@ -329,9 +339,9 @@ function Tile({
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col-reverse justify-end rounded-lg bg-muted/40 px-2 py-2.5">
+    <div className="flex flex-col-reverse justify-end px-0.5">
       <dt className="mt-1 text-xs text-muted-foreground">{label}</dt>
-      <dd className="whitespace-nowrap font-mono text-base leading-none tabular-nums sm:text-lg">
+      <dd className="whitespace-nowrap font-display text-lg font-bold leading-none tabular-nums">
         {value}
       </dd>
     </div>

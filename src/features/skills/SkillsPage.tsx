@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -52,28 +53,23 @@ export function SkillsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex items-baseline justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">
-            {t('skills.title')}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <PageHeader
+        title={t('skills.title')}
+        description={
+          <>
             {visibleSkills.length} {t('skills.available')}
-            {masteredCount > 0 && (
-              <>
-                {' · '}
-                <span className="text-gold-strong">{masteredCount} ★</span>
-              </>
-            )}
-          </p>
-        </div>
-        {!creating && (
-          <Button onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" />
-            {t('skills.newSkill')}
-          </Button>
-        )}
-      </header>
+            {masteredCount > 0 && ` · ${t('skills.masteredCount', { count: masteredCount })}`}
+          </>
+        }
+        action={
+          !creating && (
+            <Button onClick={() => setCreating(true)}>
+              <Plus className="h-4.5 w-4.5" aria-hidden />
+              {t('skills.newSkill')}
+            </Button>
+          )
+        }
+      />
 
       {creating && (
         <SkillCreateForm
@@ -103,12 +99,11 @@ export function SkillsPage() {
           </Button>
         </div>
       ) : (
-        <ul className="stagger divide-y divide-border/60 overflow-hidden rounded-xl bg-card">
+        <ul className="divide-y divide-border/60 overflow-hidden rounded-xl bg-card">
           {visibleSkills.map((s) => (
             <SkillRow
               key={s.id}
               skill={s}
-              mastered={progress.get(s.id)?.status === 'mastered'}
               total={stepStats.get(s.id)?.total ?? 0}
               done={stepStats.get(s.id)?.done ?? 0}
               onToggleArchive={() => void setSkillArchived(s.id, !s.is_archived)}

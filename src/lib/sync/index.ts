@@ -66,6 +66,16 @@ function subscribeStatus(listener: () => void): () => void {
   return () => statusListeners.delete(listener);
 }
 
+/** Τρέχει μετά από κάθε επιτυχημένο συγχρονισμό. Επιστρέφει πώς σταματά. */
+export function onSynced(listener: () => void): () => void {
+  let last = status.lastSyncAt;
+  return subscribeStatus(() => {
+    if (status.state !== 'idle' || status.lastSyncAt === last) return;
+    last = status.lastSyncAt;
+    listener();
+  });
+}
+
 function getStatusSnapshot(): SyncStatus {
   return status;
 }

@@ -88,7 +88,7 @@ export function RestTimerBar() {
         <Timer className={cn('h-4 w-4 shrink-0', finished ? 'text-primary' : 'text-muted-foreground')} aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {finished ? t('workout.rest.over') : t('workout.rest.restingShort')}
             </span>
             {running && (

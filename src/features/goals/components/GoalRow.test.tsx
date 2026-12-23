@@ -109,7 +109,7 @@ describe('GoalRow — exercise deep-link', () => {
     const progress = makeProgress({ metric: 'reps', exercise_id: 'ex-pullup' });
     renderRow(progress);
     const link = screen.getByRole('link', { name: /View progress/ });
-    expect(link.getAttribute('href')).toBe('/progress?exerciseId=ex-pullup');
+    expect(link.getAttribute('href')).toBe('/exercises/ex-pullup');
   });
 
   it('ΔΕΝ δείχνει σύνδεσμο όταν ο στόχος δεν αφορά συγκεκριμένη άσκηση', () => {

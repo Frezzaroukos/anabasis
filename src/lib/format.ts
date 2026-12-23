@@ -21,6 +21,7 @@ const STYLES = {
   long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
   month: { month: 'short', year: 'numeric' },
   fullMonth: { month: 'long', year: 'numeric' },
+  dayMonth: { day: 'numeric', month: 'long' },
   dayName: { weekday: 'long' },
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
 

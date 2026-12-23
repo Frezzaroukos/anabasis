@@ -1,46 +1,43 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { api } from '@/lib/api/client';
-import type { Account, BillingPlan, BillingPlanId } from '@/lib/api/types';
+import type { Account, BillingConfig, BillingPlan, BillingPlanId } from '@/lib/api/types';
 import { Button } from '@/components/ui/button';
+import { formatPrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { errorText } from './errorText';
 import { FormError } from './fields';
 import { startPaymentWatch } from './paymentWatch';
 import { useBillingConfig } from './useBillingConfig';
-import { formatPrice } from '@/lib/money';
 
 /** Κάτω από τόσες θέσεις, το «απομένουν Ν» βοηθά κάποιον να αποφασίσει. */
 const FEW_LEFT = 50;
 
 /**
- * Τα πλάνα που έχουν νόημα για αυτόν τον λογαριασμό. Το «founding» και το
- * κανονικό εφάπαξ είναι το ίδιο προϊόν: όσο υπάρχουν θέσεις, δείχνουμε μόνο το
- * φθηνό και γράφουμε δίπλα πόσο θα κοστίζει μετά.
+ * Τα πακέτα που έχουν νόημα για αυτόν τον λογαριασμό. Το «founding» και το κανονικό
+ * εφάπαξ είναι το ίδιο προϊόν: όσο υπάρχουν θέσεις δείχνουμε μόνο το φθηνό. Όποιος έχει
+ * ήδη συνδρομή την αλλάζει από τη σελίδα του Stripe, οπότε εδώ μένει μόνο το εφάπαξ.
  */
 function offeredPlans(plans: BillingPlan[], account: Account): BillingPlan[] {
   const available = plans.filter((p) => p.available);
   const founding = available.some((p) => p.id === 'founding');
   return available.filter((p) => {
     if (p.id === 'standard') return !founding;
-    if (p.id === 'monthly') return account.access?.level !== 'pro';
-    return true;
+    return p.kind === 'lifetime' || account.access?.level !== 'pro';
   });
 }
 
 export function PlanPicker({ account, wanted }: { account: Account; wanted?: string | null }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { config, failed, retry } = useBillingConfig();
-  const [busy, setBusy] = useState<BillingPlanId | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   if (failed) {
     return (
       <div className="space-y-3">
         <FormError>{t('plans.loadError')}</FormError>
-        <Button variant="outline" onClick={retry}>
+        <Button variant="secondary" onClick={retry}>
           {t('common.retry')}
         </Button>
       </div>
@@ -48,98 +45,140 @@ export function PlanPicker({ account, wanted }: { account: Account; wanted?: str
   }
   if (!config) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2" role="status" aria-label={t('common.loading')}>
-        {[0, 1].map((i) => (
-          <div key={i} className="h-56 animate-pulse rounded-2xl bg-elevated" />
+      <div className="space-y-2.5" role="status" aria-label={t('common.loading')}>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-20 animate-pulse rounded-xl bg-card" />
         ))}
       </div>
     );
   }
-  if (!config.enabled) return <p className="text-muted-foreground">{t('plans.unavailable')}</p>;
+  if (config.plans.length === 0) {
+    return <p className="text-muted-foreground">{t('plans.unavailable')}</p>;
+  }
+  return <Choices key={config.plans.length} account={account} config={config} wanted={wanted} />;
+}
 
+function Choices({
+  account,
+  config,
+  wanted,
+}: {
+  account: Account;
+  config: BillingConfig;
+  wanted?: string | null;
+}) {
+  const { t, i18n } = useTranslation();
   const plans = offeredPlans(config.plans, account);
-  const standard = config.plans.find((p) => p.id === 'standard');
-  const priceOf = (plan: BillingPlan) =>
-    formatPrice(plan.amount, plan.currency, i18n.resolvedLanguage ?? 'en');
-  const highlighted = plans.some((p) => p.id === wanted) ? wanted : plans.at(-1)?.id;
+  const [chosen, setChosen] = useState<BillingPlanId | undefined>(
+    () => (plans.find((p) => p.id === wanted) ?? plans.find((p) => p.id === 'yearly') ?? plans[0])?.id,
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const choose = async (plan: BillingPlanId) => {
-    if (busy) return;
-    setBusy(plan);
+  const price = (cents: number) => formatPrice(cents, 'eur', i18n.resolvedLanguage ?? 'en');
+  const monthly = config.plans.find((p) => p.id === 'monthly');
+  const standard = config.plans.find((p) => p.id === 'standard');
+
+  const detail = (plan: BillingPlan): string => {
+    if (plan.id === 'yearly') {
+      const each = t('plans.yearly.each', { price: price(plan.amount / 12) });
+      if (!monthly) return each;
+      const saves = Math.round((1 - plan.amount / (monthly.amount * 12)) * 100);
+      return saves > 0 ? `${each} ${t('plans.yearly.saves', { percent: saves })}` : each;
+    }
+    if (plan.id !== 'founding') return t(`plans.${plan.id}.desc`);
+    if (plan.remaining != null && plan.remaining <= FEW_LEFT) {
+      return t('plans.remaining', { count: plan.remaining });
+    }
+    const offer = t('plans.founding.desc', { count: config.founding_limit });
+    return standard ? `${offer} ${t('plans.later', { price: price(standard.amount) })}` : offer;
+  };
+
+  const pay = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || !chosen) return;
+    setBusy(true);
     setError(null);
     try {
-      const { url } = await api.billingCheckout(plan);
+      const { url } = await api.billingCheckout(chosen);
       startPaymentWatch();
       window.location.assign(url);
     } catch (err) {
       setError(errorText(t, err));
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="space-y-4">
-      <ul className={cn('grid gap-4', plans.length > 1 && 'sm:grid-cols-2')}>
+    <form onSubmit={(e) => void pay(e)} className="space-y-5">
+      <fieldset disabled={!config.enabled} className="space-y-2.5">
+        <legend className="sr-only">{t('plans.heading.trial')}</legend>
         {plans.map((plan) => (
-          <li
+          <label
             key={plan.id}
             className={cn(
-              'flex flex-col rounded-2xl bg-card p-5 shadow-elevated ring-1',
-              plan.id === highlighted ? 'ring-2 ring-primary' : 'ring-border',
+              'flex items-center gap-4 rounded-xl bg-card p-4.5 shadow-elevated transition-shadow has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
+              config.enabled && 'cursor-pointer has-[:checked]:ring-2 has-[:checked]:ring-primary',
             )}
           >
-            <h3 className="font-display text-xl font-semibold">{t(`plans.${plan.id}.name`)}</h3>
-            <p className="mt-3 font-display text-3xl font-semibold tabular-nums">
-              {priceOf(plan)}{' '}
-              {plan.kind === 'subscription' && (
-                <span className="font-sans text-base font-normal text-muted-foreground">
-                  {t('plans.perMonth')}
-                </span>
-              )}
-            </p>
-            <p className="mt-2 flex-1 text-sm text-muted-foreground">
-              {t(`plans.${plan.id}.desc`, { count: config.founding_limit })}
-              {plan.id === 'founding' &&
-                standard &&
-                ` ${t('plans.later', { price: priceOf(standard) })}`}
-            </p>
-            {plan.remaining != null && plan.remaining <= FEW_LEFT && (
-              <p className="mt-2 text-sm font-semibold text-primary">
-                {t('plans.remaining', { count: plan.remaining })}
-              </p>
+            {config.enabled && (
+              <>
+                <input
+                  type="radio"
+                  name="plan"
+                  value={plan.id}
+                  checked={chosen === plan.id}
+                  onChange={() => setChosen(plan.id)}
+                  className="peer sr-only"
+                />
+                <span
+                  aria-hidden
+                  className="h-6 w-6 shrink-0 rounded-full border-2 border-foreground/25 transition-all peer-checked:border-[7px] peer-checked:border-primary"
+                />
+              </>
             )}
-            <Button
-              size="lg"
-              className="mt-5 w-full"
-              variant={plan.id === highlighted ? 'default' : 'outline'}
-              loading={busy === plan.id}
-              disabled={busy != null && busy !== plan.id}
-              onClick={() => void choose(plan.id)}
-            >
-              {t(`plans.${plan.id}.cta`)}
-            </Button>
-          </li>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-lg font-bold leading-tight">
+                {t(`plans.${plan.id}.name`)}
+              </span>
+              <span className="mt-0.5 block text-sm leading-snug text-muted-foreground">
+                {detail(plan)}
+              </span>
+            </span>
+            <span className="shrink-0 font-display text-xl font-bold">
+              {price(plan.amount)}
+            </span>
+          </label>
         ))}
-      </ul>
-      <FormError>{error}</FormError>
-      <ul className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+      </fieldset>
+      {config.enabled && (
+        <>
+          <FormError>{error}</FormError>
+          <Button type="submit" size="lg" className="w-full" loading={busy}>
+            {t('plans.continue')}
+          </Button>
+        </>
+      )}
+      <ul className="grid gap-x-6 gap-y-2.5 text-[15px] sm:grid-cols-2">
         {(t('plans.includes', { returnObjects: true }) as string[]).map((line) => (
-          <li key={line} className="flex gap-2">
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+          <li key={line} className="flex gap-2.5">
+            <Check className="mt-0.5 h-4.5 w-4.5 shrink-0 text-primary" aria-hidden />
             {line}
           </li>
         ))}
       </ul>
-      <p className="text-sm text-muted-foreground">
-        {t('plans.terms')}{' '}
-        <Link to="/legal/refund" className="underline underline-offset-2 hover:text-foreground">
-          {t('legal.refund.title')}
-        </Link>
-        {' · '}
-        <Link to="/withdraw" className="underline underline-offset-2 hover:text-foreground">
-          {t('withdraw.link')}
-        </Link>
-      </p>
-    </div>
+      {config.enabled && (
+        <p className="text-sm text-muted-foreground">
+          {t('plans.terms')}{' '}
+          <Link to="/legal/refund" className="underline underline-offset-2 hover:text-foreground">
+            {t('legal.refund.title')}
+          </Link>
+          {' · '}
+          <Link to="/withdraw" className="underline underline-offset-2 hover:text-foreground">
+            {t('withdraw.link')}
+          </Link>
+        </p>
+      )}
+    </form>
   );
 }

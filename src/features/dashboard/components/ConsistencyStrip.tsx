@@ -19,7 +19,7 @@ export function ConsistencyStrip() {
 
   return (
     <div className="flex items-center gap-5 px-1 text-xs text-muted-foreground">
-      <span className="font-semibold uppercase tracking-[0.08em]">
+      <span className="font-semibold">
         {t('dashboard.consistency')}
       </span>
       <span>

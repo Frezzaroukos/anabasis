@@ -94,7 +94,7 @@ export function DuplicateSuggestions() {
                     />
                     <span className="min-w-0 flex-1 truncate">{ex.name}</span>
                     {ex.user_id === null && (
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs uppercase text-muted-foreground">
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                         {t('exercises.builtin')}
                       </span>
                     )}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Check, Compass, Copy, Plus, Trash2, TrendingDown, Weight, Zap } from 'lucide-react';
+import { Check, Compass, Copy, Plus, Trash2, TrendingDown, Trophy, Weight, Zap } from 'lucide-react';
+import { POINTS, toMeters } from '@/lib/ascent';
 import { cn } from '@/lib/utils';
 import { hapticTick } from '@/lib/touch';
 import { queries } from '@/lib/db';
@@ -14,7 +15,6 @@ import { formatMove } from '@/features/coach/format';
 import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import type { Exercise, ProgramExercise, SetEntry, SetType } from '@/lib/db/types';
-import { categoryDotClass } from '@/features/exercises/utils';
 import { resolveSetGroup, suggestDropWeightKg, type SetChain } from '../utils';
 import { isRestTimerEnabled, startRest } from '../restTimer';
 import type { QuickSet } from '../quickLog';
@@ -23,7 +23,6 @@ import { SetRow } from './SetRow';
 import { AddSetInline } from './AddSetInline';
 import { LoadToggle } from './LoadToggle';
 import { QuickSetsForm } from './QuickSetsForm';
-import { RungCelebration } from './RungCelebration';
 
 interface ExerciseCardProps {
   exercise: Exercise;
@@ -299,45 +298,39 @@ export function ExerciseCard({
   return (
     <article
       className={cn(
-        'relative rounded-lg transition-colors',
-        adding || quickMode ? 'bg-elevated' : 'bg-card',
+        'relative rounded-xl bg-card transition-shadow',
+        (adding || quickMode) && 'ring-2 ring-primary/25',
       )}
     >
-      <header className="flex items-start gap-2 py-1 pl-3 pr-1">
+      <header className="flex items-start gap-2 py-1 pl-4 pr-1.5">
         <div className="min-w-0 flex-1 py-2.5">
-          <h2 className="flex items-baseline gap-2 text-sm font-medium leading-snug">
-            <span
-              className={cn(
-                'h-2 w-2 shrink-0 -translate-y-px rounded-full',
-                categoryDotClass(exercise.category),
-              )}
-              aria-hidden
-            />
-            <span className="min-w-0 break-words">{exercise.name}</span>
+          <h2 className="break-words font-display text-lg font-bold leading-snug tracking-tight">
+            {exercise.name}
           </h2>
           {(target?.group_key || targetLabel || coachHint || prCount > 0) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-4">
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {target?.group_key && (
                 <span
-                  className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-semibold uppercase text-primary"
+                  className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
                   title={t('workout.programGroup', { key: target.group_key })}
                 >
                   {target.group_key}
                 </span>
               )}
               {targetLabel && (
-                <span className="rounded-full bg-elevated px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                <span className="rounded-full bg-elevated px-2.5 py-1 text-xs font-medium tabular-nums text-muted-foreground">
                   {targetLabel}
                 </span>
               )}
               {coachHint && <CoachProgressionHint hint={coachHint} />}
               {prCount > 0 && (
                 <span
-                  className="flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold text-gold-strong"
+                  className="flex animate-set-commit items-center gap-1.5 rounded-full bg-gold/15 px-2.5 py-1 text-xs font-semibold text-gold-strong"
                   role="status"
                   aria-live="polite"
                 >
-                  🏆 {t('workout.pr')}
+                  <Trophy className="h-3.5 w-3.5" aria-hidden />
+                  {t('workout.pr')} +{toMeters(prCount * POINTS.pr)} m
                 </span>
               )}
             </div>
@@ -345,8 +338,6 @@ export function ExerciseCard({
         </div>
         <ActionMenu name={exercise.name} actions={actions} className="mt-0.5" />
       </header>
-
-      <RungCelebration active={prCount > 0} className="absolute -right-1 -top-1 z-10 h-11 w-11" />
 
       {target?.notes && (
         <p className="border-t border-border/40 px-3 py-1.5 text-xs leading-snug text-muted-foreground">

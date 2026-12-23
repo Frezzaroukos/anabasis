@@ -44,7 +44,7 @@ export function SkillCreateForm({ categorySuggestions, onCreated, onCancel }: Sk
   };
 
   return (
-    <section className="animate-rise-in space-y-4 rounded-xl bg-card p-4 shadow-elevated">
+    <section className="animate-page-enter space-y-4 rounded-xl bg-card p-4 shadow-elevated">
       <Field label={t('skills.namePlaceholder')}>
         <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
       </Field>

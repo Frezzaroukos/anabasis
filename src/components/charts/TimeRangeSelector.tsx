@@ -22,10 +22,10 @@ export function TimeRangeSelector({
           onClick={() => onChange(key)}
           aria-pressed={value === key}
           className={cn(
-            'rounded-md px-2.5 py-1 font-mono text-xs font-medium tabular-nums transition-colors tap:min-h-11 tap:min-w-11',
+            'rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors tap:min-h-11 tap:min-w-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
             value === key
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:bg-elevated hover:text-foreground',
+              ? 'bg-foreground text-background'
+              : 'text-muted-foreground hover:bg-foreground/7 hover:text-foreground',
           )}
         >
           {t(CHART_RANGE_LABEL_KEY[key])}

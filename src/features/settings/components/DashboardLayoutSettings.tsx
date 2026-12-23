@@ -1,14 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Lock } from 'lucide-react';
 import { updateSettings } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import {
   CARD_LABEL,
-  LOCKED_VISIBLE,
   resolveCardOrder,
   type CardPref,
-  type DashboardCardKey,
 } from '@/features/dashboard/cards';
 import { Button } from '@/components/ui/button';
 import { MoveButtons } from '@/components/ui/reorder';
@@ -45,7 +42,7 @@ export function DashboardLayoutSettings() {
 
       <ul className="mt-3 divide-y divide-border/60">
         {order.map(({ key, visible }, index) => {
-          const name = t(CARD_LABEL[key as DashboardCardKey]);
+          const name = t(CARD_LABEL[key]);
           return (
             <li key={key} className="flex min-h-14 items-center gap-3">
               <span
@@ -63,11 +60,6 @@ export function DashboardLayoutSettings() {
                   count={order.length}
                   onMove={(delta) => save(moveItem(order, index, delta))}
                 />
-              ) : LOCKED_VISIBLE.includes(key as DashboardCardKey) ? (
-                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Lock className="h-3.5 w-3.5" aria-hidden />
-                  {t('settings.dashboardLocked')}
-                </span>
               ) : (
                 <Switch
                   label={name}

@@ -31,12 +31,7 @@ import { CSV, downloadText } from '@/lib/download';
 
 const DETAIL_METRICS: ChartMetric[] = ['reps', 'topWeight', 'e1rm', 'volume', 'hold'];
 
-/**
- * Η πρόοδος μιας άσκησης — headline «alive» surface (owner feedback: charts
- * πρέπει να είναι top-level, όχι flat line). Reps/βάρος/e1RM/όγκος σε ΕΝΑ
- * chart με εναλλαγή metric, gold reference line στο πραγματικό PR, και ένα
- * ζωντανό ticker για το «καλύτερο» της περιόδου (useCountUp).
- */
+/** Η πρόοδος μιας άσκησης: ένα γράφημα, με ό,τι μέτρο διαλέξεις. */
 export function ExerciseDetailPage() {
   const { t } = useTranslation();
   const { exerciseId = '' } = useParams();
@@ -74,7 +69,7 @@ export function ExerciseDetailPage() {
   }
 
   return (
-    <div className="animate-rise-in space-y-6">
+    <div className="animate-page-enter space-y-6">
       <header className="space-y-2">
         <div className="flex items-start justify-between gap-2">
           <h1 className="min-w-0 break-words font-display text-2xl font-semibold tracking-tight">

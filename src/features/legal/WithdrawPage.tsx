@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-const PURCHASES: Purchase[] = ['monthly', 'lifetime'];
+const PURCHASES: Purchase[] = ['monthly', 'yearly', 'lifetime'];
 
 /**
  * Ηλεκτρονική υπαναχώρηση (Ν. 2251/1994, άρθρο 3ζα): ανοιχτή και χωρίς σύνδεση,
@@ -24,7 +24,7 @@ export function WithdrawPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState(account?.email ?? '');
   const [plan, setPlan] = useState<Purchase>(
-    account?.access?.level === 'lifetime' ? 'lifetime' : 'monthly',
+    account?.access?.level === 'lifetime' ? 'lifetime' : (account?.subscription?.plan ?? 'yearly'),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

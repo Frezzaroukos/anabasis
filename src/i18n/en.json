@@ -6,14 +6,19 @@
     "skills": "Skills",
     "settings": "Settings",
     "calendar": "Calendar",
-    "community": "Community",
-    "home": "Home",
     "programs": "Programs",
-    "more": "More",
     "back": "Back",
     "forward": "Forward",
-    "moreTab": "More",
-    "account": "Account"
+    "today": "Today",
+    "month": "Month",
+    "history": "History",
+    "progress": "Progress",
+    "exercises": "Exercises",
+    "goals": "Goals",
+    "body": "Body",
+    "me": "Me",
+    "profile": "Profile",
+    "friends": "Friends"
   },
   "workout": {
     "start": "Start workout",
@@ -26,7 +31,7 @@
     "endConfirmTitle": "End workout?",
     "endConfirmDesc": "It closes and goes into your history.",
     "discard": "Discard",
-    "typePlaceholder": "leg day, push A...",
+    "typePlaceholder": "Workout name",
     "noExercises": "No exercises yet. Tap below to add one.",
     "weighted": "Weighted",
     "bodyweight": "Bodyweight",
@@ -35,7 +40,6 @@
     "reps": "Reps",
     "save": "Save",
     "duration": "Duration",
-    "exercises": "Exercises",
     "sets": "Sets",
     "searchExercises": "Search exercises…",
     "noResults": "No exercises match.",
@@ -99,7 +103,6 @@
     "quickPlaceholder": "e.g. 80 5,4,3,2",
     "quickPlaceholderBw": "e.g. 8,6,5",
     "pr": "PR!",
-    "prs": "PRs",
     "holdSeconds": "Hold (sec)",
     "restPauseMiniSets": "Mini-set reps",
     "restPauseMiniSetsPlaceholder": "e.g. 4, 3, 2",
@@ -169,7 +172,9 @@
     "stepRepsUp": "+1 rep",
     "stepHoldDown": "−{{n}} sec",
     "stepHoldUp": "+{{n}} sec",
-    "saveShort": "Save"
+    "finish": "Finish",
+    "recordsTitle": "Records",
+    "moreRecords": "and {{count}} more"
   },
   "programs": {
     "title": "Programs",
@@ -359,10 +364,11 @@
     "deleteSkillConfirmDesc": "The skill and its empty ladder will be removed. This can't be undone.",
     "deleteBlockedInUse": "This skill has steps, progress or goals attached. Archive it instead of deleting.",
     "deleteBlockedBuiltin": "Built-in skills cannot be deleted — you can archive them.",
-    "nextTarget": "Next target",
     "lastAchieved": "Last achieved",
     "undoAchieved": "Undo mark achieved",
-    "yourResult": "Your result ({{unit}})"
+    "yourResult": "Your result ({{unit}})",
+    "masteredCount": "{{count}} mastered",
+    "masteredCount_other": "{{count}} mastered"
   },
   "settings": {
     "title": "Settings",
@@ -432,12 +438,10 @@
     "privacySummary": "No ads and no analytics. Your workouts are stored on your devices and in your account on our server. Others see something only if you turn on your public profile, and then only totals. You can export your data or delete your account at any time.",
     "coach": {
       "title": "Coach mode",
-      "enable": "Enable Coach mode",
       "desc": "Smart progression suggestions and deload detection for your training.",
       "nextMoves": "Next moves",
       "nextMovesEmpty": "Log a few sessions to get progression suggestions.",
       "goalLinked": "Goal: {{label}}",
-      "general": "General progression",
       "hint": {
         "addWeight": "+{{increment}} → {{weight}}",
         "addRep": "+1 rep → {{reps}}",
@@ -555,15 +559,8 @@
     "today": "Today",
     "prev": "Previous month",
     "next": "Next month",
-    "todayMarked": "Today: {{date}}",
-    "pickDay": "Pick a day",
-    "addWorkout": "Add workout",
-    "logToday": "Start today",
-    "logForDay": "Log for this day",
-    "emptyDay": "Nothing logged for this day.",
-    "emptyDayHint": "Log what you did, or schedule a session.",
+    "emptyDay": "No workout.",
     "editWorkout": "Edit {{name}}",
-    "deleteWorkout": "Delete {{name}}",
     "deleteWorkoutTitle": "Delete this workout?",
     "deleteWorkoutDesc": "Its sets and the records it produced are removed. You can undo this right after.",
     "workoutDeleted": "Workout deleted",
@@ -571,33 +568,10 @@
     "workoutNotes": "Notes",
     "monthWorkouts": "{{count}} workout this month",
     "monthWorkouts_other": "{{count}} workouts this month",
-    "monthDays": "{{count}} day",
-    "monthDays_other": "{{count}} days",
     "monthEmpty": "No workouts this month yet",
-    "newProgram": "New program",
-    "pickProgramDay": "From a program",
-    "noProgramDays": "No program days yet. Add days to a program in My Programs.",
-    "adHoc": "Ad-hoc / quick",
-    "adHocHint": "No plan: add exercises as you go. Type “run” or another activity of yours to log time and distance.",
-    "adHocPlaceholder": "leg day, push A, run…",
-    "adHocStart": "Start",
-    "streakDays": "{{count}} day streak",
-    "streakDays_other": "{{count}} day streak",
-    "magnitudeHint": "Bigger dot = bigger session",
     "dayExercises": "{{count}} exercise",
     "dayExercises_other": "{{count}} exercises",
-    "backToToday": "Back to today",
-    "quickStart": "Quick start",
-    "quickStartHint": "No gym? Start a bodyweight session with the exercises already added.",
-    "homeBodyweight": "Home · bodyweight",
-    "homeBodyweightHint": "Push-ups · pike push-ups · plank · hollow hold",
-    "pullupBar": "Pull-up bar",
-    "pullupBarHint": "Pull-ups · dips · hanging leg raise · L-sit",
-    "futureBlocked": "You can’t log a workout in the future. Pick today or a past day.",
-    "pasteWorkout": "Paste workout notes",
-    "pasteWorkoutHint": "Paste a full session from Notes/Notion and save it straight to this day.",
     "planned": "Planned",
-    "noPlanned": "Nothing planned for this day.",
     "scheduleSession": "Schedule session",
     "newScheduled": "Schedule a session",
     "editScheduled": "Edit planned session",
@@ -624,12 +598,14 @@
       "planned": "Planned",
       "done": "Done",
       "skipped": "Skipped"
-    }
+    },
+    "dayGain": "+{{meters}} m",
+    "emptyFuture": "Nothing planned.",
+    "logDay": "Log"
   },
   "body": {
     "weight": "Weight",
     "title": "Body",
-    "current": "Current",
     "logToday": "Log today",
     "decreaseWeight": "Decrease weight",
     "increaseWeight": "Increase weight",
@@ -668,14 +644,13 @@
     "invalidMeasurement": "Enter a value between 0 and 300 cm"
   },
   "progress": {
-    "title": "Exercise progress",
-    "hint": "Pick an exercise to see how it has moved over time.",
+    "title": "Exercises",
+    "hint": "Every exercise with your best.",
     "topWeight": "Top set",
     "e1rm": "Est. 1RM",
     "volume": "Volume",
     "sessions": "sessions",
     "needMore": "Log this exercise at least twice to see a trend.",
-    "change": "Change exercise",
     "noMatch": "No exercise matches.",
     "activities": "Activities",
     "distance": "Distance",
@@ -689,8 +664,6 @@
       "1y": "1Y",
       "all": "All"
     },
-    "byExercise": "By exercise",
-    "lastTrained": "Last trained {{date}}",
     "never": "Not trained yet",
     "rangeLabel": "Time range",
     "analytics": {
@@ -742,10 +715,10 @@
       "hint": "Both lines start at 100 — see whether strength grows faster than body weight.",
       "strength": "Est. 1RM (total)",
       "body": "Body weight"
-    }
+    },
+    "library": "Library"
   },
   "dashboard": {
-    "title": "Overview",
     "consistency": "Consistency",
     "last7days": "Last 7 days",
     "last30days": "Last 30 days",
@@ -755,33 +728,9 @@
     "latestWeight": "Latest weight",
     "latestBodyFat": "Latest body fat",
     "last91days": "Last 91 days",
-    "startCta": "Start workout",
-    "startSub": "Today's session, one tap",
-    "subtitle": "Keep climbing. Master your body.",
-    "startFirst": "Log your first workout to begin the climb.",
     "skillLadder": "Skill ladder",
     "viewAll": "View all",
     "ladderProgress": "{{done}} of {{total}} steps cleared",
-    "welcomeBack": "Welcome back, {{name}}.",
-    "next": {
-      "title": "Next steps",
-      "skill": "Pick a skill to chase",
-      "skillHint": "Front lever, planche, muscle-up — each one is a ladder.",
-      "goal": "Set a goal in your own terms",
-      "goalHint": "Sessions, volume, kilometres — whatever you actually count.",
-      "body": "Log your first workout",
-      "bodyHint": "Tap Start workout above. For an earlier day, open the calendar.",
-      "weighIn": "Log your weight",
-      "weighInHint": "Tap Weight under Start. Last time's number is already there."
-    },
-    "hero": {
-      "streakUnit": "day streak",
-      "streakUnit_other": "day streak",
-      "weekUnit": "day this week",
-      "weekUnit_other": "days this week",
-      "lastSessionUnit": "day since last session",
-      "lastSessionUnit_other": "days since last session"
-    },
     "recentActivity": "Recent",
     "scheduledToday": "Today in your plan",
     "scheduledMore": "{{count}} more planned",
@@ -792,20 +741,16 @@
     "continueScheduled": "Continue {{title}}",
     "scheduledStartError": "Couldn't start this session.",
     "continueCta": "Continue workout",
-    "continueSub": "Pick up where you left off",
-    "scheduledCta": "Start {{title}}",
-    "scheduledSub": "The session you planned for today",
-    "logWeight": "Weight",
     "logWeightTitle": "Log weight",
-    "quickPaste": "Paste",
-    "lastWorkout": "Last workout",
     "relative": {
       "today": "Today",
       "yesterday": "Yesterday",
       "daysAgo_one": "{{count}} day ago",
       "daysAgo_other": "{{count}} days ago"
     },
-    "trainedDays": "{{trained}} of {{total}} days"
+    "trainedDays": "{{trained}} of {{total}} days",
+    "stepNow": "Now",
+    "stepNext": "Then"
   },
   "setType": {
     "normal": "Normal",
@@ -822,7 +767,7 @@
     "customPlaceholder": "e.g. cluster"
   },
   "exercises": {
-    "title": "Exercises",
+    "title": "Exercise library",
     "notFound": "This exercise no longer exists.",
     "available": "in your library",
     "new": "New exercise",
@@ -1008,7 +953,7 @@
   },
   "goals": {
     "title": "Goals",
-    "intro": "Your measure, your window. A goal is what you count, how much, over what period, and for which activity.",
+    "intro": "What you measure, how much and by when.",
     "emptyTitle": "No goals yet",
     "emptyHint": "Set one that fits how you train — 4 sessions a week, 20 km a month, 100 pull-up sets a month.",
     "new": "New goal",
@@ -1180,7 +1125,7 @@
     "codeError": "Could not create the code.",
     "codeShownOnce": "Shown once. Copy it now.",
     "reportsHeading": "Reports",
-    "reportsHint": "Reports from users, for you to check. Nothing happens automatically, you decide.",
+    "reportsHint": "Reports from users. Nothing happens automatically, you decide.",
     "reportsEmpty": "No reports here.",
     "reportsLoadError": "Couldn't load reports.",
     "reportsFilterOpen": "Open",
@@ -1190,7 +1135,6 @@
     "reportsTarget": "Reported profile",
     "reportsNote": "Details",
     "reportsReviewed": "Reviewed",
-    "reportsMarkReviewed": "Mark as reviewed",
     "reportsReviewError": "Couldn't update the report.",
     "withdrawals": {
       "heading": "Withdrawals",
@@ -1234,7 +1178,11 @@
       "open": "Open",
       "reviewed": "Reviewed",
       "dismissed": "Dismissed"
-    }
+    },
+    "reportsClear": "Clear the profile",
+    "reportsDismiss": "Nothing wrong",
+    "reportsClearTitle": "Clear the profile @{{name}}?",
+    "reportsClearText": "The name, username, picture and text are removed and the profile becomes private. The user sees the reason and how to disagree."
   },
   "templates": {
     "fullBody5x5": {
@@ -1263,26 +1211,7 @@
     }
   },
   "gami": {
-    "title": "Your ascent",
-    "subtitle": "XP, altitude, and the summits you've reached.",
-    "level": "Level",
-    "toNext": "{{xp}} XP to next level",
-    "badges": "Summits",
-    "breakdown": "Where your XP comes from",
-    "emptyHint": "Log your first workout to start the climb.",
-    "xp": {
-      "workouts": "Workouts",
-      "sets": "Sets",
-      "prs": "Records",
-      "skillSteps": "Skill steps"
-    },
-    "tier": {
-      "baseCamp": "Base camp",
-      "ridge": "The ridge",
-      "alpine": "Alpine",
-      "summit": "Summit",
-      "stratosphere": "Stratosphere"
-    },
+    "badges": "Badges",
     "badge": {
       "firstAscent": {
         "name": "First ascent",
@@ -1312,134 +1241,6 @@
         "name": "Thirty days",
         "desc": "A 30-day streak"
       }
-    },
-    "relatedSkills": "Track the progressions behind your XP",
-    "relatedProgress": "See which exercises are moving"
-  },
-  "community": {
-    "title": "Community",
-    "short": "See where your friends are on the climb.",
-    "subtitle": "Climb with friends — compare progress and keep each other's streak alive.",
-    "cardTitle": "Your circle",
-    "cardEmpty": "No friends here yet. Invite someone and start together.",
-    "cardCta": "Open Community"
-  },
-  "social": {
-    "title": "Friends & ranking",
-    "subtitle": "Climb alongside the people you train with.",
-    "offline": "Can't reach the server right now. Friends will load when you're back online.",
-    "offlineCached": "You're offline — showing your last synced friends & rankings.",
-    "anon": "Anonymous climber",
-    "profile": {
-      "usernameLabel": "Username",
-      "displayNameLabel": "Display name",
-      "displayNamePlaceholder": "your name (optional)",
-      "usernameHint": "3–20 characters: lowercase letters, numbers, underscore.",
-      "usernamePlaceholder": "pick a handle",
-      "edit": "Edit",
-      "friendsCount": "Friends",
-      "incomingCount": "Requests",
-      "sentCount": "Sent",
-      "noUsername": "Choose a username so friends can find you.",
-      "share": "Show on global board",
-      "privateHint": "Turn on “Show on global board” so friends can open your profile link.",
-      "save": "Save",
-      "saved": "Saved.",
-      "invite": "Invite friends",
-      "inviteCopied": "Invite copied",
-      "inviteText": "Add me on Anabasis — my profile: {{url}}",
-      "qr": "Show QR code",
-      "qrTitle": "Scan to add me",
-      "qrHint": "Point your phone camera at the code — it opens my public profile.",
-      "copyLink": "Copy link",
-      "linkCopied": "Link copied",
-      "notFound": "This profile is private or doesn't exist.",
-      "streak": "{{count}}-day streak",
-      "streak_other": "{{count}}-day streak",
-      "longestStreak": "Longest: {{count}} day",
-      "longestStreak_other": "Longest: {{count}} days",
-      "publicCtaTitle": "Climb with them",
-      "publicCtaBody": "Join to follow friends, compare leaderboards and share your own ascent.",
-      "publicCtaButton": "Start your ascent",
-      "addFriend": "Add friend",
-      "requestSent": "Request sent",
-      "acceptRequest": "Accept request",
-      "declineRequest": "Decline",
-      "cancelRequest": "Cancel request",
-      "friends": "Friends",
-      "manageProfile": "Manage your profile",
-      "actionError": "Couldn't update. Try again.",
-      "err": {
-        "username_taken": "That username is taken.",
-        "invalid_username": "3–20 characters: lowercase letters, numbers, underscore.",
-        "generic": "Couldn't save. Try again.",
-        "invalid_avatar": "This file can't be read as a picture. Try another one."
-      },
-      "avatarLabel": "Profile photo",
-      "avatarChange": "Change photo",
-      "avatarRemove": "Remove",
-      "avatarHint": "Square crop, resized automatically. Use an image you have rights to — no nudity, hate or harassment.",
-      "report": "Report",
-      "reportTitle": "Report this profile",
-      "reportIntro": "Reports are reviewed by a person. Use this for spam, harassment, nudity or impersonation — not for disagreements.",
-      "reportReasonLabel": "Reason",
-      "reportNoteLabel": "Details (optional)",
-      "reportNotePlaceholder": "What should we know?",
-      "reportNoteHint": "Up to 500 characters.",
-      "reportSubmit": "Send report",
-      "reportSuccess": "Thanks — your report was sent for review.",
-      "reportError": "Couldn't send the report. Try again.",
-      "reportDone": "Done",
-      "reportReasons": {
-        "spam": "Spam",
-        "harassment": "Harassment",
-        "nudity": "Nudity or explicit content",
-        "impersonation": "Impersonation",
-        "other": "Something else"
-      }
-    },
-    "add": {
-      "title": "Add a friend",
-      "placeholder": "friend's username",
-      "sent": "Request sent.",
-      "searching": "Searching…",
-      "noResults": "No public climbers match yet. Try the exact username.",
-      "friends": "Friends",
-      "incoming": "Incoming",
-      "requested": "Requested",
-      "err": {
-        "not_found": "No climber with that username.",
-        "already_friends": "You're already friends.",
-        "offline": "You're offline — try again when connected.",
-        "generic": "Couldn't send the request."
-      },
-      "submitLabel": "Send friend request"
-    },
-    "connections": {
-      "title": "Connections",
-      "friends": "Friends",
-      "incoming": "Incoming",
-      "sent": "Sent",
-      "accept": "Accept",
-      "decline": "Decline",
-      "cancel": "Cancel request",
-      "remove": "Remove friend",
-      "emptyFriends": "No friends yet. Search above to add someone.",
-      "emptyIncoming": "No incoming requests.",
-      "emptySent": "No sent requests."
-    },
-    "board": {
-      "title": "Leaderboard",
-      "scope": "Who to compare with",
-      "period": "Period",
-      "friends": "Friends",
-      "global": "Global",
-      "empty": "No one here yet. Add a friend to start the race.",
-      "you": "(you)",
-      "level": "Lv",
-      "behind": "{{xp}} XP behind #{{rank}}",
-      "allTime": "All time",
-      "week": "7 days"
     }
   },
   "guide": {
@@ -1455,20 +1256,20 @@
     "sections": {
       "record": {
         "title": "Log a workout",
-        "intro": "Start from Home or the calendar. You can log without a connection: everything is saved on the device first and syncs later.",
-        "step1": "Tap “Start workout” on Home for today. For an earlier day open Calendar and tap “Add workout”.",
-        "step2": "Choose a program day, or type a free name for an ad-hoc session, then tap “Start”.",
+        "intro": "Start from “Today”, from the “+” or from the calendar. You can log without a connection: everything is saved on the device first and synced later.",
+        "step1": "On “Today” press “Start”: it begins what you planned, or what comes next in your program. For an earlier day open the “Calendar”, pick it and press “Log”.",
+        "step2": "The “+” opens every way to start: what comes next in the program, another program day, or a name of your own. If you count in the name, like “Legs (12)”, the next number is filled in for you.",
         "step3": "Tap “Add exercise”. “Recent” chips skip typing. The previous weight and reps are pre-filled — adjust them or keep them.",
         "step4": "Set weight and reps, tap “Add set”. “+1 same” repeats the last set in one tap. Want a countdown between sets? Turn on “Rest timer” in Settings → Training — it is off by default.",
         "step5": "“Quick log”, in the “⋯” of an exercise, takes all its sets in one line; “Paste notes” handles a whole session (next section).",
-        "step6": "Need another page? Open it: the workout stays as it is, and “Continue” at the bottom of the screen brings you back. It also shows up on your other devices.",
-        "step7": "Tap “Save workout” and confirm “End workout?”. The summary shows exercises, sets, volume and new records, and you can pick how you felt. With “Rest timer” on, its end beeps or vibrates when the alert is enabled.",
-        "note": "Sets marked as warm-up do not count toward PRs. Started a workout by mistake? “Discard”, the bin at the top, throws it away."
+        "step6": "Need another page? Press the arrow at the top left: the workout stays as it is, and “Continue” at the bottom of the screen brings you back. It shows on your other devices too.",
+        "step7": "Press “Finish” and confirm with “Save workout”. The summary shows exercises, sets, volume and new records, and you pick how it felt. Then you see how many metres you climbed. With the “Rest timer” on you get a sound or vibration when it ends, if the alert is enabled.",
+        "note": "Warm-up sets do not count towards records. Opened a workout by mistake? “Discard”, in the “⋯” at the top right, throws it away."
       },
       "paste": {
         "title": "Quick paste notes",
         "intro": "Turn notes from Notes/Notion/Telegram into a full workout without tapping every set.",
-        "step1": "Open “Paste notes” from an exercise, or “Paste” on Home.",
+        "step1": "Press the “+” and choose “Paste”, or “Paste notes” inside a workout.",
         "step2": "Write one exercise per line, e.g. “Bench Press: 80kg 5+5”. A date on its own line starts a new workout, so you can paste several at once.",
         "step3": "The preview guesses each exercise. Fix it with “Match exercise”; your correction is remembered next time. “Exercise guessed — check the match above.” means a fuzzy match.",
         "step4": "Correct numbers inline under “Sets (edit if wrong)”. Drop sets and AMRAP are labelled on the chips.",
@@ -1487,12 +1288,12 @@
         "note": "“Adjust weight” leaves warm-up sets as they are."
       },
       "home": {
-        "title": "Home in one tap",
-        "intro": "The primary action never disappears; quick actions sit right under it.",
-        "step1": "“Start workout” starts today’s session. If one is active it becomes “Continue workout”.",
-        "step2": "If you planned a session for today, the button starts that instead. With no plan it starts an empty strength session.",
-        "step3": "“Weight” opens “Log weight”, pre-filled with your last value. Adjust it and save — no trip to Body.",
-        "step4": "“Last workout” opens the latest session. “Paste” imports notes for today. “Today in your plan” lists today’s planned sessions."
+        "title": "Today, at a glance",
+        "intro": "How high you are, what the day holds and how the week is going.",
+        "step1": "The mountain is the next one you have not reached. Every stair on it is a day you trained.",
+        "step2": "The card below picks one thing: “Continue” if a workout is running, otherwise what you planned, otherwise what comes next in your program.",
+        "step3": "The small staircase is your week: how many metres each day gave. Press a day to open it in the calendar.",
+        "step4": "Which cards you see below, and in what order, is up to you in “Settings” → “Appearance”."
       },
       "library": {
         "title": "Exercises, programs and goals",
@@ -1500,7 +1301,7 @@
         "step1": "“New exercise” asks for a name, a category and “Weighted” or “Bodyweight”. The “⋯” next to an exercise has “Edit exercise” and “Archive”. Archiving hides it and keeps its history.",
         "step2": "Narrow a long list with “Show”, “Category” and “Sort by”. “Show” has “Trained”, “Never trained”, “Mine” and “Archived”.",
         "step3": "The same exercise under two names? Open “Edit exercise” and use “Merge into another exercise”: its sets, records and goals move over. The library also points out possible duplicates.",
-        "step4": "“New program” holds training days with target sets, reps and weight. Start a day from the program or from “Calendar”. “Duplicate”, in its “⋯” menu, makes a copy.",
+        "step4": "A “New program” has days with targets for sets, reps and weight. Start a day from the program or from the “+”. “Duplicate”, in its “⋯”, makes an identical one.",
         "step5": "“New goal” counts what you choose: workouts, volume, sets, reps, distance, duration, skill steps, a target weight or something of your own.",
         "step6": "To put programs, goals, activities or skill steps in another order, choose “Change order” in the “⋯” menu, move the rows and tap “Done”."
       },
@@ -1508,7 +1309,7 @@
         "title": "Skills and progressions",
         "intro": "A skill is a ladder: reach one step and the next one opens.",
         "step1": "Tap “New skill”, then “Add step” for each stage and its target. “Edit step”, in the “⋯” of a step, changes its name, target or video.",
-        "step2": "The top of the page shows “Current step”, “Next target” and “Last achieved”.",
+        "step2": "At the top of the page you see your staircase, the “Current step” with its target and the “Last achieved”.",
         "step3": "“Mark achieved” saves your result, with added weight if you used any, and opens the next step. “Undo mark achieved” takes back a wrong tap.",
         "step4": "A skill with progress can be archived but not deleted, so you never lose what you achieved."
       },
@@ -1516,14 +1317,14 @@
         "title": "Activities (run, bike, swim…)",
         "intro": "Activities are the sports you log without sets.",
         "step1": "“New activity” adds your own sport. With “Logs sets” off, you log distance and duration instead of sets.",
-        "step2": "Tap “Start”, then enter distance and duration (“25”, “25:30” or “1:05:00”). The pace updates as you type. You can also type its name in “Add workout” in the calendar, for an earlier day too.",
+        "step2": "Tap “Start”, then enter distance and duration (“25”, “25:30” or “1:05:00”). The pace updates as you type. You can also type its name in “New workout” in the “+”, or in the calendar for an earlier day.",
         "step3": "“Edit”, “Archive” and “Delete” are in the “⋯” menu of each activity. Deleted one by mistake? Tap “Undo”.",
         "note": "Leave the duration empty to use the stopwatch at the top of the screen. Without either, the workout is saved with no duration. Distance must be above 0 and duration up to 24 hours."
       },
       "body": {
         "title": "Body measurements",
         "intro": "Weight, body fat and steps are one entry per local day; weight counts as load in bodyweight exercises.",
-        "step1": "Tap “Weight” on Home, adjust the pre-filled value with “Decrease weight”/“Increase weight”, then “Save”.",
+        "step1": "Press the “+” and then “Body weight”, adjust the ready value with “Decrease weight”/“Increase weight” and press “Save”.",
         "step2": "On Body, choose a date (today or earlier), fill “Weight” / “Body fat” / “Steps” and tap “Save”.",
         "step3": "In “Recent entries” tap “Edit entry” to load a day into the form and save corrections.",
         "step4": "“Clear entry” removes that day’s values; confirm “Delete this measurement?”.",
@@ -1535,7 +1336,7 @@
         "step1": "In “Calendar” pick a day and tap “Schedule session”. Add a title and, if you like, a time and a program.",
         "step2": "“Number of weeks” plans the same session again, once every 7 days.",
         "step3": "Tap a planned session to change it, “Skip” it or delete it.",
-        "step4": "“Start today” or “Log for this day” is under the day you picked. When you save today’s planned session, it turns “Done”."
+        "step4": "A planned session has a “Start” button. It also shows on “Today” when its day comes. When you save the workout, it turns “Done”."
       },
       "charts": {
         "title": "What the charts mean",
@@ -1581,9 +1382,18 @@
         "step1": "“+1 same” repeats the last set in one tap — three sets at 80 kg need one tap per extra set.",
         "step2": "Quick log multipliers: “18kg 4xmax” creates four AMRAP sets, “80kg 3x5” three sets of five.",
         "step3": "Paste a whole session with “Paste notes”; correct a guessed exercise once and it is remembered.",
-        "step4": "From Home: “Start workout” for today, “Weight” for a pre-filled weigh-in.",
+        "step4": "The “+” is on every page: a new workout, a paste or your body weight, without going back.",
         "step5": "Rest timer is optional: switch “Rest timer” on in Settings → Training, then use −15/+15 seconds or “Auto” on the bar.",
-        "step6": "“Copy to another date” repeats a workout; “Merge into another exercise” fixes duplicates; “Log for this day” backfills an earlier day."
+        "step6": "“Copy to another date” repeats a workout; “Merge into another exercise” fixes duplicates; “Log” in the calendar fills in an earlier day."
+      },
+      "climb": {
+        "title": "Mountains, profile and friends",
+        "intro": "What you log takes you up. A workout gives 10 m, a working set half a metre, a record 5 m and a skill step 4 m.",
+        "step1": "“Me” shows the eight summits, your badges and where your metres came from.",
+        "step2": "“Edit” changes your picture, name, username and who can see you. Change your email and password from “Email, password and devices”.",
+        "step3": "To add a friend press “Add friend” and show them the QR code or send the link. With a username a request is sent and waits for them to accept.",
+        "step4": "Friends see your name, picture, altitude, streak, badges and your step on the built-in skills. Never workouts, weights or your email.",
+        "step5": "A friend’s “⋯” has remove, “Block” and “Report”. They are not told."
       }
     }
   },
@@ -1600,8 +1410,20 @@
         "a": "On each device where you log in, and in your account on our server. The copy on the device lets you train without a connection."
       },
       {
+        "q": "What are the metres?",
+        "a": "What you log takes you up: a workout 10 m, a working set half a metre, a record 5 m, a skill step 4 m. With them you climb eight real mountains, from Lycabettus (277 m) to Everest (8849 m)."
+      },
+      {
+        "q": "How do I change my name, picture, email or password?",
+        "a": "Open “Me”. “Edit” has your name, picture, username and who can see you. “Email, password and devices” has the rest."
+      },
+      {
+        "q": "How do I add friends, and what do they see?",
+        "a": "“Me” → “Friends” → “Add friend”: show your QR code or send the link, and you are friends. They see your name, picture, altitude, streak, badges and steps. Never workouts, weights or your email. You can remove or block someone whenever you like."
+      },
+      {
         "q": "Is it free?",
-        "a": "You can try everything free, without a card. After the trial you need a plan, monthly or one-time. There are no ads and no trackers. If you don't choose a plan, you can still export your data."
+        "a": "While subscriptions are not open yet, everything is free. After that you can try everything without a card, and when the trial ends you need a plan: monthly, yearly or one-time. There are no ads and no trackers. If you do not choose a plan, you can always export your data."
       },
       {
         "q": "How do I install it on my phone?",
@@ -1617,7 +1439,7 @@
       },
       {
         "q": "How do I cancel or delete my account?",
-        "a": "Both are in Settings → Account. Cancelling keeps your access until the end of the month you paid for. Deleting removes the account and everything in it from our server."
+        "a": "Both are in Settings → Account. When you cancel, you keep access until the end of the period you paid for. Deleting removes the account and everything in it from our server."
       },
       {
         "q": "Which languages are supported?",
@@ -1642,10 +1464,22 @@
     "releases": [
       {
         "date": "December 2026",
+        "title": "Every workout, one step",
+        "items": [
+          "What you log gives you metres and you climb eight real mountains, from Lycabettus to Everest. Everything you have already logged counts.",
+          "A new look everywhere, with four spaces and a “+” that is always in the same place.",
+          "A profile with a picture, a name and a few words, closed from the start. Change your name, email and password from one place.",
+          "Friends by QR code or link, all on the same mountain. Block and report where you need them.",
+          "The app knows which day of your program comes next, and keeps counting in your workout names.",
+          "Progress shows your best in every exercise, and the calendar shows the metres of each day."
+        ]
+      },
+      {
+        "date": "December 2026",
         "title": "One account, all your devices",
         "items": [
           "Log in with Google or with a 6-digit code by email. No password needed.",
-          "Try everything free, then choose monthly or lifetime from inside the app.",
+          "Choose monthly, yearly or forever, inside the app.",
           "Your settings, custom trackers, changes to built-in exercises and full history now follow you when you log in again.",
           "A new account page: plan, receipts, logged-in devices, export and delete in one place.",
           "Leave an open workout to look at anything else, then continue where you stopped, on any device.",
@@ -1729,7 +1563,7 @@
         },
         {
           "h": "Account and profile data",
-          "p": "We keep your active sessions (including the device type) and, only if you add them, a username, display name and profile photo. We also keep your plan: trial, monthly or lifetime. This is needed to run your account (our contract with you) and to keep it secure (our legitimate interest)."
+          "p": "We keep your active sessions (with the type of device), the language of the app and, only if you add them, a name, username, picture and a few words about you. We also keep your plan: trial, monthly, yearly or forever. They are needed for your account to work (our contract) and to stay secure (our legitimate interest)."
         },
         {
           "h": "Payments",
@@ -1737,11 +1571,11 @@
         },
         {
           "h": "Emails",
-          "p": "We send only the emails your account needs, through an email provider: login codes, password-reset links and withdrawal receipts. Login codes are stored as a hash and deleted within a day. We do not send marketing email."
+          "p": "We only send the emails your account needs, through an email provider: sign-in codes, changes of email or password, one notice before your free days end, and withdrawal confirmations. Sign-in codes are stored as hashes and deleted within a day. We do not send marketing."
         },
         {
-          "h": "Social features are opt-in",
-          "p": "Friends, ranking and the leaderboard are off by default. If you opt in (your consent, which you can withdraw anytime), only aggregate figures such as level and totals, plus the username, display name and photo you chose, are shared — never your raw training data."
+          "h": "Profile and friends",
+          "p": "Your profile is closed from the start: it does not appear in search and only your friends, and the people you ask to be friends, can see it. Anyone who has your link or QR code sees your name, picture and altitude. If you choose to be visible to everyone (consent you can withdraw at any time), your profile also opens for people without an account. Only your name, username, picture, a few words, altitude, metres of the week, streak, badges and your step on the built-in skills are shared. Never workouts, weights, body measurements or your email. We also keep the list of people you have blocked, and profile reports so that a person can read them."
         },
         {
           "h": "Cookies and local storage",
@@ -1749,7 +1583,7 @@
         },
         {
           "h": "How long we keep data",
-          "p": "We keep your account data for as long as your account exists, also when your plan has ended, so you can come back or export it. When you delete your account, the server deletes the account, sessions, synced data, friendships and profile stats. Billing records and withdrawal statements are kept as long as accounting and tax law requires."
+          "p": "We keep your account data for as long as the account exists, even if your plan has ended, so you can come back or export it. When you delete it, the server removes the account, sessions, synced data, profile, friendships, blocks and reports. Billing records and withdrawal statements stay for as long as accounting and tax law requires."
         },
         {
           "h": "Who we share data with",
@@ -1760,14 +1594,14 @@
           "p": "You can export your data at any time from Settings → Data & backups, or from the plans page when your plan has ended, and delete your account from Settings → Account. You also have the right to access, correct, delete, restrict or object to processing, and to data portability. Email contact@axonos.dev to exercise any of these. You may also complain to the Hellenic Data Protection Authority (https://www.dpa.gr)."
         },
         {
-          "h": "Children",
-          "p": "Anabasis is a training log for people who train independently. We do not knowingly collect data from children. If you are under 16, do not create an account without a parent or guardian."
+          "h": "16 and over",
+          "p": "Anabasis is for people aged 16 and over, and you confirm that when you sign up. If we learn that an account belongs to someone younger, we delete it. If you are a parent and believe your child has made an account, write to us."
         }
       ]
     },
     "terms": {
       "title": "Terms of Service",
-      "intro": "By using Anabasis you accept these terms. Anabasis is a paid service with a free trial, provided by Aggelos Frantzeskakis, an individual (not a company), based in Rethymno, Greece. Its source code is open and has its own licence.",
+      "intro": "By using Anabasis you accept these terms and confirm that you are at least 16. Anabasis is provided by Aggelos Frantzeskakis, an individual (not a company), based in Rethymno, Greece. Its code is open and has its own licence.",
       "sections": [
         {
           "h": "What Anabasis is",
@@ -1783,27 +1617,27 @@
         },
         {
           "h": "Trial and plans",
-          "p": "A new account starts with a free trial. Its length is shown before you sign up, it needs no card and nothing is charged when it ends. After that, using the app needs a monthly subscription or a one-time lifetime plan. Without one you can still log in, export your data and delete your account. The price and billing period are shown before you pay."
+          "p": "While subscriptions are not open yet, everything is free and we sell nothing. From the day they open, every account has a free trial: its length is shown in the app, no card is needed and you are not charged anything when it ends. After that you need a monthly or yearly subscription, or the one-time forever plan, to use the app. Without a plan you can still sign in, export your data and delete your account. The price and billing period are shown before you pay."
         },
         {
           "h": "Payments",
-          "p": "Payments are processed by Stripe and billed in euros (EUR). We never receive or store your card number. A monthly subscription renews automatically until you cancel it from Settings → Account; it then stays active until the end of the paid month. If you subscribe during your trial, the first charge waits for the trial to end when at least two full days are left. A lifetime plan is a one-time payment and cancels a running monthly subscription."
+          "p": "Payments go through Stripe and are charged in euros (EUR). We never receive or store your card number. A subscription, monthly or yearly, renews automatically until you cancel it in Settings → Account, and stays active until the end of the period you paid for. If you subscribe during the trial, the first charge waits for the trial to end, as long as at least two full days are left. The forever plan is a one-time payment and cancels a running subscription."
         },
         {
           "h": "Right of withdrawal and refunds",
           "p": "If you are a consumer in the EU, you may withdraw from a purchase within 14 days, without giving a reason, and get the full amount back. Use the withdrawal page, linked at the bottom of every public page and in Settings → Account, or email us. A full refund of your most recent purchase ends the access it gave you. After 14 days, payments are non-refundable except where required by law."
         },
         {
-          "h": "Lifetime plans",
-          "p": "A lifetime plan is a one-time payment that gives your account full access with no expiry date, for as long as your account and the service exist."
+          "h": "The forever plan",
+          "p": "The forever plan is a one-time payment that gives your account full access with no end date, for as long as the account and the service exist."
         },
         {
           "h": "Acceptable use",
-          "p": "Do not attempt to disrupt the service, access other users' data, or abuse the sync server (for example with automated bulk writes)."
+          "p": "Do not try to disrupt the service, access other people’s data or abuse the server. Other people see your profile name, picture and text: do not use illegal, abusive or sexual content, do not impersonate anyone and do not harass anyone."
         },
         {
-          "h": "Suspension and termination",
-          "p": "We may suspend or disable an account that violates these terms or abuses the service. You may stop using Anabasis and delete your account at any time."
+          "h": "Reports and suspension",
+          "p": "Any profile can be reported from its menu. Reports are read by a person, with no automated decisions. If a profile breaks these terms, we remove its name, username, picture and text and make it private, and its owner sees inside the app what happened, why, and how to disagree. For serious or repeated violations we may disable the account. You can stop and delete your account whenever you like."
         },
         {
           "h": "No warranty and liability",
@@ -1811,7 +1645,7 @@
         },
         {
           "h": "Changes to these terms",
-          "p": "We may update these terms as the app evolves. Updates are posted on this page; continued use after a change means you accept the updated terms."
+          "p": "We may update these terms as the app develops. The current version is always on this page. We tell you about significant changes by email or inside the app before they take effect."
         },
         {
           "h": "Governing law",
@@ -1819,7 +1653,7 @@
         },
         {
           "h": "Contact",
-          "p": "For any question about these terms, email contact@axonos.dev."
+          "p": "For any question, for content you believe is illegal, or for a request from an authority, write to contact@axonos.dev in Greek or English. You do not need an account."
         }
       ]
     },
@@ -1864,11 +1698,11 @@
         },
         {
           "h": "What a refund does",
-          "p": "A full refund ends the access that your most recent purchase gave you, and stops the monthly subscription if there is one. What you logged stays in your account. If you bought at the founding price, your place becomes available to someone else."
+          "p": "A full refund ends the access your most recent purchase gave you and stops the subscription, if there is one. Everything you logged stays in your account. If you bought at the first-members price, your place becomes available to someone else."
         },
         {
           "h": "After 14 days",
-          "p": "After 14 days, payments are non-refundable except where required by law or where the service was not delivered. You can cancel a monthly subscription at any time: it stops the next renewals and your access lasts until the end of the paid month."
+          "p": "After 14 days payments are not refunded, unless the law requires it or the service was not delivered. You can cancel a subscription whenever you like: future renewals stop and your access lasts until the end of the period you paid for."
         },
         {
           "h": "How refunds are processed",
@@ -1892,7 +1726,7 @@
     "or": "or",
     "useCode": "Email me a code instead",
     "usePassword": "Use a password instead",
-    "consent": "By continuing you accept the <terms>terms</terms> and the <privacy>privacy policy</privacy>, and confirm you've read the <safety>safety notice</safety>.",
+    "consent": "By continuing you confirm that you are at least 16, accept the <terms>terms of use</terms> and the <privacy>privacy policy</privacy>, and have read the <safety>safety note</safety>.",
     "sendCode": "Email me a code",
     "codeTitle": "Check your email",
     "codeSent": "We sent a 6-digit code to <b>{{email}}</b>. It works for 10 minutes.",
@@ -1911,15 +1745,10 @@
     "localTitle_other": "{{count}} workouts on this device",
     "localSignedOut": "You were logged out. Log in with the same account and it's all here.",
     "localGuest": "They move into your account as soon as you log in.",
-    "localDownload": "Download a copy"
-  },
-  "ladder": {
-    "tuck": "Tuck",
-    "advancedTuck": "Advanced tuck",
-    "singleLeg": "One leg",
-    "straddle": "Straddle",
-    "full": "Full front lever",
-    "hold": "hold {{count}} s"
+    "localDownload": "Download a copy",
+    "free": "First time here? Everything is free for now, no card needed.",
+    "panelTitle": "Every workout, one step.",
+    "panelText": "Log your sets and climb real mountains, from Lycabettus to Everest."
   },
   "errors": {
     "network": "You're offline. Try again when you're back.",
@@ -1939,7 +1768,7 @@
     "locked": "Too many attempts. Try again in a few minutes.",
     "disabled": "This account is disabled. Write to contact@axonos.dev.",
     "rate_limited": "Too many requests at once. Wait a minute and try again.",
-    "email_taken": "This email already has an account. Log in instead.",
+    "email_taken": "There is already an account with this email.",
     "confirmation_mismatch": "The email doesn't match this account.",
     "last_admin": "The only administrator can't be deleted.",
     "invalid_state": "The Google login expired. Try again.",
@@ -1956,40 +1785,47 @@
     "billing_provider_error": "Stripe isn't responding. Try again in a minute.",
     "billing_not_configured": "Payments aren't available right now.",
     "invalid_code": "That gift code isn't valid or has been used.",
-    "invalid_name": "Enter your full name."
+    "invalid_name": "Enter your full name.",
+    "already_friends": "You are already friends.",
+    "not_found": "Not found.",
+    "payments_closed": "Subscriptions are not open yet.",
+    "username_taken": "Someone already has this username. Try another one.",
+    "invalid_username": "A username needs 3 to 20 characters: letters, numbers or underscores.",
+    "invalid_avatar": "This file can’t be read as an image. Try another one.",
+    "password_already_set": "This account already has a password. Reload the page to change it.",
+    "password_not_set": "This account has no password yet. Reload the page to add one."
   },
   "plans": {
     "heading": {
-      "trial": "Choose your plan",
+      "trial": "Choose a plan",
       "pro": "Switch to lifetime",
       "full": "You have full access",
       "trialEnded": "Your free trial has ended",
-      "subscriptionEnded": "Your plan has ended"
+      "subscriptionEnded": "Your plan has ended",
+      "open": "Free for now"
     },
     "lead": {
       "trial": "Your free trial runs until {{date}}. After that you need a plan to keep logging.",
-      "pro": "Pay once and your monthly subscription is cancelled for you.",
+      "pro": "Pay once and your subscription is cancelled automatically.",
       "full": "There's nothing to pay on this account.",
       "trialEnded": "Choose a plan to pick up where you left off. Everything you logged is still in your account.",
-      "subscriptionEnded": "Choose a plan to pick up where you left off. Everything you logged is still in your account."
+      "subscriptionEnded": "Choose a plan to pick up where you left off. Everything you logged is still in your account.",
+      "open": "Everything is open while we prepare subscriptions. When they open you get another {{days}} days of trial, and we will write to you before it ends.",
+      "openUntil": "Subscriptions open on {{date}}. Until then everything is free, and after that you get another {{days}} days of trial."
     },
     "monthly": {
-      "name": "Monthly",
-      "desc": "Renews every month. Cancel whenever you like from your account.",
-      "cta": "Choose monthly"
+      "name": "Month",
+      "desc": "Cancel whenever you like."
     },
     "founding": {
       "name": "Lifetime",
-      "desc": "One payment, no renewals. This is the price for the first {{count}} members.",
-      "cta": "Choose lifetime"
+      "desc": "One payment. Price for the first {{count}}."
     },
     "standard": {
       "name": "Lifetime",
-      "desc": "One payment, no renewals.",
-      "cta": "Choose lifetime"
+      "desc": "One payment, no renewals."
     },
     "later": "Then it goes to {{price}}.",
-    "perMonth": "/ month",
     "remaining_one": "{{count}} left at this price",
     "remaining_other": "{{count}} left at this price",
     "includes": [
@@ -2007,7 +1843,13 @@
     "download": "Download my data",
     "accountLink": "Go to my account",
     "trialLeft_one": "{{count}} day left in your free trial",
-    "trialLeft_other": "{{count}} days left in your free trial"
+    "trialLeft_other": "{{count}} days left in your free trial",
+    "yearly": {
+      "name": "Year",
+      "each": "{{price}} a month.",
+      "saves": "{{percent}}% less than monthly."
+    },
+    "continue": "Continue to payment"
   },
   "gift": {
     "open": "I have a gift code",
@@ -2018,22 +1860,21 @@
   "account": {
     "title": "Account",
     "email": "Email",
-    "name": "Your name",
     "password": "Password",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "currentPassword": "Current password",
     "newPassword": "New password",
-    "passwordOn": "You can log in with a password as well as with a code by email.",
-    "passwordOff": "You don't need one: a code by email is enough. Set one if you'd rather type a password.",
+    "passwordOn": "You have a password",
+    "passwordOff": "None: you sign in with a code sent to your email",
     "passwordSaved": "Password saved. Your other devices were logged out.",
     "changePassword": "Change password",
     "setPassword": "Set a password",
     "plan": "Plan",
     "level": {
       "open": {
-        "title": "Full access",
-        "note": "This server doesn't ask for a plan."
+        "title": "Free for now",
+        "note": "Everything is open. If that changes, we will write to you first."
       },
       "admin": {
         "title": "Administrator",
@@ -2048,7 +1889,7 @@
         "note": "Full access until {{date}}."
       },
       "renews": {
-        "title": "Monthly plan",
+        "title": "Subscription",
         "note": "Renews on {{date}}."
       },
       "ends": {
@@ -2096,7 +1937,17 @@
     "deleteWarningSubscribed": "This deletes your account and everything in it, from our server and from this device: workouts, records, friends and public profile. It cannot be undone. Your monthly plan is cancelled too.",
     "confirmEmail": "Type your email to confirm",
     "deleteForever": "Delete forever",
-    "adminLink": "Admin panel"
+    "adminLink": "Admin panel",
+    "signIn": "How you sign in",
+    "change": "Change",
+    "add": "Add one",
+    "changeEmail": "Change email",
+    "newEmail": "New email",
+    "sendCode": "Send code",
+    "emailCode": "Code from the email",
+    "emailCodeHint": "We sent it to {{email}}. It works for 10 minutes.",
+    "emailChanged": "Email changed. You sign in with it from now on.",
+    "confirmChange": "Confirm"
   },
   "onboarding": {
     "title": "Set up your log",
@@ -2130,6 +1981,179 @@
     "notEmailed": "The email could not be sent. Your withdrawal counts all the same: download the receipt and keep it.",
     "reference": "Reference",
     "submitted": "Submitted",
-    "download": "Download receipt"
+    "download": "Download receipt",
+    "yearly": "Yearly plan"
+  },
+  "today": {
+    "morning": "Good morning",
+    "afternoon": "Good afternoon",
+    "evening": "Good evening",
+    "running": "In progress",
+    "scheduled": "Planned for today",
+    "done": "+{{meters}} m today",
+    "nextUp": "Next up: {{name}}",
+    "rest": "Today’s workout is done",
+    "see": "View",
+    "free": "Today’s workout",
+    "freeHint": "Starts empty, you fill it as you go",
+    "first": "Your first workout",
+    "firstHint": "It is also the first step"
+  },
+  "log": {
+    "open": "New entry",
+    "title": "What are we logging?",
+    "titleFor": "Log for {{date}}",
+    "next": "Next up",
+    "free": "New workout",
+    "freePlaceholder": "Name, e.g. Legs or Running",
+    "paste": "Paste",
+    "pasteHint": "From your notes",
+    "weight": "Body weight",
+    "weightHint": "Today’s",
+    "fromProgram": "From a program",
+    "starters": "No program yet?",
+    "starter": {
+      "home": "At home",
+      "homeHint": "Push-ups, pike push-ups, plank, hollow hold",
+      "bar": "On the bar",
+      "barHint": "Pull-ups, dips, leg raises, L-sit"
+    }
+  },
+  "ascent": {
+    "toSummit": "{{mountain}}, {{meters}} m to the summit",
+    "above": "Above {{mountain}}",
+    "sceneLabel": "{{mountain}}, {{height}} m. You are at {{altitude}} m.",
+    "weekLabel": "This week: {{count}} training day, +{{meters}} m",
+    "weekLabel_other": "This week: {{count}} training days, +{{meters}} m",
+    "summits": "Summits",
+    "reached": "{{mountain}}, reached",
+    "notReached": "{{mountain}}, not yet",
+    "source": "Where your metres came from",
+    "from": {
+      "workouts": "{{number}} workout",
+      "workouts_other": "{{number}} workouts",
+      "sets": "{{number}} set",
+      "sets_other": "{{number}} sets",
+      "prs": "{{number}} record",
+      "prs_other": "{{number}} records",
+      "skillSteps": "{{number}} skill step",
+      "skillSteps_other": "{{number}} skill steps"
+    },
+    "mountain": {
+      "lycabettus": "Lycabettus",
+      "vesuvius": "Vesuvius",
+      "psiloritis": "Psiloritis",
+      "olympus": "Olympus",
+      "montblanc": "Mont Blanc",
+      "kilimanjaro": "Kilimanjaro",
+      "aconcagua": "Aconcagua",
+      "everest": "Everest"
+    },
+    "climbed": "climbed",
+    "nowAt": "You are at {{altitude}} m, {{mountain}}.",
+    "summitReached": "You reached the summit of {{mountain}}."
+  },
+  "profile": {
+    "edit": "Edit profile",
+    "noName": "Add your name",
+    "security": "Email, password and devices",
+    "changePicture": "Change picture",
+    "removePicture": "Remove",
+    "name": "Name",
+    "nameHint": "This is how friends see you.",
+    "username": "Username",
+    "usernameHint": "People find you with this. Letters, numbers and underscores.",
+    "useSuggestion": "Use {{username}}",
+    "bio": "About you",
+    "bioPlaceholder": "e.g. Chasing the front lever",
+    "visibility": "Who can see my profile",
+    "friendsOnly": "Friends only",
+    "everyone": "Everyone",
+    "friendsOnlyHint": "Nobody finds you in search. You add friends with a link or QR code.",
+    "everyoneHint": "Anyone who looks up your username sees your name, picture, altitude and badges. Never workouts or weights.",
+    "openNeedsUsername": "You need a username for everyone to see you.",
+    "saved": "Profile saved",
+    "moderatedTitle": "A moderator changed your profile",
+    "moderatedText": "On {{date}} we removed your name, username, picture and bio and made your profile private. Reason: {{reason}}. A person decided this after another user’s report, under the terms of use. Your workouts and friends did not change.",
+    "moderatedSeen": "Got it",
+    "moderatedDisagree": "I disagree"
+  },
+  "friends": {
+    "intro": "One mountain, everyone at their own height.",
+    "add": "Add friend",
+    "addTitle": "Add a friend",
+    "inviteHint": "They scan the QR code or open the link, and you are friends. They see your name, picture and altitude.",
+    "inviteOffline": "The invite link needs an internet connection.",
+    "qrLabel": "QR code with your invite link",
+    "shareText": "Come climb with me on Anabasis.",
+    "sendLink": "Send the link",
+    "copyLink": "Copy link",
+    "linkCopied": "Copied",
+    "newLink": "Make a new link, the old one stops working",
+    "byUsername": "By username",
+    "usernamePlaceholder": "e.g. niki_papa",
+    "ask": "Request",
+    "asked": "Request sent to {{name}}.",
+    "nowFriends": "You and {{name}} are friends.",
+    "nobody": "Nobody found with the name {{name}}.",
+    "already": "Friend",
+    "accept": "Accept",
+    "decline": "Decline",
+    "cancel": "Cancel request",
+    "waiting": "{{count}} friend request waiting",
+    "waiting_other": "{{count}} friend requests waiting",
+    "waitingTitle": "They asked you",
+    "askedTitle": "Waiting for an answer",
+    "rankBy": "Rank by",
+    "total": "Overall",
+    "thisWeek": "This week",
+    "gained": "+{{meters}} m in 7 days",
+    "me": "Me",
+    "you": "(you)",
+    "someone": "No name",
+    "aloneTitle": "The mountain is better with company",
+    "aloneText": "Invite a friend and see where each of you stands. Nobody sees workouts or weights.",
+    "inviteFirst": "Invite a friend",
+    "cardTitle": "Your friends",
+    "cardQuiet": "Nobody has climbed this week. Go first.",
+    "cardEmpty": "Invite a friend and climb the same mountain.",
+    "week": "In 7 days",
+    "streak": "Streak",
+    "longest": "Best streak",
+    "days": "{{count}} day",
+    "days_other": "{{count}} days",
+    "ladders": "Ladders",
+    "remove": "Remove friend",
+    "removeTitle": "Remove {{name}}?",
+    "removeText": "You won’t see each other any more. You can become friends again at any time.",
+    "removed": "No longer friends: {{name}}",
+    "block": "Block",
+    "blockTitle": "Block {{name}}?",
+    "blockText": "They won’t find you, see your profile or send you a request. They won’t be told.",
+    "blocked": "Blocked: {{name}}",
+    "blockedCount": "{{count}} blocked account",
+    "blockedCount_other": "{{count}} blocked accounts",
+    "unblock": "Unblock",
+    "report": "Report",
+    "reportTitle": "Report {{name}}",
+    "reportText": "A person reads it. They don’t learn who reported them.",
+    "reason": "Reason",
+    "note": "What happened (optional)",
+    "sendReport": "Send report",
+    "reported": "Thank you. We will look into it.",
+    "reasons": {
+      "spam": "Spam",
+      "harassment": "Harassment",
+      "nudity": "Nudity",
+      "impersonation": "Impersonation",
+      "other": "Other"
+    },
+    "invitedText": "At {{meters}} m, {{mountain}}. On Anabasis every workout takes you a few metres higher.",
+    "climbTogether": "Climb together",
+    "joinAndClimb": "Create an account",
+    "inviteGone": "This invite no longer works. Ask for a new link.",
+    "inviteOwn": "This is your own link. Send it to a friend.",
+    "privateProfile": "This profile doesn’t exist or is private.",
+    "invitedLine": "invites you to climb together"
   }
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
@@ -291,27 +291,29 @@ describe('AdminPage — αναφορές', () => {
     expect(screen.getByText(/fake account/)).toBeTruthy();
   });
 
-  it('«Σήμανση ως ελεγμένη» καλεί το review endpoint και ξαναφορτώνει', async () => {
+  const reviewing = () => {
     vi.spyOn(api, 'adminListUsers').mockResolvedValue(USERS);
     vi.spyOn(api, 'adminStats').mockResolvedValue(STATS);
-    const review = vi.spyOn(api, 'adminReviewReport').mockResolvedValue({ ok: true });
-    // Πρώτο fetch = ανοιχτή· μετά το review το refetch δίνει την ελεγμένη
-    // έκδοση (χωρίς κουμπί «Mark as reviewed»).
-    const reports = vi
-      .spyOn(api, 'adminReports')
-      .mockResolvedValueOnce([REPORT])
-      .mockResolvedValue([{ ...REPORT, status: 'reviewed', reviewed_at: '2026-03-02T09:00:00Z' }]);
+    vi.spyOn(api, 'adminReports').mockResolvedValueOnce([REPORT]).mockResolvedValue([]);
+    return vi.spyOn(api, 'adminReviewReport').mockResolvedValue({ ok: true });
+  };
 
+  it('όταν δεν υπάρχει παραβίαση κλείνει χωρίς να αγγίξει το προφίλ', async () => {
+    const review = reviewing();
     renderPage();
-    await screen.findByText('@targetuser');
+    fireEvent.click(await screen.findByRole('button', { name: en.admin.reportsDismiss }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith('rep-1', 'dismissed', false));
+    expect(await screen.findByText('No reports here.')).toBeTruthy();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /Mark as reviewed/ }));
-
-    await waitFor(() => expect(review).toHaveBeenCalledWith('rep-1', 'reviewed'));
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /Mark as reviewed/ })).toBeNull(),
-    );
-    expect(reports.mock.calls.length).toBeGreaterThanOrEqual(2);
+  it('το προφίλ καθαρίζεται μόνο αφού ρωτήσει', async () => {
+    const review = reviewing();
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: en.admin.reportsClear }));
+    const ask = await screen.findByRole('dialog', { name: 'Clear the profile @targetuser?' });
+    expect(review).not.toHaveBeenCalled();
+    fireEvent.click(within(ask).getByRole('button', { name: en.admin.reportsClear }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith('rep-1', 'reviewed', true));
   });
 
   it('χωρίς αναφορές λέει ρητά «καμία» — όχι κενή οθόνη', async () => {

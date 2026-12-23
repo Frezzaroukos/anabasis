@@ -11,7 +11,7 @@ const DONE = 2;
 export function Ladder({ copy }: { copy: Copy }) {
   return (
     <figure className="ladder">
-      <ol aria-label={copy.hero.ladder}>
+      <ol aria-label={copy.skills.ladder}>
         {RUNGS.map(({ pose, seconds }, i) => (
           <li
             key={pose}
@@ -20,9 +20,9 @@ export function Ladder({ copy }: { copy: Copy }) {
             aria-current={i === DONE ? 'step' : undefined}
           >
             <p>
-              {i === DONE && <em>{copy.hero.here}</em>}
+              {i === DONE && <em>{copy.skills.here}</em>}
               <strong>{copy.rungs[pose]}</strong>
-              <span>{copy.hero.hold(seconds)}</span>
+              <span>{copy.skills.hold(seconds)}</span>
             </p>
             <LeverFigure pose={pose} className="lever" />
           </li>

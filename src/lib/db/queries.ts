@@ -22,13 +22,12 @@ import {
   type PRCandidate,
 } from '../domain/pr';
 import { recentRecords, type RecentRecord } from '../domain/prFeed';
-import { realPRs, subjectsWithRecord, xpPRs } from '../domain/prBaseline';
+import { realPRs, subjectsWithRecord } from '../domain/prBaseline';
 import { setVolume } from '../domain/volume';
 import { isWorkingSet } from '../domain/setFilters';
 import { e1rm } from '../domain/e1rm';
 import { inferExerciseDefaults } from '../domain/exerciseDefaults';
 import { findByName } from '../domain/exerciseNames';
-import { totalXp } from '../gamification';
 import { hideCoveredBuiltins } from './coveredBuiltins';
 import { getWorkoutStarts } from './workoutDates';
 import { BUILTIN_EXERCISE_CATEGORIES } from './types';
@@ -1814,82 +1813,6 @@ export async function undoStep(skillId: string, stepId: string): Promise<void> {
  * δουλεύουν το ΙΔΙΟ seeded skill θα έβλεπαν το ποσοστό προόδου του άλλου
  * μπλεγμένο με το δικό τους.
  */
-/**
- * Μαζεύει τα ακατέργαστα νούμερα για το gamification (lib/gamification.ts τα
- * μετατρέπει σε XP/level/badges). Όλα scoped στο τρέχον προφίλ.
- */
-export async function getGamificationInput(): Promise<{
-  completedWorkouts: number;
-  totalSets: number;
-  prCount: number;
-  masteredSteps: number;
-  masteredSkills: number;
-  streakDays: number;
-  longestStreakDays: number;
-  /** XP από events των τελευταίων 7 ημερών — για το weekly leaderboard. */
-  weekXp: number;
-}> {
-  const uid = getCurrentUserId();
-  const [workouts, prs, insights, skillStats, progress, completions] = await Promise.all([
-    listCompletedWorkouts(),
-    db.personal_records
-      .where('user_id')
-      .equals(uid)
-      .filter((r) => r.deleted_at == null)
-      .toArray(),
-    getTrainingInsights(30),
-    getSkillStepStats(),
-    getAllSkillProgress(),
-    db.user_skill_step_completions
-      .where('user_id')
-      .equals(uid)
-      .filter((c) => c.deleted_at == null)
-      .toArray(),
-  ]);
-  // Τα sets ανήκουν μέσω workout_id (δεν έχουν δικό τους user_id index) —
-  // παίρνουμε μόνο όσα ανήκουν σε ΔΙΚΕΣ σου ολοκληρωμένες προπονήσεις.
-  const completedIds = workouts.map((w) => w.id);
-  const sets = await db.sets.where('workout_id').anyOf(completedIds).toArray();
-  const totalSets = sets.filter(isWorkingSet).length;
-  const masteredSteps = [...skillStats.values()].reduce((sum, s) => sum + s.done, 0);
-  const masteredSkills = [...progress.values()].filter((p) => p.status === 'mastered').length;
-
-  // Rolling 7-day window (σήμερα + 6 προηγούμενες ημέρες), τοπικά μεσάνυχτα.
-  const weekStart = new Date();
-  weekStart.setDate(weekStart.getDate() - 6);
-  weekStart.setHours(0, 0, 0, 0);
-  const inWeek = (iso: string) => new Date(iso) >= weekStart;
-  const weekWorkoutIds = new Set(
-    workouts.filter((w) => inWeek(w.started_at)).map((w) => w.id),
-  );
-  const weekSets = sets.filter(
-    (s) => weekWorkoutIds.has(s.workout_id) && isWorkingSet(s),
-  ).length;
-  const brokenPrs = xpPRs(prs, LATE_PR_TYPES);
-  const weekPrs = brokenPrs.filter((p) => inWeek(p.achieved_at)).length;
-  // Ένα βήμα μπορεί να ξανακατακτηθεί μετά από reset· μετρά μία φορά/εβδομάδα.
-  const weekStepIds = new Set(
-    completions.filter((c) => inWeek(c.achieved_at)).map((c) => c.skill_step_id),
-  );
-  const input = {
-    completedWorkouts: workouts.length,
-    totalSets,
-    prCount: brokenPrs.length,
-    masteredSteps,
-    masteredSkills,
-    streakDays: insights.streakDays,
-    longestStreakDays: insights.longestStreakDays,
-  };
-  const week = totalXp({
-    ...input,
-    completedWorkouts: weekWorkoutIds.size,
-    totalSets: weekSets,
-    prCount: weekPrs,
-    masteredSteps: weekStepIds.size,
-  });
-  return { ...input, weekXp: Math.min(week, totalXp(input)) };
-}
-
 export async function getSkillStepStats(): Promise<Map<string, { total: number; done: number }>> {
   const visibleSkillIds = new Set((await listSkills(true)).map((s) => s.id));
   const [steps, completions] = await Promise.all([

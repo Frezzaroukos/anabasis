@@ -116,7 +116,7 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
     await endWorkout(w.id);
 
     renderDetail(w.id);
-    const card = (await screen.findByRole('heading', { name: en.workout.prs })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: en.workout.recordsTitle })).closest('section')!;
     expect(within(card).getAllByText('Bench Press')).toHaveLength(1);
     expect(within(card).getByText(en.history.pr.max_weight).parentElement!.textContent).toContain('90 kg');
     expect(within(card).getByText(en.history.pr.max_reps).parentElement!.textContent).toContain('6');

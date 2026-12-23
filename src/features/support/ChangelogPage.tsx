@@ -34,7 +34,7 @@ export function ChangelogPage() {
             <Card>
               <div className="mb-3 flex items-baseline justify-between gap-2">
                 <h2 className="font-display text-base font-semibold tracking-tight">{r.title}</h2>
-                <span className="shrink-0 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                <span className="shrink-0 text-sm font-semibold text-foreground">
                   {r.date}
                 </span>
               </div>

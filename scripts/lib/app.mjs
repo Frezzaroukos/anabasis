@@ -20,6 +20,10 @@ export const BROWSER = process.env.E2E_BROWSER ?? 'chromium';
 const ACCOUNT = {
   id: USER_ID,
   email: 'demo@example.com',
+  username: null,
+  display_name: null,
+  avatar_url: null,
+  friend_requests: 0,
   role: 'user',
   created_at: '2026-01-01T00:00:00.000Z',
   last_sync_at: null,
@@ -37,14 +41,14 @@ const ACCOUNT = {
 /** Τα πλάνα όπως τα δίνει ο server με τις προεπιλεγμένες τιμές. */
 export const BILLING_CONFIG = {
   enabled: true,
-  price_label: '€10.99/month',
-  days: 60,
+  opens_at: null,
   founding_limit: 250,
   trial_days: 14,
   plans: [
-    { id: 'monthly', kind: 'subscription', price_label: '€10.99/month', amount: 1099, currency: 'eur', days: null, available: true, remaining: null },
-    { id: 'founding', kind: 'lifetime', price_label: '€49.99 once', amount: 4999, currency: 'eur', days: null, available: true, remaining: 250 },
-    { id: 'standard', kind: 'lifetime', price_label: '€99.99 once', amount: 9999, currency: 'eur', days: null, available: true, remaining: null },
+    { id: 'monthly', kind: 'subscription', amount: 499, currency: 'eur', available: true, remaining: null },
+    { id: 'yearly', kind: 'subscription', amount: 2999, currency: 'eur', available: true, remaining: null },
+    { id: 'founding', kind: 'lifetime', amount: 4999, currency: 'eur', available: true, remaining: 250 },
+    { id: 'standard', kind: 'lifetime', amount: 9999, currency: 'eur', available: true, remaining: null },
   ],
 };
 
@@ -55,16 +59,18 @@ const REPLIES = {
   '/api/social/me': {
     username: null,
     display_name: null,
+    avatar_url: null,
+    bio: null,
     share_profile: false,
     friends_count: 0,
     incoming_count: 0,
     outgoing_count: 0,
-    has_stats: false,
+    moderation: null,
   },
-  '/api/social/stats': { ok: true },
+  '/api/social/stats': { altitude_m: 0 },
   '/api/social/friends': [],
-  '/api/social/requests': [],
-  '/api/social/leaderboard': [],
+  '/api/social/blocks': [],
+  '/api/social/invite': { token: 'demo-invite' },
   '/api/auth/sessions': [
     {
       id: 'demo',
@@ -180,16 +186,23 @@ export async function launchBrowser(language = 'en') {
 /**
  * `rows`: ό,τι έχει ήδη ο λογαριασμός στο cloud, { πίνακας: γραμμές }.
  * `offline`: ο server δεν απαντά ποτέ, όπως σε γυμναστήριο χωρίς σήμα.
+ * `account`: όσα πεδία διαφέρουν. `answers`: άλλες απαντήσεις, { διαδρομή: json }.
  */
-export async function signIn(context, { language = 'en', rows = {}, offline = false } = {}) {
+export async function signIn(
+  context,
+  { language = 'en', rows = {}, offline = false, account = {}, answers = {} } = {},
+) {
   // Μια χαμένη ετικέτα φαίνεται σε δευτερόλεπτα, όχι μετά από μισό λεπτό ανά βήμα.
   context.setDefaultTimeout(10_000);
+  const signedIn = { ...ACCOUNT, ...account };
   const replies = {
     ...REPLIES,
+    '/api/me': signedIn,
     '/api/sync/pull': {
       ...REPLIES['/api/sync/pull'],
       changes: Object.entries(rows).map(([tbl, tableRows]) => ({ tbl, rows: tableRows })),
     },
+    ...answers,
   };
   await context.route(
     ({ pathname }) => pathname.startsWith('/api/'),
@@ -211,7 +224,7 @@ export async function signIn(context, { language = 'en', rows = {}, offline = fa
       localStorage.setItem('anabasis.safety.ack', '1');
       localStorage.setItem('sa.lang', language);
     },
-    { account: ACCOUNT, language },
+    { account: signedIn, language },
   );
 }
 

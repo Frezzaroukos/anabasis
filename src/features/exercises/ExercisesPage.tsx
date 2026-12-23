@@ -1,10 +1,10 @@
 import { useMemo, useState, type ComponentProps } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, ArchiveRestore, Dumbbell, Pencil, Plus, Search, Sparkles, Trophy } from 'lucide-react';
 import {
-  getAllSkillProgress,
   getExerciseSummaries,
   getSkillStepStats,
   listAllExercises,
@@ -42,7 +42,7 @@ import { cn } from '@/lib/utils';
 /**
  * Η βιβλιοθήκη ασκήσεων — ενοποιημένη με τα skills (οργανωτικό merge,
  * ARCHITECTURE-V4 §4). Ίδια section ανά κατηγορία, ίδια αναζήτηση/φίλτρα·
- * το skill ξεχωρίζει οπτικά (SkillMark + rung stack) αντί για extra badge.
+ * το skill ξεχωρίζει από τη μικρή του σκάλα.
  * Tap άσκηση → η πρόοδός της (chart)· tap skill → η σκάλα του.
  */
 export function ExercisesPage() {
@@ -58,7 +58,6 @@ export function ExercisesPage() {
     new Map<string, { lastTrainedAt: string | null; hasPR: boolean; setCount: number }>(),
   );
   const skills = useLiveQuery(() => listSkills(true), [], []);
-  const skillProgress = useLiveQuery(() => getAllSkillProgress(), [], new Map());
   const stepStats = useLiveQuery(
     () => getSkillStepStats(),
     [],
@@ -110,7 +109,6 @@ export function ExercisesPage() {
 
   const activeCount =
     allExercises.filter((e) => !e.is_archived).length + skills.filter((s) => !s.is_archived).length;
-  const masteredCount = [...skillProgress.values()].filter((p) => p.status === 'mastered').length;
 
   if (allExercisesQuery === undefined) {
     return <LoadingState label={t('common.loading')} />;
@@ -128,30 +126,22 @@ export function ExercisesPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-baseline sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight">{t('exercises.title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            <span className="font-mono tabular-nums">{activeCount}</span> {t('exercises.available')}
-            {masteredCount > 0 && (
-              <>
-                {' · '}
-                <span className="font-mono tabular-nums text-gold-strong">{masteredCount} ★</span>
-              </>
-            )}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => setCreatingSkill(true)}>
-            <Sparkles className="h-4 w-4" />
-            {t('skills.newSkill')}
-          </Button>
-          <Button size="sm" onClick={openCreate}>
-            <Plus className="h-4 w-4" />
-            {t('exercises.new')}
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title={t('exercises.title')}
+        description={`${activeCount} ${t('exercises.available')}`}
+        action={
+          <>
+            <Button variant="secondary" onClick={() => setCreatingSkill(true)}>
+              <Sparkles className="h-4.5 w-4.5" aria-hidden />
+              {t('skills.newSkill')}
+            </Button>
+            <Button onClick={openCreate}>
+              <Plus className="h-4.5 w-4.5" aria-hidden />
+              {t('exercises.new')}
+            </Button>
+          </>
+        }
+      />
 
       {creatingSkill && (
         <SkillCreateForm
@@ -233,7 +223,7 @@ export function ExercisesPage() {
           {groups.map(({ category: heading, items }) => (
             <section key={heading ?? 'all'}>
               {heading != null && (
-                <h2 className="px-1 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                <h2 className="px-1 pb-1.5 pt-3 text-sm font-semibold text-foreground">
                   {t(`workout.category.${heading}`, { defaultValue: heading })}
                 </h2>
               )}
@@ -243,7 +233,6 @@ export function ExercisesPage() {
                     <SkillRow
                       key={`skill-${item.skill.id}`}
                       skill={item.skill}
-                      mastered={skillProgress.get(item.skill.id)?.status === 'mastered'}
                       total={stepStats.get(item.skill.id)?.total ?? 0}
                       done={stepStats.get(item.skill.id)?.done ?? 0}
                       onToggleArchive={() =>

@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BottomTabNav } from '@/components/layout/BottomTabNav';
+import { HubTabs } from '@/components/layout/HubTabs';
 import { NavBar } from '@/components/layout/NavBar';
 import { OfflineBanner } from '@/components/layout/OfflineBanner';
 import { SideNav } from '@/components/layout/SideNav';
-import { ScrollProgress } from '@/components/layout/ScrollProgress';
+import { TabBar } from '@/components/layout/TabBar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { hasOnboarded } from '@/lib/onboarding';
 import { SafetyNotice } from '@/features/legal/SafetyNotice';
@@ -53,7 +53,7 @@ export function AppShell() {
   const { canGoBack, goBack } = useHistoryNav();
 
   const inWorkout = pathname === WORKOUT;
-  // Στην Αρχική τη θέση της μπάρας την έχει το κουμπί «Συνέχεια προπόνησης».
+  // Στην αρχική τη θέση της μπάρας την έχει η κάρτα της ημέρας.
   const showBar = active != null && !inWorkout && pathname !== '/';
   const [workoutOpened, setWorkoutOpened] = useState(false);
   if (inWorkout && !workoutOpened) setWorkoutOpened(true);
@@ -72,96 +72,98 @@ export function AppShell() {
     if (!hash && (window.scrollX !== 0 || window.scrollY !== 0)) window.scrollTo(0, 0);
   }, [pathname, hash]);
 
+  // Ο ουρανός ζει στο κέλυφος, για να περνά πίσω και από τους τίτλους. Καθαρός όπου
+  // υπάρχει βουνό, αχνός παντού αλλού.
+  const hasMountain = pathname === '/' || pathname === '/me';
+
   return (
     <CommandMenuProvider>
       <ToastProvider raised={showBar}>
-      {/*
-       * Κινητό: μία στήλη με tabs στον πάτο.
-       * Tablet/desktop (≥md): πλαϊνή στήλη πλοήγησης + πιο φαρδύ περιεχόμενο.
-       * Χωρίς αυτό, σε οθόνη 1440px το app ήταν μια λωρίδα 448px σε μαύρο κενό.
-       */}
-      <div className="flex min-h-full bg-background">
-        {/* Skip link: πρώτο focusable στοιχείο. Αόρατο μέχρι να πάρει focus
-            (Tab), ώστε χρήστης πληκτρολογίου/screen-reader να πηδήξει τη nav
-            και να πάει κατευθείαν στο <main>. id δέχεται το href="#main". */}
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-elevated"
-        >
-          {t('common.skipToContent')}
-        </a>
-        <ScrollProgress />
-        <SideNav />
-        {inWorkout ? (
-          <Suspense fallback={<PageFallback />}>{bootReady && <Outlet />}</Suspense>
-        ) : (
-        <div className="flex min-w-0 flex-1 flex-col">
-          {/* Κρατά και το safe-area padding του notch — γι' αυτό δεν είναι πια
-              στο <main>: αλλιώς θα μετριόταν δύο φορές. */}
-          <NavBar />
-          <main
-            id="main"
-            tabIndex={-1}
-            className={cn(
-              'mx-auto w-full max-w-md flex-1 px-5 pt-6 outline-hidden md:max-w-4xl md:px-8 lg:max-w-5xl',
-              // Η τελευταία γραμμή της σελίδας μένει πάνω από tabs και μπάρα προπόνησης.
-              showBar ? 'pb-[calc(var(--tabs)+5.75rem)]' : 'pb-[calc(var(--tabs)+2.5rem)]',
-            )}
+        <div className="flex min-h-full bg-background">
+          <a
+            href="#main"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-primary focus:px-5 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-elevated"
           >
-            <div className="mb-4 empty:mb-0">
-              <OfflineBanner />
+            {t('common.skipToContent')}
+          </a>
+          <SideNav />
+          {inWorkout ? (
+            <Suspense fallback={<PageFallback />}>{bootReady && <Outlet />}</Suspense>
+          ) : (
+            <div className="relative isolate flex min-w-0 flex-1 flex-col">
+              <div
+                aria-hidden
+                className={cn(
+                  'pointer-events-none absolute inset-x-0 top-0 -z-10 [background:var(--sky)]',
+                  hasMountain
+                    ? 'h-[31rem] [mask-image:linear-gradient(#000_66%,transparent)] md:h-[36rem]'
+                    : 'h-60 opacity-45 [mask-image:linear-gradient(#000,transparent)] dark:opacity-60',
+                )}
+              />
+              <NavBar />
+              <HubTabs />
+              <main
+                id="main"
+                tabIndex={-1}
+                className={cn(
+                  'mx-auto w-full max-w-md flex-1 px-5 outline-hidden md:max-w-4xl md:px-8 md:pt-8 lg:max-w-5xl',
+                  pathname === '/' ? 'pt-[calc(1.25rem+env(safe-area-inset-top))]' : 'pt-3',
+                  // Η τελευταία γραμμή της σελίδας μένει πάνω από tabs και μπάρα προπόνησης.
+                  showBar ? 'pb-[calc(var(--tabs)+5rem)]' : 'pb-[calc(var(--tabs)+1.75rem)]',
+                )}
+              >
+                <div className="mb-4 empty:mb-0">
+                  <OfflineBanner />
+                </div>
+                {!showOnboarding && <SafetyNotice />}
+                {bootReady ? (
+                  <ErrorBoundary key={pathname}>
+                    <Suspense fallback={<PageFallback />}>
+                      <div key={pathname} className="animate-page-enter">
+                        <Outlet />
+                      </div>
+                    </Suspense>
+                  </ErrorBoundary>
+                ) : (
+                  <PageFallback />
+                )}
+              </main>
             </div>
-            {!showOnboarding && <SafetyNotice />}
-            {bootReady ? (
-              <ErrorBoundary key={pathname}>
+          )}
+          {/* Μένει στημένη και κρυμμένη όσο κοιτάς άλλη σελίδα: ό,τι είχες μισογράψει,
+              το χρονόμετρο και η ανάπαυση συνεχίζουν από εκεί που ήταν. */}
+          {active != null && workoutOpened && (
+            <main
+              id={inWorkout ? 'main' : undefined}
+              hidden={!inWorkout}
+              tabIndex={-1}
+              className="fixed inset-0 z-40 outline-hidden md:left-56 lg:left-60"
+            >
+              <ErrorBoundary>
                 <Suspense fallback={<PageFallback />}>
-                  {/*
-                    Σύντομη θεατρική είσοδος σελίδας: fade + 8px ανάβαση σε
-                    ~280ms (key={pathname} ξεκινά ΜΙΑ φορά ανά διαδρομή). Χωρίς
-                    κλιμάκωση/layout shift· με reduced-motion γίνεται απλό fade.
-                  */}
-                  <div key={pathname} className="animate-page-enter">
-                    <Outlet />
-                  </div>
+                  <ActiveWorkoutView
+                    key={active.id}
+                    workout={active}
+                    visible={inWorkout}
+                    onMinimize={() => (canGoBack ? goBack() : navigate('/'))}
+                  />
                 </Suspense>
               </ErrorBoundary>
-            ) : <PageFallback />}
-          </main>
+            </main>
+          )}
+          {showBar && (
+            <Suspense fallback={null}>
+              <WorkoutBar workout={active} />
+            </Suspense>
+          )}
+          {/* Μέσα στην προπόνηση όλη η οθόνη είναι της καταγραφής. */}
+          {!inWorkout && <TabBar />}
+          {showOnboarding && bootReady && (
+            <Suspense fallback={null}>
+              <OnboardingOverlay onDone={() => setShowOnboarding(false)} />
+            </Suspense>
+          )}
         </div>
-        )}
-        {/* Μένει στημένη και κρυμμένη όσο κοιτάς άλλη σελίδα: ό,τι είχες μισογράψει,
-            το χρονόμετρο και η ανάπαυση συνεχίζουν από εκεί που ήταν. */}
-        {active != null && workoutOpened && (
-          <main
-            id={inWorkout ? 'main' : undefined}
-            hidden={!inWorkout}
-            tabIndex={-1}
-            className="fixed inset-x-0 bottom-(--tabs) top-0 z-40 outline-hidden md:left-56 lg:left-60"
-          >
-            <ErrorBoundary>
-              <Suspense fallback={<PageFallback />}>
-                <ActiveWorkoutView
-                  key={active.id}
-                  workout={active}
-                  visible={inWorkout}
-                  onMinimize={() => (canGoBack ? goBack() : navigate('/'))}
-                />
-              </Suspense>
-            </ErrorBoundary>
-          </main>
-        )}
-        {showBar && (
-          <Suspense fallback={null}>
-            <WorkoutBar workout={active} />
-          </Suspense>
-        )}
-        <BottomTabNav />
-        {showOnboarding && bootReady && (
-          <Suspense fallback={null}>
-            <OnboardingOverlay onDone={() => setShowOnboarding(false)} />
-          </Suspense>
-        )}
-      </div>
       </ToastProvider>
     </CommandMenuProvider>
   );

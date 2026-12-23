@@ -259,7 +259,7 @@ export function AdminPage() {
       {state !== 'error' && (
         <section className="space-y-3">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            <h2 className="text-sm font-semibold text-foreground">
               {t('admin.usersHeading')}
             </h2>
             {state === 'ready' && (
@@ -399,6 +399,7 @@ function ReportsPanel() {
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState(false);
+  const [clearing, setClearing] = useState<AdminReport | null>(null);
 
   const load = useCallback(async (f: ReportsFilter) => {
     setState('loading');
@@ -415,14 +416,14 @@ function ReportsPanel() {
     void load(filter);
   }, [filter, load]);
 
-  const onReview = async (id: string) => {
+  /** Ή παραβιάζει τους όρους και αδειάζει το προφίλ, ή δεν αλλάζει τίποτα. */
+  const onReview = async (id: string, clearProfile: boolean) => {
     if (busyId) return;
+    setClearing(null);
     setBusyId(id);
     setActionError(false);
     try {
-      await api.adminReviewReport(id, 'reviewed');
-      // Τοπική αφαίρεση από την «Ανοιχτές» λίστα ×ωρίς refetch — και refetch
-      // ώστε το «Ελεγμένες» να είναι σίγουρα ενημερωμένο αν αλλάξει το φίλτρο.
+      await api.adminReviewReport(id, clearProfile ? 'reviewed' : 'dismissed', clearProfile);
       await load(filter);
     } catch {
       setActionError(true);
@@ -434,7 +435,7 @@ function ReportsPanel() {
   return (
     <section className="space-y-3">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <h2 className="text-sm font-semibold text-foreground">
           {t('admin.reportsHeading')}
         </h2>
         {state === 'ready' && (
@@ -501,11 +502,11 @@ function ReportsPanel() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                 <Flag className="h-3 w-3" aria-hidden />
-                {t(`social.profile.reportReasons.${r.reason}`)}
+                {t(`friends.reasons.${r.reason}`)}
               </span>
               <span
                 className={cn(
-                  'rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wide',
+                  'rounded-full px-2 py-0.5 text-xs font-semibold',
                   r.status === 'open'
                     ? 'bg-destructive/15 text-destructive'
                     : 'bg-elevated text-muted-foreground',
@@ -542,19 +543,35 @@ function ReportsPanel() {
             )}
 
             {r.status === 'open' && (
-              <div className="mt-3">
+              <div className="mt-4 flex flex-wrap gap-2">
                 <Button
-                  variant="outline"
-                  disabled={busyId === r.id}
-                  onClick={() => void onReview(r.id)}
+                  variant="secondary"
+                  loading={busyId === r.id}
+                  onClick={() => void onReview(r.id, false)}
                 >
-                  <Check className="h-4 w-4" aria-hidden />
-                  {busyId === r.id ? t('common.loading') : t('admin.reportsMarkReviewed')}
+                  {t('admin.reportsDismiss')}
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={busyId !== null}
+                  onClick={() => setClearing(r)}
+                >
+                  {t('admin.reportsClear')}
                 </Button>
               </div>
             )}
           </Card>
         ))}
+      <ConfirmDialog
+        open={clearing !== null}
+        title={t('admin.reportsClearTitle', { name: clearing?.target_username })}
+        description={t('admin.reportsClearText')}
+        confirmLabel={t('admin.reportsClear')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        onConfirm={() => clearing && void onReview(clearing.id, true)}
+        onCancel={() => setClearing(null)}
+      />
     </section>
   );
 }
@@ -621,7 +638,7 @@ function StatTile({
 }) {
   return (
     <div className="rounded-xl bg-card p-3 shadow-elevated">
-      <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 font-mono text-xl tabular-nums">{value ?? '—'}</p>
       {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
@@ -782,7 +799,7 @@ function UserCard({
 
       {tempPassword && (
         <div className="mt-3 rounded-lg border border-primary/40 bg-primary/5 p-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-primary">
+          <p className="text-sm font-semibold text-primary">
             {t('admin.tempPasswordTitle')}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{t('admin.tempPasswordWarning')}</p>
@@ -810,7 +827,7 @@ function Tag({ className, children }: { className?: string; children: React.Reac
   return (
     <span
       className={cn(
-        'rounded-full bg-elevated px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground',
+        'rounded-full bg-elevated px-2 py-0.5 text-sm font-semibold text-foreground',
         className,
       )}
     >
@@ -822,7 +839,7 @@ function Tag({ className, children }: { className?: string; children: React.Reac
 function Field({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="rounded-md bg-elevated px-2.5 py-2">
-      <dt className="text-xs uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
       {/* null = δεν υπάρχει τιμή. «—», ποτέ ψεύτικο μηδέν/σημερινή ώρα. */}
       <dd className="mt-0.5 break-words font-mono text-xs tabular-nums">{value ?? '—'}</dd>
     </div>
@@ -873,7 +890,7 @@ function RowBreakdown({ userId }: { userId: string }) {
   return (
     <div className="mt-3 overflow-hidden rounded-lg bg-elevated">
       <table className="w-full text-left text-xs">
-        <thead className="text-xs uppercase tracking-wide text-muted-foreground">
+        <thead className="text-xs text-muted-foreground">
           <tr>
             <th className="px-3 py-2 font-medium">{t('admin.colTable')}</th>
             <th className="px-3 py-2 text-right font-medium">{t('admin.colRows')}</th>

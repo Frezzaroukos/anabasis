@@ -101,7 +101,7 @@ export function ActivitiesPage() {
       ) : (
         <>
           {reordering && <ReorderBar onDone={() => setReordering(false)} />}
-          <ul className="stagger divide-y divide-border/50 overflow-hidden rounded-xl bg-card">
+          <ul className="divide-y divide-border/50 overflow-hidden rounded-xl bg-card">
             {active.map((a, index) => (
               <li key={a.id} className="flex min-h-[3.25rem] items-center gap-3 py-1 pl-4 pr-1">
                 {/* Το χρώμα ΕΙΝΑΙ η ταυτότητα της δραστηριότητας — ίδιο σημάδι με

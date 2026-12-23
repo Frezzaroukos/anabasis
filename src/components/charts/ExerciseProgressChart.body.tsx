@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import type { WeightUnit } from '@/lib/db/types';
 import {
+  CLIMB,
   ACCENT_FILL_ID,
   ACTIVE_DOT,
   CHART_CURSOR,
@@ -90,7 +91,7 @@ export default function ExerciseProgressChartBody({
         )}
         <Area
           {...CHART_MOTION}
-          type="monotone"
+          type={CLIMB}
           dataKey={dataKey}
           stroke={CHART_STROKE}
           strokeWidth={CHART_STROKE_WIDTH}

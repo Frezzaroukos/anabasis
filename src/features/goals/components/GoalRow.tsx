@@ -17,7 +17,6 @@ import { MoveButtons } from '@/components/ui/reorder';
 import type { GoalProgress } from '@/lib/db/goals';
 import { addTrackerEntry } from '@/lib/db/trackers';
 import type { Goal } from '@/lib/db/types';
-import { useCountUp } from '@/hooks/useCountUp';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { toDisplayWeight } from '@/lib/units';
 import { cn } from '@/lib/utils';
@@ -26,12 +25,7 @@ import { GoalProgramLink } from './GoalProgramLink';
 import { GoalRing } from './GoalRing';
 import { formatNumber } from '@/lib/number';
 
-/**
- * Μία γραμμή στόχου. Ξεχωριστό component (όχι inline μέσα στο .map της
- * GoalsPage) για να μπορεί το useCountUp να «θυμάται» το προηγούμενο νούμερο
- * ανά στόχο — hooks μέσα σε .map callback θα έσπαγαν τη σειρά τους αν η
- * λίστα άλλαζε μήκος.
- */
+/** Μία γραμμή στόχου. */
 export function GoalRow({
   progress,
   index,
@@ -68,8 +62,6 @@ export function GoalRow({
   const p = progress;
   // Ολοκληρωμένος στόχος = επίτευξη → χρυσό, το ΜΟΝΟ χρώμα που δεν είναι primary.
   const completed = p.ratio >= 1;
-  const decimals = Number.isInteger(p.current) ? 0 : 1;
-  const displayCurrent = useCountUp(p.current, 450, decimals);
 
   // «Μόλις έγινε» pulse — ξεχωρίζει τη ΣΤΙΓΜΗ της επίτευξης από το μόνιμο
   // χρυσό state που ακολουθεί. Χωρίς αυτό ο στόχος περνάει σε completed
@@ -119,13 +111,13 @@ export function GoalRow({
         </p>
         <div className="mt-0.5 flex flex-wrap items-center gap-2">
           <p className="font-mono text-xs tabular-nums text-muted-foreground">
-            {amount(displayCurrent)} / {amount(p.target)} {isWeight ? weightUnit : p.unit}
+            {amount(p.current)} / {amount(p.target)} {isWeight ? weightUnit : p.unit}
           </p>
           {completed && (
             <span
               className={cn(
                 'inline-flex shrink-0 items-center gap-0.5 rounded-full bg-gold/10 px-1.5 py-0.5 text-xs font-semibold text-gold-strong',
-                justCompleted && 'animate-glow-pulse',
+                justCompleted && 'text-gold-strong',
               )}
             >
               <CircleCheck className="h-3 w-3" aria-hidden />
@@ -145,7 +137,7 @@ export function GoalRow({
         )}
         {/* Στόχος πάνω σε άσκηση ή skill: όλη η κάρτα οδηγεί στην πρόοδό του. */}
         {p.goal.exercise_id != null ? (
-          <GoalLink to={`/progress?exerciseId=${p.goal.exercise_id}`}>{t('goals.viewProgress')}</GoalLink>
+          <GoalLink to={`/exercises/${p.goal.exercise_id}`}>{t('goals.viewProgress')}</GoalLink>
         ) : p.goal.skill_id != null ? (
           <GoalLink to={`/skills/${p.goal.skill_id}`}>{t('goals.viewSkill')}</GoalLink>
         ) : null}

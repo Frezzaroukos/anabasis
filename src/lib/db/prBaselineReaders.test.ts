@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { getAscent } from './ascent';
 import { db } from './index';
 import { NON_XP_PR_TYPES } from '../domain/pr';
 import { SEED_EXERCISES } from './seeds';
@@ -8,7 +9,6 @@ import {
   endWorkout,
   getCurrentProfileDataCounts,
   getExerciseSummaries,
-  getGamificationInput,
   getProfileStats,
   getRecentPRs,
   getTrainingInsights,
@@ -47,7 +47,7 @@ describe('PR baseline — every reader agrees', () => {
     expect((await getCurrentProfileDataCounts()).prs).toBe(0);
     expect((await getProfileStats('pr-baseline-readers')).prs).toBe(0);
     expect((await getTrainingInsights(30)).exercisesWithRecord).toBe(0);
-    expect((await getGamificationInput()).prCount).toBe(0);
+    expect((await getAscent()).prCount).toBe(0);
     expect((await getExerciseSummaries()).get(bench.id)?.hasPR).toBe(false);
   });
 
@@ -65,7 +65,7 @@ describe('PR baseline — every reader agrees', () => {
     const counts = await getCurrentProfileDataCounts();
     expect(counts.prs).toBe(d2.length);
     // XP/badges δεν μετρούν τα ρεκόρ συνεδρίας / σχετικής δύναμης (NON_XP_PR_TYPES)
-    expect((await getGamificationInput()).prCount).toBe(
+    expect((await getAscent()).prCount).toBe(
       d2.filter((p) => !NON_XP_PR_TYPES.has(p.type)).length,
     );
     // Ένα σετ έσπασε πολλά ρεκόρ, σε μία άσκηση.

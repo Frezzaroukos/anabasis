@@ -3,8 +3,7 @@ import type { LeverPose } from '@/components/LeverFigure';
 export type Language = 'en' | 'el';
 
 /** Ό,τι ισχύει αν δεν απαντήσει το /api/billing/config· με απάντηση γράφεται η δική του τιμή. */
-export const PRICES = { monthly: 1099, founding: 4999, standard: 9999, currency: 'eur' };
-export const TRIAL_DAYS = 14;
+export const PRICES = { monthly: 499, yearly: 2999, founding: 4999, standard: 9999, currency: 'eur' };
 export const FOUNDING_LIMIT = 250;
 
 /** Τα σκαλιά και οι στόχοι της ενσωματωμένης σκάλας «Front Lever» (lib/db/seeds). */
@@ -19,19 +18,23 @@ export const RUNGS: { pose: LeverPose; seconds: number }[] = [
 const en = {
   title: 'Anabasis: training log for weighted calisthenics',
   description:
-    'Log weighted pull-ups, dips and skill work in one place. See the rung you are on and what comes next. Works offline, on every device.',
+    'Log your sets and climb real mountains. Weighted pull-ups, dips and skills in one place, offline, on every device.',
   skip: 'Skip to content',
   home: 'Anabasis, home page',
   otherLanguage: { code: 'el', short: 'ΕΛ', name: 'Ελληνικά' },
-  nav: { label: 'Main', pricing: 'Pricing', questions: 'Questions', login: 'Log in', start: 'Start free', startPlain: 'Sign up' },
+  nav: { label: 'Main', pricing: 'Pricing', questions: 'Questions', login: 'Log in' },
   hero: {
+    title: 'Every workout, one step.',
+    lead: 'Anabasis is a training log for weighted calisthenics. Write down your sets and climb real mountains, from Lycabettus to Everest.',
+    cta: 'Start free',
+    ctaPlain: 'Create your account',
+    note: 'No card. No app store.',
+    scene: 'A staircase of 62 workouts on Psiloritis, 2456 m, as seen from Rethymno',
+  },
+  skills: {
     title: 'Every skill is a ladder.',
     climb: 'Climb.',
-    lead: 'Anabasis is a training log for weighted calisthenics. Write down your sets, see which rung you are on, and know what comes next.',
-    cta: (days: number) => `Start ${days} days free`,
-    ctaPlain: 'Create your account',
-    note: (monthly: string, lifetime: string) => `${monthly} a month, or ${lifetime} once.`,
-    noCard: 'No card needed. Then',
+    lead: 'See the rung you are on, what is missing for the next one, and where it all leads. Eight skills with forty steps are ready, and you can build your own.',
     ladder: 'The front lever ladder in Anabasis',
     here: 'You are here',
     hold: (seconds: number) => `${seconds} s`,
@@ -65,7 +68,7 @@ const en = {
       {
         shot: 'skill',
         alt: 'A skill ladder in Anabasis, with a target on every step',
-        text: 'Eight skills and forty steps come with it, from the muscle-up to the planche. Change any target, or build your own ladder.',
+        text: 'A target on every step, from the muscle-up to the planche. Change any of them to fit how you train.',
       },
       {
         shot: 'record',
@@ -74,28 +77,37 @@ const en = {
       },
     ],
   },
+  mountains: {
+    title: 'Eight mountains to climb.',
+    lead: 'A workout gives you 10 metres, a set half a metre, a record 5. The skylines come from real elevation data.',
+    names: ['Lycabettus', 'Vesuvius', 'Psiloritis', 'Olympus', 'Mont Blanc', 'Kilimanjaro', 'Aconcagua', 'Everest'],
+    friends: 'Bring your friends.',
+    friendsText: 'One QR code and you are friends. You see how high each of you has climbed, never workouts or weights.',
+  },
   facts: {
     title: 'Made for a gym with no signal.',
     items: [
       ['Works offline', 'Every set is saved on your device first. It syncs when you are back online.'],
       ['On all your devices', 'iPhone, Android, tablet and computer. You install it from the browser, without an app store.'],
       ['Easy to leave', 'Download everything you logged whenever you like, even after your plan has ended.'],
-      ['No ads, no tracking', 'The subscription pays for it, so there is nothing else to sell.'],
+      ['No ads, no tracking', 'Subscriptions pay for it, so there is nothing else to sell.'],
     ],
   },
   pricing: {
-    title: 'One app, two ways to pay.',
-    lead: 'Everything is included in both.',
-    trial: (days: number) => `Try it free for ${days} days first.`,
-    monthly: { name: 'Monthly', unit: 'a month', text: 'Cancel whenever you like.', cta: 'Choose monthly' },
+    title: 'One app, everything in it.',
+    lead: 'Every plan has the same. You only choose how to pay.',
+    trial: (days: number) => `First you try it free for ${days} days.`,
+    early: 'Right now it is free for everyone. Subscriptions have not opened yet.',
+    earlyUntil: (date: string) => `It is free for everyone until ${date}, when subscriptions open.`,
+    monthly: { name: 'Month', text: 'Cancel whenever you like.' },
+    yearly: { name: 'Year', text: (perMonth: string) => `${perMonth} a month.` },
     lifetime: {
-      name: 'Lifetime',
-      unit: 'once',
-      founding: (limit: number, later: string) => `For the first ${limit} people. Then it costs ${later}.`,
-      standard: 'Pay once and keep it.',
+      name: 'Forever',
+      founding: (limit: number, later: string) => `One payment, for the first ${limit} people. Then ${later}.`,
+      standard: 'One payment, no renewals.',
       left: (count: number) => `${count} left at this price`,
-      cta: 'Choose lifetime',
     },
+    choose: 'Choose',
     terms: 'Payment through Stripe. You have 14 days to withdraw from a purchase and get all of it back.',
     refund: 'Refund policy',
   },
@@ -103,9 +115,12 @@ const en = {
     title: 'Questions',
     items: [
       {
-        trial: true,
-        q: 'What happens when the free days end?',
-        a: 'You choose a plan, or you stop. We do not ask for a card up front, so nothing is charged on its own. What you logged stays in your account and you can download it.',
+        q: 'What happens when it stops being free?',
+        a: 'You choose a plan, or you stop. We do not ask for a card up front, so nothing is charged on its own, and we write to you before it happens. What you logged stays in your account and you can download it.',
+      },
+      {
+        q: 'Who sees what I log?',
+        a: 'Only you. If you add friends, they see your name, picture, altitude and badges. Never your workouts, weights or email.',
       },
       {
         q: 'How do I put it on my phone?',
@@ -117,11 +132,11 @@ const en = {
       },
       {
         q: 'Is it for beginners?',
-        a: 'Every ladder starts from something you can work on today, like strict pull-ups or a tuck hold. Anabasis is a log and not a coach, so learn the technique from someone who can watch you.',
+        a: 'Every ladder starts from something you can work on today, like strict pull-ups or a tuck hold. Anabasis is a log and not a coach, so learn the technique from someone who can watch you. You need to be at least 16.',
       },
       {
         q: 'How do I cancel?',
-        a: 'From your account, whenever you like. You keep access until the end of the month you paid for.',
+        a: 'From your account, whenever you like. You keep access until the end of the period you paid for.',
       },
     ],
   },
@@ -135,7 +150,8 @@ const en = {
     withdraw: 'Withdraw from contract here',
     help: 'Help',
     source: 'Source code',
-    maker: 'Built by Aggelos Frantzeskakis',
+    maker: 'Built by Aggelos Frantzeskakis, in Rethymno, Greece.',
+    contact: 'Contact',
   },
 };
 
@@ -148,15 +164,19 @@ const el: Copy = {
   skip: 'Μετάβαση στο περιεχόμενο',
   home: 'Anabasis, αρχική σελίδα',
   otherLanguage: { code: 'en', short: 'EN', name: 'English' },
-  nav: { label: 'Κύριο μενού', pricing: 'Τιμές', questions: 'Ερωτήσεις', login: 'Σύνδεση', start: 'Ξεκίνα δωρεάν', startPlain: 'Εγγραφή' },
+  nav: { label: 'Κύριο μενού', pricing: 'Τιμές', questions: 'Ερωτήσεις', login: 'Σύνδεση' },
   hero: {
+    title: 'Κάθε προπόνηση, ένα σκαλί.',
+    lead: 'Το Anabasis είναι ημερολόγιο για weighted calisthenics. Γράφεις τα σετ σου και ανεβαίνεις αληθινά βουνά, από τον Λυκαβηττό ως το Έβερεστ.',
+    cta: 'Ξεκίνα δωρεάν',
+    ctaPlain: 'Φτιάξε λογαριασμό',
+    note: 'Χωρίς κάρτα. Χωρίς app store.',
+    scene: 'Μια σκάλα από 62 προπονήσεις στον Ψηλορείτη, 2456 m, όπως φαίνεται από το Ρέθυμνο',
+  },
+  skills: {
     title: 'Κάθε skill είναι σκάλα.',
     climb: 'Ανέβα.',
-    lead: 'Το Anabasis είναι ημερολόγιο προπόνησης για weighted calisthenics. Γράφεις τα σετ σου, βλέπεις σε ποιο σκαλί είσαι και ξέρεις ποιο ακολουθεί.',
-    cta: (days) => `Ξεκίνα, ${days} μέρες δωρεάν`,
-    ctaPlain: 'Φτιάξε λογαριασμό',
-    note: (monthly, lifetime) => `${monthly} τον μήνα, ή ${lifetime} μία φορά.`,
-    noCard: 'Χωρίς κάρτα. Μετά',
+    lead: 'Βλέπεις σε ποιο σκαλί είσαι, τι σου λείπει για το επόμενο και πού καταλήγει. Οκτώ skills με σαράντα σκαλιά είναι έτοιμα, και φτιάχνεις όποιο άλλο θέλεις.',
     ladder: 'Η σκάλα του front lever στο Anabasis',
     here: 'Εδώ είσαι',
     hold: (seconds) => `${seconds}″`,
@@ -190,7 +210,7 @@ const el: Copy = {
       {
         shot: 'skill',
         alt: 'Μια σκάλα skill στο Anabasis, με στόχο σε κάθε σκαλί',
-        text: 'Έρχεται με οκτώ skills και σαράντα σκαλιά, από το muscle-up ως το planche. Αλλάζεις όποιον στόχο θέλεις ή φτιάχνεις δική σου σκάλα.',
+        text: 'Στόχος σε κάθε σκαλί, από το muscle-up ως το planche. Αλλάζεις όποιον θέλεις, στα μέτρα της προπόνησής σου.',
       },
       {
         shot: 'record',
@@ -199,28 +219,37 @@ const el: Copy = {
       },
     ],
   },
+  mountains: {
+    title: 'Οκτώ βουνά να ανέβεις.',
+    lead: 'Κάθε προπόνηση δίνει 10 μέτρα, κάθε σετ μισό, κάθε ρεκόρ 5. Οι κορυφογραμμές βγήκαν από πραγματικά υψόμετρα.',
+    names: ['Λυκαβηττός', 'Βεζούβιος', 'Ψηλορείτης', 'Όλυμπος', 'Λευκό Όρος', 'Κιλιμάντζαρο', 'Ακονκάγκουα', 'Έβερεστ'],
+    friends: 'Φέρε και την παρέα σου.',
+    friendsText: 'Ένα QR και είστε φίλοι. Βλέπετε πόσο ψηλά έχει ανέβει ο καθένας, ποτέ προπονήσεις ή κιλά.',
+  },
   facts: {
     title: 'Φτιαγμένο για γυμναστήριο χωρίς σήμα.',
     items: [
       ['Δουλεύει χωρίς σύνδεση', 'Κάθε σετ αποθηκεύεται πρώτα στη συσκευή σου. Συγχρονίζεται όταν ξαναβρείς σήμα.'],
       ['Σε όλες τις συσκευές σου', 'iPhone, Android, tablet και υπολογιστής. Το εγκαθιστάς από τον browser, χωρίς app store.'],
-      ['Φεύγεις εύκολα', 'Κατεβάζεις ό,τι έχεις γράψει όποτε θέλεις, ακόμα και αφού λήξει το πλάνο σου.'],
-      ['Χωρίς διαφημίσεις, χωρίς παρακολούθηση', 'Το πληρώνει η συνδρομή, άρα δεν έχουμε κάτι άλλο να πουλήσουμε.'],
+      ['Φεύγεις εύκολα', 'Κατεβάζεις ό,τι έχεις γράψει όποτε θέλεις, ακόμα και αφού λήξει το πακέτο σου.'],
+      ['Χωρίς διαφημίσεις, χωρίς παρακολούθηση', 'Το πληρώνουν οι συνδρομές, άρα δεν έχουμε κάτι άλλο να πουλήσουμε.'],
     ],
   },
   pricing: {
-    title: 'Μία εφαρμογή, δύο τρόποι πληρωμής.',
-    lead: 'Και οι δύο τα περιλαμβάνουν όλα.',
+    title: 'Μία εφαρμογή, όλα μέσα.',
+    lead: 'Κάθε πακέτο έχει τα ίδια. Διαλέγεις μόνο πώς πληρώνεις.',
     trial: (days) => `Πρώτα το δοκιμάζεις ${days} μέρες δωρεάν.`,
-    monthly: { name: 'Μηνιαίο', unit: 'τον μήνα', text: 'Το ακυρώνεις όποτε θέλεις.', cta: 'Διάλεξε μηνιαίο' },
+    early: 'Τώρα είναι δωρεάν για όλους. Οι συνδρομές δεν έχουν ανοίξει ακόμα.',
+    earlyUntil: (date) => `Είναι δωρεάν για όλους ως τις ${date}, που ανοίγουν οι συνδρομές.`,
+    monthly: { name: 'Μήνας', text: 'Ακυρώνεις όποτε θέλεις.' },
+    yearly: { name: 'Χρόνος', text: (perMonth) => `${perMonth} τον μήνα.` },
     lifetime: {
       name: 'Για πάντα',
-      unit: 'μία φορά',
-      founding: (limit, later) => `Για τους πρώτους ${limit}. Μετά κοστίζει ${later}.`,
-      standard: 'Πληρώνεις μία φορά και το κρατάς.',
+      founding: (limit, later) => `Μία πληρωμή, για τους πρώτους ${limit}. Μετά ${later}.`,
+      standard: 'Μία πληρωμή, καμία ανανέωση.',
       left: (count) => (count === 1 ? 'Απομένει 1 σε αυτή την τιμή' : `Απομένουν ${count} σε αυτή την τιμή`),
-      cta: 'Διάλεξε «για πάντα»',
     },
+    choose: 'Διάλεξε',
     terms: 'Πληρωμή μέσω Stripe. Έχεις 14 ημέρες να υπαναχωρήσεις από μια αγορά και να πάρεις πίσω όλο το ποσό.',
     refund: 'Πολιτική επιστροφών',
   },
@@ -228,9 +257,12 @@ const el: Copy = {
     title: 'Ερωτήσεις',
     items: [
       {
-        trial: true,
-        q: 'Τι γίνεται όταν τελειώσουν οι δωρεάν μέρες;',
-        a: 'Διαλέγεις πλάνο ή σταματάς. Δεν ζητάμε κάρτα από την αρχή, άρα δεν χρεώνεται τίποτα μόνο του. Ό,τι έγραψες μένει στον λογαριασμό σου και μπορείς να το κατεβάσεις.',
+        q: 'Τι γίνεται όταν πάψει να είναι δωρεάν;',
+        a: 'Διαλέγεις πακέτο ή σταματάς. Δεν ζητάμε κάρτα από την αρχή, άρα δεν χρεώνεται τίποτα μόνο του, και σου γράφουμε πριν συμβεί. Ό,τι έγραψες μένει στον λογαριασμό σου και μπορείς να το κατεβάσεις.',
+      },
+      {
+        q: 'Ποιος βλέπει όσα γράφω;',
+        a: 'Μόνο εσύ. Αν βάλεις φίλους, βλέπουν το όνομα, τη φωτογραφία, το υψόμετρο και τα σήματά σου. Ποτέ προπονήσεις, κιλά ή email.',
       },
       {
         q: 'Πώς το βάζω στο κινητό μου;',
@@ -242,11 +274,11 @@ const el: Copy = {
       },
       {
         q: 'Κάνει για αρχάριους;',
-        a: 'Κάθε σκάλα ξεκινά από κάτι που μπορείς να δουλέψεις σήμερα, όπως αυστηρές έλξεις ή ένα κράτημα tuck. Το Anabasis είναι ημερολόγιο και όχι προπονητής, γι’ αυτό μάθε την τεχνική από κάποιον που μπορεί να σε δει.',
+        a: 'Κάθε σκάλα ξεκινά από κάτι που μπορείς να δουλέψεις σήμερα, όπως αυστηρές έλξεις ή ένα κράτημα tuck. Το Anabasis είναι ημερολόγιο και όχι προπονητής, γι’ αυτό μάθε την τεχνική από κάποιον που μπορεί να σε δει. Είναι για 16 ετών και πάνω.',
       },
       {
         q: 'Πώς ακυρώνω;',
-        a: 'Από τον λογαριασμό σου, όποτε θέλεις. Κρατάς την πρόσβαση ως το τέλος του μήνα που πλήρωσες.',
+        a: 'Από τον λογαριασμό σου, όποτε θέλεις. Κρατάς την πρόσβαση ως το τέλος της περιόδου που πλήρωσες.',
       },
     ],
   },
@@ -260,7 +292,8 @@ const el: Copy = {
     withdraw: 'Πάτα εδώ για υπαναχώρηση',
     help: 'Βοήθεια',
     source: 'Πηγαίος κώδικας',
-    maker: 'Το έφτιαξε ο Aggelos Frantzeskakis',
+    maker: 'Το έφτιαξε ο Aggelos Frantzeskakis, στο Ρέθυμνο.',
+    contact: 'Επικοινωνία',
   },
 };
 

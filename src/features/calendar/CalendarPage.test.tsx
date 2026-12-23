@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@/components/ui/toast';
 import i18next from 'i18next';
@@ -11,6 +11,7 @@ import { setCurrentUserId } from '@/lib/db/session';
 import { SEED_ACTIVITIES } from '@/lib/db/seeds';
 import { createProgram, createProgramDay, endWorkout, localDay, startWorkout } from '@/lib/db/queries';
 import { createScheduledSession, weeklyDates } from '@/lib/db/scheduledSessions';
+import { chooseAction } from '@/test/menu';
 
 /**
  * Το Calendar είναι πλέον το σημείο εκκίνησης καταγραφής (ARCHITECTURE-V4 §1-2):
@@ -52,10 +53,10 @@ function LocationProbe() {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-const wrap = (ui: React.ReactNode) => (
+const wrap = (ui: React.ReactNode, path = '/calendar') => (
   <I18nextProvider i18n={i18next}>
     <ToastProvider>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         {ui}
         <LocationProbe />
       </MemoryRouter>
@@ -71,12 +72,10 @@ describe('CalendarPage — add workout από την επιλεγμένη μέρ
     render(wrap(<CalendarPage />));
 
     // Επιλογή της 1ης του μήνα — σίγουρα διαφορετική από το «σήμερα» (15/08).
-    await waitFor(() => expect(screen.getByText('1')).toBeTruthy());
-    fireEvent.click(screen.getByText('1'));
+    fireEvent.click(await screen.findByText('1'));
 
-    fireEvent.click(screen.getByText(en.calendar.addWorkout));
-    await waitFor(() => expect(screen.getByText('Upper')).toBeTruthy());
-    fireEvent.click(screen.getByText('Upper'));
+    fireEvent.click(screen.getByRole('button', { name: en.calendar.logDay }));
+    fireEvent.click(await screen.findByRole('button', { name: /Upper #1/ }));
 
     await waitFor(async () => {
       const rows = await db.workouts.toArray();
@@ -94,23 +93,9 @@ describe('CalendarPage — add workout από την επιλεγμένη μέρ
     );
   });
 
-  it('ad-hoc: γράφεις ελεύθερο κείμενο και φτιάχνει unlinked workout με αυτό το label', async () => {
+  it('με δικό του όνομα: φτιάχνει προπόνηση χωρίς πρόγραμμα, με αυτό το όνομα', async () => {
     render(wrap(<CalendarPage />));
-
-    // «Σήμερα» παραμένει η προεπιλεγμένη μέρα — δεν αλλάζουμε επιλογή.
-    await waitFor(() => expect(screen.getByText(en.calendar.addWorkout)).toBeTruthy());
-    fireEvent.click(screen.getByText(en.calendar.addWorkout));
-
-    // Πλέον ΔΕΝ υπάρχει λίστα από 5 προκαθορισμένα activities — ένα πεδίο
-    // ελεύθερου κειμένου. Ό,τι γράψεις γίνεται το label της προπόνησης.
-    const input = await screen.findByPlaceholderText(en.calendar.adHocPlaceholder);
-    fireEvent.change(input, { target: { value: 'Χαλαρά με φίλους' } });
-    fireEvent.click(screen.getByLabelText(en.calendar.adHocStart));
-
-    await waitFor(async () => {
-      const rows = await db.workouts.toArray();
-      expect(rows).toHaveLength(1);
-    });
+    await startNamed('Χαλαρά με φίλους');
 
     const [workout] = await db.workouts.toArray();
     expect(workout!.program_id).toBeNull();
@@ -118,86 +103,77 @@ describe('CalendarPage — add workout από την επιλεγμένη μέρ
     expect(workout!.activity_kind).toBe('strength');
     expect(workout!.workout_type).toBe('Χαλαρά με φίλους');
     expect(localDay(new Date(workout!.started_at))).toBe('2026-08-15');
-
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/workout/active'),
     );
   });
 
-  it('ad-hoc: το όνομα μιας δραστηριότητας ανοίγει εκείνη, όχι προπόνηση με σετ', async () => {
+  it('το όνομα μιας δραστηριότητας ανοίγει εκείνη, όχι προπόνηση με σετ', async () => {
     render(wrap(<CalendarPage />));
-    fireEvent.click(await screen.findByText(en.calendar.addWorkout));
-    const input = await screen.findByPlaceholderText(en.calendar.adHocPlaceholder);
-    fireEvent.change(input, { target: { value: 'basketball with friends' } });
-    fireEvent.click(screen.getByLabelText(en.calendar.adHocStart));
-
-    await waitFor(async () => expect(await db.workouts.count()).toBe(1));
+    await startNamed('basketball with friends');
     const [workout] = await db.workouts.toArray();
     expect(workout!.activity_kind).toBe('basketball');
     expect(workout!.workout_type).toBe('basketball with friends');
   });
 
-  it('ad-hoc: το κουμπί έναρξης είναι ανενεργό όσο το πεδίο είναι κενό', async () => {
+  it('συνεχίζει μόνο του την αρίθμηση όσων μετρούν στο όνομα', async () => {
+    const last = await startWorkout('strength', '2026-08-10', null, null, 'Upper (44)');
+    await endWorkout(last.id);
     render(wrap(<CalendarPage />));
+    fireEvent.click(await screen.findByRole('button', { name: en.calendar.logDay }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Upper (45)' }));
+    await waitFor(async () => expect(await db.workouts.count()).toBe(2));
+    const started = (await db.workouts.toArray()).find((w) => w.id !== last.id);
+    expect(started!.workout_type).toBe('Upper (45)');
+  });
 
-    await waitFor(() => expect(screen.getByText(en.calendar.addWorkout)).toBeTruthy());
-    fireEvent.click(screen.getByText(en.calendar.addWorkout));
-
-    const submit = (await screen.findByLabelText(en.calendar.adHocStart)) as HTMLButtonElement;
-    expect(submit.disabled).toBe(true);
-
-    const input = screen.getByPlaceholderText(en.calendar.adHocPlaceholder);
-    fireEvent.change(input, { target: { value: '  ' } });
-    expect(submit.disabled).toBe(true);
-
-    fireEvent.change(input, { target: { value: 'Mini session' } });
-    expect(submit.disabled).toBe(false);
+  it('με ανοιχτή προπόνηση δεν ανοίγει δεύτερη, και λέει γιατί', async () => {
+    await startWorkout('strength', '2026-08-15');
+    render(wrap(<CalendarPage />));
+    fireEvent.click(await screen.findByRole('button', { name: en.calendar.logDay }));
+    fireEvent.click(await screen.findByRole('button', { name: en.dashboard.start }));
+    expect((await screen.findByRole('alert')).textContent).toBe(en.workout.alreadyOpen);
+    expect(await db.workouts.count()).toBe(1);
   });
 });
 
-/**
- * Το adherence overlay έμπαινε σε ΚΑΘΕ κελί ξεχωριστά: με τα κενά ανάμεσά τους
- * διαβαζόταν σαν επτά κηλίδες αντί για «αυτή η εβδομάδα ήταν γεμάτη». Τώρα το
- * πλέγμα είναι γραμμές-εβδομάδες και το wash μπαίνει στη γραμμή. Τα tiers τα
- * καλύπτει το calendarMath.test.ts — εδώ κλειδώνουμε ότι το tint εφαρμόζεται
- * στο σωστό επίπεδο.
- */
-describe('CalendarPage — πλέγμα ανά εβδομάδα', () => {
-  it('κάθε εβδομάδα είναι δική της γραμμή 7 στηλών, και το κελί δεν κουβαλά tint', async () => {
-    render(wrap(<CalendarPage />));
-    await waitFor(() => expect(screen.getByText('3')).toBeTruthy());
+async function startNamed(name: string) {
+  fireEvent.click(await screen.findByRole('button', { name: en.calendar.logDay }));
+  fireEvent.change(await screen.findByLabelText(en.log.free), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: en.dashboard.start }));
+  await waitFor(async () => expect(await db.workouts.count()).toBe(1));
+}
 
-    const cell = screen.getByText('3').closest('button');
-    expect(cell).toBeTruthy();
-    const row = cell!.parentElement!;
-    expect(row.className).toContain('grid-cols-7');
-    expect(cell!.className).not.toMatch(/bg-primary\//);
+describe('CalendarPage — πλέγμα ημερών', () => {
+  it('η μέρα που προπονήθηκες δείχνει πόσα μέτρα έδωσε, οι άλλες τίποτα', async () => {
+    const workout = await startWorkout('strength', '2026-08-10');
+    await endWorkout(workout.id);
+    render(wrap(<CalendarPage />));
+    expect(await screen.findByRole('button', { name: /August 10, 2026, \+10 m/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tuesday, August 11, 2026' })).toBeTruthy();
+    expect(screen.getByText('1 workout this month · +10 m')).toBeTruthy();
   });
 
-  it('«σήμερα» σημαίνεται ΜΟΝΟ στον αριθμό — όχι και με ring στο κελί', async () => {
+  it('σε άλλον μήνα εμφανίζεται η επιστροφή στο σήμερα', async () => {
     render(wrap(<CalendarPage />));
-    // 15/08/2026 = το σταθεροποιημένο «σήμερα».
-    await waitFor(() => expect(screen.getByText('15')).toBeTruthy());
-
-    const number = screen.getByText('15');
-    expect(number.className).toContain('bg-primary');
-    // Το ring του κελιού ανήκει πλέον στην ΕΠΙΛΕΓΜΕΝΗ μέρα, όχι στο σήμερα.
-    // (Εδώ ταυτίζονται, οπότε ελέγχουμε ότι δεν υπάρχει διπλό ring-primary.)
-    expect(number.closest('button')!.className).not.toContain('ring-primary ');
+    expect(screen.queryByRole('button', { name: en.calendar.today })).toBeNull();
+    fireEvent.click(await screen.findByLabelText(en.calendar.next));
+    fireEvent.click(await screen.findByRole('button', { name: en.calendar.today }));
+    expect(await screen.findByRole('heading', { name: /August 2026/ })).toBeTruthy();
   });
 
-  it('το Today μένει σταθερό όταν αλλάζεις μήνα', async () => {
-    render(wrap(<CalendarPage />));
-    await waitFor(() => expect(screen.getByText(/Today:/)).toBeTruthy());
-    fireEvent.click(screen.getByLabelText(en.calendar.next));
-    await waitFor(() => expect(screen.getByText(/Today:/)).toBeTruthy());
-    expect(screen.getByText(en.calendar.backToToday)).toBeTruthy();
+  it('ανοίγει στη μέρα που ζητήθηκε από την αρχική', async () => {
+    render(wrap(<CalendarPage />, '/calendar?day=2026-07-04'));
+    const day = await screen.findByRole('button', { name: /July 4, 2026/ });
+    expect(day.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('η υπόμνηση των κουκκίδων λείπει σε άδειο μήνα — δεν εξηγεί κάτι που δεν φαίνεται', async () => {
+  it('μελλοντική μέρα προγραμματίζεται, δεν καταγράφεται', async () => {
     render(wrap(<CalendarPage />));
-    await waitFor(() => expect(screen.getByText('15')).toBeTruthy());
-    expect(screen.queryByText(en.calendar.magnitudeHint)).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: /August 20, 2026/ }));
+    expect(await screen.findByText(en.calendar.emptyFuture)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: en.calendar.logDay })).toBeNull();
+    expect(screen.getByRole('button', { name: en.calendar.scheduleSession })).toBeTruthy();
   });
 });
 
@@ -211,8 +187,7 @@ describe('CalendarPage — προγραμματισμένες προπονήσε
   it('το Schedule session έχει στόχο ≥44px και ανοίγει με click, όχι μόνο με Enter', async () => {
     render(wrap(<CalendarPage />));
     const btn = await screen.findByRole('button', { name: en.calendar.scheduleSession });
-    // h-11 = 2.75rem = 44px. Πριν ήταν text-xs χωρίς ύψος: 16px, και ένα
-    // tap λίγο έξω από τα γράμματα έπεφτε στο section από πίσω.
+    // h-11 = 44px
     expect(btn.className).toMatch(/\bh-11\b/);
     fireEvent.click(btn);
     expect(await screen.findByPlaceholderText(en.calendar.sessionTitlePlaceholder)).toBeTruthy();
@@ -232,7 +207,7 @@ describe('CalendarPage — προγραμματισμένες προπονήσε
     const [row] = await db.scheduled_sessions.toArray();
     expect(row).toMatchObject({ title: 'Planner UI', date: today, status: 'planned' });
     expect(await screen.findByText('Planner UI')).toBeTruthy();
-    expect(screen.getAllByTitle(en.calendar.planned).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /August 15, 2026, Planned/ })).toBeTruthy();
   });
 
   it('επαναλαμβάνει εβδομαδιαία για N εβδομάδες (N rows, +7 ημέρες)', async () => {
@@ -274,7 +249,7 @@ describe('CalendarPage — προγραμματισμένες προπονήσε
     const scheduled = await createScheduledSession({ date: today, title: 'Start Me' });
 
     render(wrap(<CalendarPage />));
-    fireEvent.click(await screen.findByLabelText(en.calendar.sessionStart));
+    fireEvent.click(await screen.findByRole('button', { name: en.dashboard.start }));
 
     await waitFor(async () => expect(await db.workouts.count()).toBe(1));
     const [workout] = await db.workouts.toArray();
@@ -297,7 +272,7 @@ describe('CalendarPage — προγραμματισμένες προπονήσε
       const row = await db.scheduled_sessions.get(scheduled.id);
       expect(row!.status).toBe('skipped');
     });
-    await waitFor(() => expect(screen.queryAllByTitle(en.calendar.planned)).toHaveLength(0));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /, Planned/ })).toBeNull());
   });
 
   it('το Delete ζητά confirm και αφαιρεί το planned session', async () => {
@@ -375,24 +350,6 @@ describe('CalendarPage — accessibility (πλέγμα ημερών)', () => {
 describe('CalendarPage — καταγραφή μέρας και διόρθωση', () => {
   const today = localDay(new Date(FIXED_NOW));
 
-  it('«Ξεκίνα σήμερα» ανοίγει κενή συνεδρία χωρίς το sheet προγράμματος', async () => {
-    render(wrap(<CalendarPage />));
-    fireEvent.click(await screen.findByRole('button', { name: en.calendar.logToday }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/workout/active'));
-    const [workout] = await db.workouts.toArray();
-    expect(localDay(new Date(workout!.started_at))).toBe(today);
-    expect(workout!.ended_at).toBeNull();
-  });
-
-  it('«Καταγραφή για αυτή τη μέρα» βάζει τη συνεδρία στην επιλεγμένη παλιά μέρα', async () => {
-    render(wrap(<CalendarPage />));
-    fireEvent.click(await screen.findByRole('button', { name: /Saturday, August 1, 2026/i }));
-    fireEvent.click(await screen.findByRole('button', { name: en.calendar.logForDay }));
-    await waitFor(async () => expect(await db.workouts.count()).toBe(1));
-    const [workout] = await db.workouts.toArray();
-    expect(localDay(new Date(workout!.started_at))).toBe('2026-08-01');
-  });
-
   it('μετονομάζει προπόνηση και τη διαγράφει με αναίρεση', async () => {
     const workout = await startWorkout('strength', today, null, null, 'Push day');
     await endWorkout(workout.id);
@@ -400,7 +357,7 @@ describe('CalendarPage — καταγραφή μέρας και διόρθωση
     render(wrap(<CalendarPage />));
     expect(await screen.findByRole('link', { name: /Push day/ })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Push day' }));
+    await chooseAction('Push day', en.common.edit);
     const name = await screen.findByDisplayValue('Push day');
     fireEvent.change(name, { target: { value: 'Pull day' } });
     fireEvent.click(screen.getByRole('button', { name: en.common.save }));
@@ -411,8 +368,9 @@ describe('CalendarPage — καταγραφή μέρας και διόρθωση
     });
     expect(await screen.findByRole('link', { name: /Pull day/ })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Pull day' }));
-    fireEvent.click(await screen.findByRole('button', { name: en.common.delete }));
+    await chooseAction('Pull day', en.common.delete);
+    const confirm = await screen.findByRole('dialog', { name: en.calendar.deleteWorkoutTitle });
+    fireEvent.click(within(confirm).getByRole('button', { name: en.common.delete }));
     await waitFor(async () => {
       const row = await db.workouts.get(workout.id);
       expect(row!.deleted_at).not.toBeNull();

@@ -13,14 +13,14 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <!-- Ταιριάζει με το app background (Daylight) ώστε το status bar να μη «κόβει» στο iOS/Android -->
-    <meta name="theme-color" content="#FCFCFD" />
+    <!-- Η κορυφή του ουρανού, ώστε η μπάρα του κινητού να συνεχίζει τη σκηνή. Για το σκούρο το αλλάζει το theme.ts. -->
+    <meta name="theme-color" content="#A9B9EA" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Anabasis" />
     <meta
       name="description"
-      content="A training log for weighted calisthenics. Works offline, on every device."
+      content="Every workout, one step. A training log for weighted calisthenics, offline and on every device."
     />
     <title>Anabasis</title>
     <meta property="og:site_name" content="Anabasis" />
@@ -39,25 +39,25 @@
     -->
     <script src="/theme-init.js"></script>
     <style>
-      html { background: #FCFCFD; }
+      html { background: #f3f2f9; }
       #app-skeleton {
         position: fixed; inset: 0; display: flex; flex-direction: column;
         align-items: center; justify-content: center; gap: 1.25rem;
-        background: #FCFCFD; color: #1d1d20;
+        background: linear-gradient(#a9b9ea, #c9c9ee 26%, #ecd3df 48%, #fbdcc3 64%, #f3f2f9 86%); color: #191530;
         font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       }
-      html.dark, html.dark #app-skeleton { background: #101013; color: #e8e8ec; }
+      html.dark { background: #100d1f; }
+      html.dark #app-skeleton { background: linear-gradient(#0b0920, #1b1540 30%, #43295f 52%, #100d1f 82%); color: #f3f0fb; }
       #app-skeleton svg { width: 64px; height: 64px; }
       #app-skeleton .wm {
-        font-size: 1.35rem; font-weight: 600; letter-spacing: 0.08em;
-        text-transform: uppercase; opacity: 0.92;
+        font-size: 1.35rem; font-weight: 700;
       }
       #app-skeleton .spin {
         width: 22px; height: 22px; border-radius: 9999px;
-        border: 2px solid #e6e6ec; border-top-color: #7c4dff;
+        border: 2px solid rgb(25 21 48 / .18); border-top-color: #6a3df0;
         animation: app-skel-spin 0.8s linear infinite;
       }
-      html.dark #app-skeleton .spin { border-color: #2b2b31; border-top-color: #b39dff; }
+      html.dark #app-skeleton .spin { border-color: rgb(255 255 255 / .2); border-top-color: #a78bff; }
       @keyframes app-skel-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { #app-skeleton .spin { animation: none; } }
     </style>

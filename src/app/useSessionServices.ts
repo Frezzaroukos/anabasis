@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 
 /**
- * Ό,τι τρέχει στο παρασκήνιο όσο κάποιος είναι συνδεδεμένος: συγχρονισμός,
- * έλεγχος πρόσβασης και η εφάπαξ διόρθωση παλιών ρεκόρ. Φορτώνονται μετά το
+ * Ό,τι τρέχει στο παρασκήνιο όσο κάποιος είναι συνδεδεμένος: συγχρονισμός, όσα βλέπουν
+ * οι φίλοι, έλεγχος πρόσβασης και η εφάπαξ διόρθωση παλιών ρεκόρ. Φορτώνονται μετά το
  * πρώτο paint, γιατί είναι βαριά.
  */
 export function useSessionServices(accountId: string | undefined, ready: boolean): void {
@@ -17,10 +17,13 @@ export function useSessionServices(accountId: string | undefined, ready: boolean
       import('@/lib/api/auth'),
       import('@/lib/sync'),
       import('@/lib/db/prDatesMigration'),
-    ]).then(([auth, sync, migration]) => {
+      import('@/features/friends/friends'),
+    ]).then(([auth, sync, migration, friends]) => {
       if (stopped) return;
       // Μετά το bootstrap της βάσης, αλλιώς τα hooks θα έπιαναν και τα seeds.
-      stops.push(sync.initAutoSync(), auth.watchSession());
+      // Οι φίλοι βλέπουν την προπόνηση μόλις ανέβει, χωρίς να ανοίξει κανείς τη σελίδα τους.
+      const publish = () => void friends.publishIfFollowed().catch(() => {});
+      stops.push(sync.onSynced(publish), sync.initAutoSync(), auth.watchSession());
       migration.schedulePRDatesMigration(sync.whenInitialSyncSettled);
     });
     return () => {

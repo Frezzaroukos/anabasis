@@ -14,6 +14,8 @@ import { downloadMyData } from '@/lib/download';
 import { setOnboarded } from '@/lib/onboarding';
 import { setSafetyAck } from '@/lib/safety';
 import { AscentPanel } from '@/components/AscentPanel';
+import { Ridges } from '@/features/ascent/MountainScene';
+import { MOUNTAINS } from '@/lib/ascent';
 import { Wordmark } from '@/components/Logo';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { Button } from '@/components/ui/button';
@@ -82,7 +84,17 @@ export function LoginPage() {
 
   return (
     <div className="safe-top safe-bottom grid min-h-full lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-      <div className="mx-auto flex w-full max-w-[26rem] flex-col gap-10 px-5 py-6 sm:px-8 lg:py-10">
+      <div className="relative isolate">
+        {/* Στο κινητό το βουνό στέκεται πάνω από τη φόρμα· στον υπολογιστή δίπλα της. */}
+        <div
+          aria-hidden
+          className="absolute inset-x-0 top-0 -z-10 h-72 [background:var(--sky)] [mask-image:linear-gradient(#000_55%,transparent)] lg:hidden"
+        >
+          <div className="absolute inset-x-0 bottom-0 h-48">
+            <Ridges mountain={MOUNTAINS[2]!} />
+          </div>
+        </div>
+        <div className="mx-auto flex min-h-full w-full max-w-[26rem] flex-col gap-10 px-5 py-6 sm:px-8 lg:py-10">
         <header className="flex items-center justify-between">
           <a
             href={landingPath()}
@@ -104,6 +116,7 @@ export function LoginPage() {
             <SignInForms error={error} setError={setError} enter={enter} />
           </div>
         </main>
+        </div>
       </div>
       <AscentPanel />
     </div>
@@ -165,7 +178,9 @@ function SignInForms({
           {t('login.title')}
         </h1>
         <p className="min-h-6 text-muted-foreground">
-          {trialDays > 0 ? t('login.trial', { count: trialDays }) : t('login.subtitle')}
+          {trialDays > 0
+            ? t('login.trial', { count: trialDays })
+            : t(config && !config.enabled && config.plans.length > 0 ? 'login.free' : 'login.subtitle')}
         </p>
       </header>
 

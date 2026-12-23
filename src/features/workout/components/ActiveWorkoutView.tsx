@@ -6,12 +6,13 @@ import {
   ClipboardPaste,
   Link2,
   Plus,
-  Save,
   Timer,
   Trash2,
   Weight,
 } from 'lucide-react';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
+import { DateButton } from '@/components/ui/date-button';
 import { Field, FieldGroup, Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { db, queries } from '@/lib/db';
@@ -47,6 +48,8 @@ import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { formatWeight, parseWeightToKg, toDisplayWeight } from '@/lib/units';
 import { subjectsWithRecord } from '@/lib/domain/prBaseline';
 import { FeelPicker } from '@/components/FeelPicker';
+import { POINTS, toMeters } from '@/lib/ascent';
+import { formatNumber } from '@/lib/number';
 
 
 function pendingKey(workoutId: string): string {
@@ -349,7 +352,9 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
     clearStopwatch(workout.id);
     clearPendingIds(workout.id);
     stopRest();
-    afterOverlayCloses(() => navigate(`/history/${workout.id}`, { replace: true }));
+    afterOverlayCloses(() =>
+      navigate(`/history/${workout.id}`, { replace: true, state: { finished: true } }),
+    );
   };
 
   const discard = async () => {
@@ -364,101 +369,72 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
 
   return (
     <div className="flex h-full flex-col bg-background safe-top">
-      {/* Βάθος αντί για γραμμή: bg-card πάνω στο bg-background του γονιού — η
-          κεφαλίδα «ανεβαίνει», με μια hairline από κάτω για να κόβεται καθαρά
-          από το scroll content. */}
-      <header className="border-b border-border/60 bg-card px-4 py-3">
+      <header className="px-3 pb-1 pt-2">
         <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2 md:max-w-3xl lg:max-w-4xl">
-        {/* Ο χρόνος είναι ένα μικρό, μουντό detail δίπλα στον τίτλο, ΟΧΙ κυρίαρχο ρολόι
-            (owner feedback). Στα πολύ στενά ο τίτλος μένει μόνο για screen readers. */}
-        <div className="flex min-w-0 items-center gap-2">
-          {onMinimize && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-2 h-9 w-9 shrink-0 p-0 text-muted-foreground tap:w-11"
-              aria-label={t('workout.minimize')}
-              title={t('workout.minimize')}
-              onClick={onMinimize}
-            >
-              <ChevronDown className="h-5 w-5" />
+          <h1 className="sr-only">{t('workout.active')}</h1>
+          <div className="flex min-w-0 items-center gap-1">
+            {onMinimize && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground"
+                aria-label={t('workout.minimize')}
+                title={t('workout.minimize')}
+                onClick={onMinimize}
+              >
+                <ChevronDown className="h-6 w-6" />
+              </Button>
+            )}
+            <SessionTimer workoutId={workout.id} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <ActionMenu
+              name={t('workout.active')}
+              actions={[
+                {
+                  label: t('workout.discard'),
+                  Icon: Trash2,
+                  destructive: true,
+                  onSelect: () => setConfirmDiscard(true),
+                },
+              ]}
+            />
+            <Button loading={!ready} onClick={() => setConfirmEnd(true)} aria-label={t('workout.saveWorkout')}>
+              {t('workout.finish')}
             </Button>
-          )}
-          <h1 className="truncate text-xs font-normal uppercase tracking-wider text-muted-foreground max-[429px]:sr-only">
-            {t('workout.active')}
-          </h1>
-          <SessionTimer workoutId={workout.id} />
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-9 w-9 p-0 text-muted-foreground hover:text-destructive tap:w-11"
-            aria-label={t('workout.discard')}
-            title={t('workout.discard')}
-            loading={!ready}
-            onClick={() => setConfirmDiscard(true)}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
-          {/* Στα 360px το «Αποθήκευση προπόνησης» (221px) έσπρωχνε το χρονόμετρο
-              πάνω στον κάδο. Ορατό κείμενο κοντό σε στενές οθόνες· το όνομα
-              (aria-label) μένει ολόκληρο και περιέχει το ορατό (WCAG 2.5.3). */}
-          <Button
-            size="sm"
-            loading={!ready}
-            onClick={() => setConfirmEnd(true)}
-            aria-label={t('workout.saveWorkout')}
-          >
-            <Save className="h-4 w-4" />
-            <span className="hidden min-[400px]:inline">{t('workout.saveWorkout')}</span>
-            <span className="min-[400px]:hidden">{t('workout.saveShort')}</span>
-          </Button>
-        </div>
+          </div>
         </div>
       </header>
 
       <div
-        className="mx-auto w-full max-w-md flex-1 overflow-y-auto px-4 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:max-w-3xl lg:max-w-4xl"
+        className="mx-auto w-full max-w-md flex-1 overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:max-w-3xl lg:max-w-4xl"
         style={keyboardInsetPx > 0 ? { paddingBottom: `calc(${keyboardInsetPx}px + 1.5rem)` } : undefined}
       >
-        <div className="mb-4 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={workoutType}
-              onChange={(e) => {
-                workoutTypeDirty.current = true;
-                setWorkoutType(e.target.value);
-              }}
-              onBlur={onWorkoutTypeBlur}
-              placeholder={t('workout.typePlaceholder')}
-              className="min-w-40 flex-[99_1_10rem]"
-            />
-            <Input
-              type="date"
+        <div className="mb-4 px-1">
+          <input
+            value={workoutType}
+            onChange={(e) => {
+              workoutTypeDirty.current = true;
+              setWorkoutType(e.target.value);
+            }}
+            onBlur={onWorkoutTypeBlur}
+            placeholder={t('workout.typePlaceholder')}
+            aria-label={t('calendar.workoutName')}
+            className="w-full rounded-md bg-transparent font-display text-[1.75rem] font-bold leading-tight tracking-tight placeholder:text-muted-foreground/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <DateButton
               value={workoutDay}
               max={today}
-              aria-label={t('workout.sessionDate')}
-              onChange={(e) => {
-                if (e.target.value && e.target.value <= today) {
-                  void setWorkoutDate(workout.id, e.target.value);
-                }
-              }}
-              className="w-40 grow sm:grow-0"
+              label={t('workout.sessionDate')}
+              onChange={(day) => void setWorkoutDate(workout.id, day)}
             />
+            {isSetLogged && sets.length > 0 && (
+              <span className="font-semibold tabular-nums text-primary">
+                +{formatNumber(toMeters(POINTS.workout + summary.sets * POINTS.set))} m
+              </span>
+            )}
           </div>
-          {isSetLogged && (
-            <Input
-              value={workoutNotes}
-              onChange={(e) => {
-                workoutNotesDirty.current = true;
-                setWorkoutNotes(e.target.value);
-              }}
-              onBlur={onWorkoutNotesBlur}
-              placeholder={t('workout.notesPlaceholder')}
-              aria-label={t('workout.notes')}
-            />
-          )}
         </div>
 
         {isSetLogged ? (
@@ -568,6 +544,17 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
               </Button>
               )}
             </div>
+            <Field label={t('workout.notes')} className="mt-5">
+              <Input
+                value={workoutNotes}
+                onChange={(e) => {
+                  workoutNotesDirty.current = true;
+                  setWorkoutNotes(e.target.value);
+                }}
+                onBlur={onWorkoutNotesBlur}
+                placeholder={t('workout.notesPlaceholder')}
+              />
+            </Field>
           </>
         ) : (
           <ActivityLogForm workout={workout} />
@@ -643,7 +630,7 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
           <>
             {isEmpty ? t('workout.emptySaveDesc') : t('workout.endConfirmDesc')}
             {!isEmpty && summary.sets > 0 && (
-              <span className="mt-2 block font-mono text-xs tabular-nums text-foreground" data-testid="end-summary">
+              <span className="mt-2 block font-medium tabular-nums text-foreground" data-testid="end-summary">
                 {[
                   t('workout.summary.exercises', { count: summary.exercises }),
                   t('workout.summary.sets', { count: summary.sets }),
@@ -651,7 +638,7 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
                 ].join(' · ')}
                 {withRecord.size > 0 && (
                   <span className="mt-1 block text-gold-strong">
-                    🏆 {t('workout.summary.records', { count: withRecord.size })}
+                    {t('workout.summary.records', { count: withRecord.size })}
                   </span>
                 )}
               </span>

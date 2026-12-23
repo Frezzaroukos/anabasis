@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { ExercisePoint } from '@/lib/db/queries';
 import type { PersonalRecord, PRType, WeightUnit } from '@/lib/db/types';
-import { useCountUp } from '@/hooks/useCountUp';
+import { formatNumber } from '@/lib/number';
 import { toDisplayWeight } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { ChartSkeleton } from './ChartSkeleton';
@@ -148,7 +148,6 @@ export function ExerciseProgressChart({
 
   const withData = points.filter((p) => p[option.field] != null);
   const best = withData.length ? Math.max(...withData.map((p) => Number(p[option.field]))) : 0;
-  const bestTicker = useCountUp(best, 450, option.unitless ? 0 : 1);
   const unitSuffix = option.suffix ?? (option.unitless ? t(option.labelKey) : unit);
 
   // Μπορεί να υπάρχουν πολλές live εγγραφές ίδιου τύπου (sync/import) — το
@@ -172,48 +171,45 @@ export function ExerciseProgressChart({
 
   return (
     <div className={className}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1">
-          {tabs.map((m) => (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={metric === m}
-              onClick={() => onMetricChange(m)}
-              className={cn(
-                'min-h-9 rounded-md border tap:min-h-11 border-border px-3 py-1 text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
-                metric === m
-                  ? 'border-primary/40 bg-primary text-primary-foreground shadow-glow-sm'
-                  : 'hover:bg-elevated',
-              )}
-            >
-              {t(METRIC_OPTIONS[m].labelKey)}
-            </button>
-          ))}
-        </div>
-        {onRangeChange && <TimeRangeSelector value={range} onChange={onRangeChange} />}
+      <div className="-mx-5 flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden">
+        {tabs.map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={metric === m}
+            onClick={() => onMetricChange(m)}
+            className={cn(
+              'min-h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors tap:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+              metric === m
+                ? 'bg-foreground text-background'
+                : 'bg-foreground/7 text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {t(METRIC_OPTIONS[m].labelKey)}
+          </button>
+        ))}
       </div>
 
       {withData.length < 2 ? (
-        <div className="mt-3 rounded-xl bg-card p-6 text-center text-sm text-muted-foreground">
+        <div className="mt-3 rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
           {withData.length === 0 ? t('exercises.detail.noHistory') : t('progress.needMore')}
         </div>
       ) : (
-        <div className="mt-3 rounded-xl bg-card p-4">
-          <div className="mb-2 flex items-baseline justify-between text-xs text-muted-foreground">
-            <span className="font-mono tabular-nums">
-              {withData.length} {t('progress.sessions')}
-            </span>
-            <span
+        <div className="mt-3 rounded-2xl bg-card p-4.5 shadow-elevated">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <p
               data-testid="exercise-best-value"
-              className="font-mono text-base font-semibold tabular-nums text-foreground"
+              className="min-w-0 font-display text-3xl font-bold leading-none tracking-tight"
             >
-              {bestTicker}
-              <span className="ml-1 text-xs font-normal text-muted-foreground">
+              {formatNumber(best)}
+              <span className="ml-1 font-sans text-[15px] font-normal tracking-normal text-muted-foreground">
                 {unitSuffix}
                 {bodyPart != null && ` (${bodyPart} + ${bestAdded})`}
               </span>
-            </span>
+            </p>
+            <p className="shrink-0 text-sm text-muted-foreground">
+              {withData.length} {t('progress.sessions')}
+            </p>
           </div>
           <div className="h-52 w-full">
             <Suspense fallback={<ChartSkeleton />}>
@@ -228,6 +224,9 @@ export function ExerciseProgressChart({
               />
             </Suspense>
           </div>
+          {onRangeChange && (
+            <TimeRangeSelector value={range} onChange={onRangeChange} className="mt-3 justify-between" />
+          )}
           {load === 'added' && !option.unitless && (
             <p className="mt-3 text-xs text-muted-foreground">
               {t('progress.addedOnly')}{' '}

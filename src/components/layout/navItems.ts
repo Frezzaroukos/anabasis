@@ -1,58 +1,83 @@
 import {
-  Activity,
   CalendarDays,
   ClipboardList,
   Dumbbell,
-  Home,
   Layers,
-  Mountain,
+  List,
   Scale,
   Settings,
   Target,
-  TrendingUp,
   User,
   Users,
 } from 'lucide-react';
+import { HomeIcon, StairsIcon } from './navIcons';
 
-export interface NavItem {
+export interface NavPage {
   to: string;
   labelKey: string;
   Icon: React.ComponentType<{ className?: string }>;
-  /** το index route ταιριάζει μόνο ακριβώς, αλλιώς μένει πάντα ενεργό */
-  end?: boolean;
 }
 
-/**
- * Οι προορισμοί της εφαρμογής, μία φορά.
- *
- * Δύο διαφορετικά nav τα διαβάζουν: το bottom bar στο κινητό (4 + «Περισσότερα»,
- * γιατί δεν χωρούν άλλα) και η πλαϊνή στήλη σε tablet/desktop (όλα μαζί, γιατί
- * εκεί υπάρχει χώρος και το «Περισσότερα» θα ήταν περιττό κλικ).
- * Χωρίς κοινή πηγή, μια νέα σελίδα θα εμφανιζόταν στο ένα και όχι στο άλλο.
- */
-export const PRIMARY_NAV: NavItem[] = [
-  { to: '/', labelKey: 'nav.home', Icon: Home, end: true },
-  { to: '/calendar', labelKey: 'nav.calendar', Icon: CalendarDays },
-  { to: '/goals', labelKey: 'goals.title', Icon: Target },
-  { to: '/programs', labelKey: 'nav.programs', Icon: ClipboardList },
+/** Ένας χώρος της εφαρμογής. Στο κινητό είναι ένα tab και οι σελίδες του οι τίτλοι του. */
+export interface Hub extends NavPage {
+  pages: NavPage[];
+  /** Σελίδες βάθους που ανήκουν εδώ, για να μένει αναμμένο το σωστό tab. */
+  inside: RegExp;
+}
+
+export const HUBS: Hub[] = [
+  { to: '/', labelKey: 'nav.today', Icon: HomeIcon, pages: [], inside: /^\/$/ },
+  {
+    to: '/calendar',
+    labelKey: 'nav.calendar',
+    Icon: CalendarDays,
+    pages: [
+      { to: '/calendar', labelKey: 'nav.month', Icon: CalendarDays },
+      { to: '/history', labelKey: 'nav.history', Icon: List },
+      { to: '/programs', labelKey: 'nav.programs', Icon: ClipboardList },
+    ],
+    inside: /^\/(calendar|history|programs)(\/|$)/,
+  },
+  {
+    to: '/progress',
+    labelKey: 'nav.progress',
+    Icon: StairsIcon,
+    pages: [
+      { to: '/progress', labelKey: 'nav.exercises', Icon: Dumbbell },
+      { to: '/skills', labelKey: 'nav.skills', Icon: Layers },
+      { to: '/goals', labelKey: 'nav.goals', Icon: Target },
+      { to: '/body', labelKey: 'nav.body', Icon: Scale },
+    ],
+    inside: /^\/(progress|exercises|skills|goals|body)(\/|$)/,
+  },
+  {
+    to: '/me',
+    labelKey: 'nav.me',
+    Icon: User,
+    pages: [
+      { to: '/me', labelKey: 'nav.profile', Icon: User },
+      { to: '/friends', labelKey: 'nav.friends', Icon: Users },
+    ],
+    inside: /^\/(me|friends|u|settings|plans|admin)(\/|$)/,
+  },
 ];
 
-/**
- * Ό,τι δεν χωρά στα tabs του κινητού — με σειρά συχνότητας χρήσης.
- *
- * Η εισαγωγή έφυγε από εδώ: είναι ενέργεια «μια φορά στη ζωή» και ζει πλέον
- * στις Ρυθμίσεις → Δεδομένα, όχι δίπλα σε καθημερινούς προορισμούς.
- */
-export const SECONDARY_NAV: NavItem[] = [
-  { to: '/progress', labelKey: 'progress.title', Icon: TrendingUp },
-  { to: '/history', labelKey: 'history.title', Icon: Activity },
-  { to: '/community', labelKey: 'nav.community', Icon: Users },
-  { to: '/exercises', labelKey: 'exercises.title', Icon: Dumbbell },
-  { to: '/skills', labelKey: 'nav.skills', Icon: Layers },
-  { to: '/achievements', labelKey: 'gami.title', Icon: Mountain },
-  { to: '/body', labelKey: 'body.title', Icon: Scale },
-  { to: '/settings/account', labelKey: 'nav.account', Icon: User },
-  // end: το /settings/account είναι ξεχωριστό στοιχείο — χωρίς αυτό θα
-  // φωτίζονταν δύο γραμμές ταυτόχρονα.
-  { to: '/settings', labelKey: 'nav.settings', Icon: Settings, end: true },
-];
+export const SETTINGS_PAGE: NavPage = {
+  to: '/settings',
+  labelKey: 'nav.settings',
+  Icon: Settings,
+};
+
+const clean = (pathname: string) => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
+
+/** Ο χώρος όπου η διαδρομή είναι μία από τις κύριες σελίδες του. */
+export function hubWithPage(pathname: string): Hub | undefined {
+  const path = clean(pathname);
+  return HUBS.find((hub) => hub.pages.some((page) => page.to === path));
+}
+
+/** Ο χώρος στον οποίο ανήκει η διαδρομή, όσο βαθιά κι αν είναι. */
+export function hubOf(pathname: string): Hub | undefined {
+  const path = clean(pathname);
+  return HUBS.find((hub) => hub.inside.test(path));
+}

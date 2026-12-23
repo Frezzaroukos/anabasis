@@ -2,6 +2,8 @@ import type { Config } from 'tailwindcss';
 import animate from 'tailwindcss-animate';
 import plugin from 'tailwindcss/plugin';
 
+const FONT = ['Commissioner Variable', 'system-ui', '-apple-system', 'sans-serif'].join(', ');
+
 const config: Config = {
   darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -62,20 +64,25 @@ const config: Config = {
         primary: 'hsl(var(--primary-text))',
         destructive: 'hsl(var(--destructive-text))',
       },
+      // Λίγο μεγαλύτερα από τα συνηθισμένα: διαβάζονται με το κινητό στο πάτωμα.
+      fontSize: {
+        xs: ['0.8125rem', '1.125rem'],
+        sm: ['0.9375rem', '1.3125rem'],
+        base: ['1.0625rem', '1.5rem'],
+      },
       borderRadius: {
+        sm: 'calc(var(--radius) - 8px)',
+        md: 'calc(var(--radius) - 4px)',
         lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
+        xl: 'calc(var(--radius) + 8px)',
+        '2xl': 'calc(var(--radius) + 12px)',
       },
       fontFamily: {
-        sans: ['Manrope Variable', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
-        display: ['Fira Sans Condensed', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono Variable', 'JetBrains Mono', 'ui-monospace', 'monospace'],
-      },
-      boxShadow: {
-        // Απαλή λάμψη στο accent — active chart points, hero στοιχεία.
-        glow: '0 0 12px hsl(var(--primary) / 0.35)',
-        'glow-sm': '0 0 8px hsl(var(--primary) / 0.25)',
+        sans: FONT,
+        // Σκαλισμένα άκρα στους τίτλους και στους μεγάλους αριθμούς.
+        display: [FONT, { fontVariationSettings: '"FLAR" 100, "VOLM" 100' }],
+        // Αριθμοί σε στήλες: ίδιο πλάτος σε κάθε ψηφίο.
+        mono: [FONT, { fontFeatureSettings: '"tnum"' }],
       },
     },
   },

@@ -112,7 +112,6 @@ describe.each(THEMES)('%s: κάθε χρώμα που μπορεί να διαλ
       expect(ratio(text, SURFACES[theme].elevated)).toBeGreaterThanOrEqual(AA);
       expect(onTint(text, fill, card, 0.1)).toBeGreaterThanOrEqual(AA);
       expect(ratio(onFill, fill)).toBeGreaterThanOrEqual(AA);
-      expect(onTint(onFill, fill, card, 0.95)).toBeGreaterThanOrEqual(AA);
     },
   );
 

@@ -5,32 +5,22 @@ import { cn } from '@/lib/utils';
 import { Spinner } from './spinner';
 
 const buttonVariants = cva(
-  // active:scale = «πάτημα» αισθητό στο χέρι· focus-visible:shadow-glow-sm
-  // βαθαίνει το ring σε ελαφριά λάμψη αντί για ξερό contour.
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-all active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-4 sm:focus-visible:ring-2 sm:focus-visible:ring-offset-2 focus-visible:shadow-glow-sm disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold ring-offset-background transition active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        // Απαλή διαβάθμιση αντί για επίπεδο γέμισμα — το κύριο κουμπί «αναπνέει».
-        // shadow-xs σε ηρεμία, glow στο hover: το ίδιο ring token απλά βαθαίνει.
-        // (v4: το παλιό `shadow-sm` μετονομάστηκε σε `shadow-xs` — ίδιο visual.)
-        default:
-          'bg-gradient-to-b from-primary to-primary/90 text-primary-foreground shadow-xs hover:opacity-90 hover:shadow-glow-sm',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-accent',
-        ghost: 'hover:bg-accent hover:text-accent-foreground',
-        destructive:
-          'bg-destructive text-destructive-foreground hover:opacity-90',
-        outline:
-          'border border-input bg-background hover:border-foreground/20 hover:bg-accent hover:text-accent-foreground',
+        default: 'bg-primary text-primary-foreground hover:opacity-90',
+        secondary: 'bg-foreground/7 text-foreground hover:bg-foreground/12',
+        ghost: 'text-foreground hover:bg-foreground/7',
+        destructive: 'bg-destructive text-destructive-foreground hover:opacity-90',
+        outline: 'border border-foreground/15 text-foreground hover:bg-foreground/5',
       },
       size: {
-        // h-11 (44px) στο default/icon — WCAG 2.5.5 touch-target minimum·
-        // sm μένει compact (πυκνές λίστες/settings, ήδη ≥24px = AA-compliant).
-        default: 'h-11 px-4 py-2',
-        // sm μένει compact στο desktop (36px, πυκνές λίστες/settings)· σε
-        // συσκευές αφής ανεβαίνει σε 44px (WCAG 2.5.5) μέσω του `tap` variant.
-        sm: 'h-9 rounded-md px-3 tap:min-h-11',
-        lg: 'h-12 rounded-md px-6 text-base',
+        // 44 px: το μικρότερο που πετυχαίνει άνετα ένα δάχτυλο.
+        default: 'h-11 px-5 text-[15px]',
+        // Μικρό μόνο με ποντίκι· σε οθόνη αφής γίνεται κι αυτό 44.
+        sm: 'h-9 px-4 text-sm tap:min-h-11',
+        lg: 'h-13 px-6 text-[17px]',
         icon: 'h-11 w-11',
       },
     },

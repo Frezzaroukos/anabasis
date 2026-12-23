@@ -161,7 +161,7 @@ describe('ανοιχτή προπόνηση', () => {
     active.workout = opened();
     open('/history');
     expect(await screen.findByText('all workouts')).toBeTruthy();
-    expect(screen.getAllByRole('link', { name: 'Calendar' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: en.nav.calendar }).length).toBeGreaterThan(0);
 
     await waitFor(() => expect(bar()).toBeTruthy());
     fireEvent.click(bar()!);
@@ -178,7 +178,9 @@ describe('ανοιχτή προπόνηση', () => {
       target: { value: '82.5' },
     });
 
-    fireEvent.click(screen.getAllByRole('link', { name: 'Calendar' })[0]!);
+    // Μέσα στην προπόνηση δεν υπάρχουν tabs· στον υπολογιστή μένει η πλαϊνή στήλη.
+    expect(screen.queryByRole('link', { name: en.nav.calendar })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: en.nav.month }));
     expect(await screen.findByText('the calendar')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Kilos' })).toBeNull();
 
