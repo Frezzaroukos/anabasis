@@ -1373,7 +1373,7 @@
         "username_taken": "That username is taken.",
         "invalid_username": "3–20 characters: lowercase letters, numbers, underscore.",
         "generic": "Couldn't save. Try again.",
-        "invalid_avatar": "Use an image up to 5 MB."
+        "invalid_avatar": "This file can't be read as a picture. Try another one."
       },
       "avatarLabel": "Profile photo",
       "avatarChange": "Change photo",

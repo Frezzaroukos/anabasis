@@ -34,6 +34,7 @@ import {
   type LeaderboardPeriod,
   type LeaderboardScope,
 } from './useSocial';
+import { readAvatarFile } from './avatarFile';
 import type { FriendRow, LeaderboardRow } from '@/lib/api/types';
 import { formatNumber } from '@/lib/number';
 import { SwitchRow } from '@/components/ui/switch';
@@ -80,46 +81,6 @@ export function FriendsSection({ showHeading = true }: { showHeading?: boolean }
       />
     </div>
   );
-}
-
-function readAvatarFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('not_image'));
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      reject(new Error('too_large'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('read_failed'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('decode_failed'));
-      img.onload = () => {
-        const size = 256;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('canvas_failed'));
-          return;
-        }
-        const scale = Math.max(size / img.width, size / img.height);
-        const dw = img.width * scale;
-        const dh = img.height * scale;
-        ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
-        let data = canvas.toDataURL('image/webp', 0.82);
-        if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.82);
-        if (data.length > 120_000) data = canvas.toDataURL('image/jpeg', 0.62);
-        resolve(data);
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 // ── Προφίλ (username + display name + share) ───────────────────────────────────
