@@ -30,6 +30,7 @@ import {
 } from '../lib/app.mjs';
 import {
   addExercise,
+  chooseAction,
   expectGone,
   expectText,
   finishWorkout,
@@ -188,6 +189,7 @@ async function openHistory(page, title) {
 
 const ME = 'athlete@example.com';
 const FRIEND = 'friend@example.com';
+const RENAMED = 'Strict Press';
 
 async function visitor({ phone: { page } }) {
   await goto(page, '/');
@@ -264,6 +266,21 @@ async function offlineWork({ phone, laptop }) {
   await goto(laptop.page, '/body');
   await expectText(laptop.page, '81.5 kg');
   return 'a weight logged with no signal reaches the other device';
+}
+
+/** Οι έτοιμες ασκήσεις υπάρχουν σε κάθε συσκευή· ό,τι αλλάζει κάποιος σε αυτές είναι δικό του. */
+async function ownLibrary({ phone, laptop }) {
+  await goto(laptop.page, '/exercises');
+  await chooseAction(laptop.page, 'Overhead Press', 'Edit exercise');
+  const form = laptop.page.getByRole('dialog');
+  await form.getByLabel('Name', { exact: true }).fill(RENAMED);
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await form.waitFor({ state: 'detached' });
+  await pocket(laptop.page);
+  await until('the new name in the cloud', () => cloudRows(ME, 'exercises').length === 1);
+  await goto(phone.page, '/exercises');
+  await expectText(phone.page, RENAMED);
+  return 'a built-in exercise renamed on one device has the new name on the other';
 }
 
 async function trialEnds({ phone, laptop, shot }) {
@@ -354,26 +371,33 @@ async function logOutAndIn({ phone: { page } }) {
   await page.getByRole('button', { name: 'Log out', exact: true }).last().click();
   await page.waitForURL('**/login');
   await expectText(page, 'Log in or sign up');
-  const left = await page.evaluate(async () => {
+  const left = await page.evaluate(async (renamed) => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open('anabasis');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const count = (table) =>
+    const rows = (table) =>
       new Promise((resolve) => {
-        db.transaction(table).objectStore(table).count().onsuccess = (e) =>
+        db.transaction(table).objectStore(table).getAll().onsuccess = (e) =>
           resolve(e.target.result);
       });
-    const rows = (await count('workouts')) + (await count('sets')) + (await count('body_metrics'));
+    const mine = [
+      ...(await rows('workouts')),
+      ...(await rows('sets')),
+      ...(await rows('body_metrics')),
+      ...(await rows('exercises')).filter((exercise) => exercise.name === renamed),
+    ];
     db.close();
-    return rows;
-  });
+    return mine.length;
+  }, RENAMED);
   if (left > 0) throw new Error(`${left} rows stayed on the device after logging out`);
 
   await logIn(page, 'Last one');
   await openHistory(page, 'From the phone');
   await expectText(page, 'Last one');
+  await goto(page, '/exercises');
+  await expectText(page, RENAMED);
   if (cloudRows(ME, 'sets').length !== 6) throw new Error('sets were lost in the cloud');
   return 'logging out empties the device, logging in brings everything back';
 }
@@ -431,12 +455,13 @@ const FLOWS = [
   ['2-sign-up', firstSignUp],
   ['3-second-device', secondDevice],
   ['4-offline', offlineWork],
-  ['5-trial-ends', trialEnds],
-  ['6-payment', payment],
-  ['7-gift-code', giftCode],
-  ['8-log-out-and-in', logOutAndIn],
-  ['9-offline-start', offlineStart],
-  ['10-delete-account', deleteAccount],
+  ['5-own-library', ownLibrary],
+  ['6-trial-ends', trialEnds],
+  ['7-payment', payment],
+  ['8-gift-code', giftCode],
+  ['9-log-out-and-in', logOutAndIn],
+  ['10-offline-start', offlineStart],
+  ['11-delete-account', deleteAccount],
 ];
 
 // ───────────────────────── runner ─────────────────────────

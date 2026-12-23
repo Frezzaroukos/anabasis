@@ -486,7 +486,7 @@
     "integrity_scheduledWithoutWorkout": "Planned sessions with a missing workout",
     "dangerZone": "Danger zone",
     "deleteAll": "Delete all data",
-    "deleteAllHint": "Deletes your workouts, programs, activities, skill progress, goals and body data. Your account and settings stay.",
+    "deleteAllHint": "Deletes your workouts, programs, activities, skill progress, goals and body data. Built-in exercises and skills go back to how they were. Your account and settings stay.",
     "deleteAllTitle1": "Delete all data?",
     "deleteAllDesc1": "Everything you have logged goes away, on all your devices. Export a copy first if you might need it.",
     "deleteAllContinue": "Continue",
@@ -1645,7 +1645,7 @@
         "items": [
           "Log in with Google or with a 6-digit code by email. No password needed.",
           "Try everything free, then choose monthly or lifetime from inside the app.",
-          "Your settings, custom trackers and full history now follow you when you log in again.",
+          "Your settings, custom trackers, changes to built-in exercises and full history now follow you when you log in again.",
           "A new account page: plan, receipts, logged-in devices, export and delete in one place.",
           "Leave an open workout to look at anything else, then continue where you stopped, on any device.",
           "Setup takes one screen: units, starter program, safety.",

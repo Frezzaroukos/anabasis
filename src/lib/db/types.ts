@@ -183,6 +183,8 @@ export interface User {
   updated_at: ISOTimestamp;
   is_pro: boolean;
   pro_expires_at: ISOTimestamp | null;
+  /** Μόνο όσο το προφίλ είναι κλειστό σε αυτή τη συσκευή. Βλ. `closeProfile`. */
+  builtin_edits?: Record<string, Record<string, unknown>[]>;
 }
 
 export interface Exercise {

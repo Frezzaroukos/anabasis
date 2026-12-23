@@ -136,6 +136,14 @@ user_skill_progress, user_skill_step_completions, app_settings, body_metrics,
 programs, program_days, program_exercises, activities, goals, custom_trackers,
 custom_tracker_entries, scheduled_sessions.
 
+### Έτοιμες ασκήσεις, σκάλες και δραστηριότητες
+
+Κάθε συσκευή τις έχει από μόνη της, με σταθερά ids (`ex-…`, `sk-…`, `ss-…`,
+`a0000000-…`), και τοπικά δεν ανήκουν σε κανέναν (`user_id: null`). Στο sync μπαίνει
+μόνο ό,τι άλλαξε ο χρήστης σε αυτές, και τότε έχει το `user_id` του λογαριασμού όπως
+κάθε άλλη γραμμή. Διαγράφονται μόνο τα σκαλιά (`ss-…`), και ο καθαρισμός δεν κόβει ποτέ
+το tombstone τους: αλλιώς θα τα ξαναφύτευε η επόμενη νέα συσκευή.
+
 ## Πρόσβαση
 
 Ο server αποφασίζει ποιος χρησιμοποιεί την εφαρμογή (`src/access.rs`)· ο client μόνο

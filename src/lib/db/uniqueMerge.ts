@@ -8,6 +8,7 @@
  * νικητής, ίδιος σε κάθε συσκευή.
  */
 import type { Table } from 'dexie';
+import { canonicalBuiltin } from './builtins';
 import { settingsWin, toCanonicalSettings } from './rowIdentity';
 
 export type AnyRow = Record<string, unknown>;
@@ -46,17 +47,18 @@ export interface MergeStats {
 }
 
 /**
- * Γράφει ό,τι από τα `rows` κερδίζει το τοπικό. Πρέπει να τρέχει μέσα σε
+ * Γράφει ό,τι από τα `foreign` κερδίζει το τοπικό. Πρέπει να τρέχει μέσα σε
  * transaction που καλύπτει τον πίνακα.
  */
 export async function mergeRows(
   name: string,
   table: AnyTable,
-  rows: AnyRow[],
+  foreign: AnyRow[],
 ): Promise<MergeStats> {
   const stats: MergeStats = { added: 0, updated: 0, skipped: 0 };
-  if (rows.length === 0) return stats;
-  if (name === 'app_settings') return mergeSettings(table, rows);
+  if (foreign.length === 0) return stats;
+  if (name === 'app_settings') return mergeSettings(table, foreign);
+  const rows = foreign.map((row) => canonicalBuiltin(name, row));
 
   // Ένα bulkGet αντί για ένα get ανά row: το πρώτο pull σε νέα συσκευή
   // φέρνει χιλιάδες σετ.

@@ -4,8 +4,8 @@
  * Τι μένει σκόπιμα:
  *  - το ίδιο το προφίλ (`users`) και οι ρυθμίσεις του (`app_settings`) —
  *    αλλιώς η εφαρμογή θα ξανα-έφτιαχνε προφίλ με άλλα defaults,
- *  - τα builtin/seeded rows (`user_id === null`) — είναι κοινά σε όλα τα
- *    προφίλ της συσκευής, όχι «δικά σου».
+ *  - οι έτοιμες ασκήσεις, σκάλες και δραστηριότητες, όπως ήταν στην αρχή:
+ *    φεύγει ό,τι είχε αλλάξει σε αυτές ο χρήστης.
  *
  * Ό,τι έχει `deleted_at` σημαδεύεται (tombstone) ώστε η διαγραφή να φύγει
  * και με sync. Αυτό ισχύει πλέον για ΟΛΟΥΣ τους user-data πίνακες,
@@ -15,6 +15,7 @@
  *
  * Όλο το σβήσιμο σε ΜΙΑ transaction: ή φεύγουν όλα ή τίποτα.
  */
+import { loadSeeds, revertBuiltins } from './builtins';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 import { USER_DATA_TABLES } from './queries';
@@ -29,6 +30,7 @@ export async function deleteCurrentProfileData(): Promise<WipeResult> {
   const uid = getCurrentUserId();
   const t = now();
   const tables = USER_DATA_TABLES();
+  const seeds = await loadSeeds();
   const counts: Record<string, number> = {};
   const bump = (table: string, n: number) => {
     if (n > 0) counts[table] = (counts[table] ?? 0) + n;
@@ -110,6 +112,8 @@ export async function deleteCurrentProfileData(): Promise<WipeResult> {
         .and((s) => s.deleted_at == null)
         .modify({ deleted_at: t, updated_at: t }),
     );
+
+    await revertBuiltins(seeds, t);
 
     // 3) Παράγωγα PRs — tombstone (lane A), όχι hard delete.
     bump(

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { isBuiltinId } from './builtins';
 import { db } from './schema';
 import { setCurrentUserId } from './session';
 import {
@@ -170,7 +171,8 @@ describe('deleteProfile', () => {
       db.body_metrics,
       db.scheduled_sessions,
     ]) {
-      expect(await table.count(), table.name).toBe(0);
+      const mine = (await table.toArray()).filter((row) => !isBuiltinId(row.id));
+      expect(mine, table.name).toEqual([]);
     }
     expect(await getCurrentProfileDataCounts()).toMatchObject({ steps: 0, scheduled: 0 });
   });

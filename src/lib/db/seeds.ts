@@ -1,14 +1,15 @@
 /**
  * System-seeded data for Anabasis.
  *
- * IDs are stable UUIDs — they MUST stay constant across releases so that
- * sync between local Dexie and Supabase (Pro tier) doesn't double-insert.
- * If you need to retire a row, mark it `is_archived: true` — never reuse an id.
+ * IDs are the same on every device and MUST stay constant across releases: what a
+ * user changes on these rows syncs by id. New ids follow the same pattern
+ * (`isBuiltinId` in builtins.ts). To retire a row, mark it `is_archived: true` —
+ * never reuse an id.
  */
 
 import type { Activity, Exercise, Skill, SkillStep } from './types';
 
-const NOW = '1970-01-01T00:00:00.000Z'; // overwritten on insert (see seedSystemData)
+const NOW = '1970-01-01T00:00:00.000Z'; // = untouched; created_at is set on insert
 
 /* ─────────── Δραστηριότητες (8 αφετηρίες, όχι όρια) ─────────── */
 

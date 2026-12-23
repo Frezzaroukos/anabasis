@@ -3,7 +3,7 @@
  * μπαινοβγαίνουν. Κάθε test εδώ περιγράφει απώλεια δεδομένων που ΣΥΝΕΒΑΙΝΕ
  * πριν από τις 23/12/2026.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { db } from '../db/schema';
 import { bootstrapDB } from '../db/bootstrap';
 import { getCurrentUserId, resetSession, setCurrentUserId } from '../db/session';
@@ -25,40 +25,11 @@ import { createScheduledSession } from '../db/scheduledSessions';
 import { exportProfile, importAll, previewImport } from '../db/backup';
 import { addTrackerEntry, createTracker } from '../db/trackers';
 import { runPRDatesMigration } from '../db/prDatesMigration';
-import * as auth from '../api/auth';
-import { createMemoryStorage, FakeServer } from '../../test/fakeServer';
+import { logout } from '../api/auth';
+import { freshDevice, login, signup, startCloud } from '../../test/devices';
 import { syncNow } from './index';
 
-let server: FakeServer;
-const originalLocation = window.location;
-
-const { logout } = auth;
-const login = async (email: string, password: string) =>
-  (await auth.login(email, password)).account;
-const signup = async (email: string, password: string) =>
-  (await auth.signup(email, password)).account;
-
-/** Καινούργια (ή καθαρισμένη) συσκευή: άδεια βάση, άδειο localStorage. */
-async function freshDevice(): Promise<void> {
-  await Promise.all(db.tables.map((t) => t.clear()));
-  vi.stubGlobal('localStorage', createMemoryStorage());
-  resetSession();
-  await bootstrapDB();
-}
-
-beforeEach(async () => {
-  server = new FakeServer();
-  server.install();
-  // @ts-expect-error -- το logout φορτώνει νέα σελίδα· το jsdom δεν το υποστηρίζει
-  delete window.location;
-  window.location = { ...originalLocation, assign: vi.fn() } as unknown as Location;
-  await freshDevice();
-});
-
-afterEach(() => {
-  window.location = originalLocation;
-  vi.unstubAllGlobals();
-});
+const cloud = startCloud();
 
 async function logSet(exerciseId: string, weight: number, day: string, reps = 5): Promise<void> {
   const w = await startWorkout('strength');
@@ -92,17 +63,17 @@ describe('αποσύνδεση και επανασύνδεση στην ίδια
   ] as const;
 
   it('ΔΕΝ σβήνει τίποτα από το cloud', async () => {
-    const acc = await signup('a@example.com', 'password-1');
+    const acc = await signup('a@example.com');
     await fillAccount();
     await syncNow();
-    const before = Object.fromEntries(TABLES.map((t) => [t, server.live(acc.id, t).length]));
+    const before = Object.fromEntries(TABLES.map((t) => [t, cloud.server.live(acc.id, t).length]));
     expect(Object.values(before).every((n) => n > 0)).toBe(true);
 
     await logout();
-    await login('a@example.com', 'password-1');
+    await login('a@example.com');
     await syncNow();
 
-    const after = Object.fromEntries(TABLES.map((t) => [t, server.live(acc.id, t).length]));
+    const after = Object.fromEntries(TABLES.map((t) => [t, cloud.server.live(acc.id, t).length]));
     expect(after).toEqual(before);
     expect(await db.body_metrics.where('user_id').equals(acc.id).count()).toBe(1);
     expect(
@@ -111,10 +82,10 @@ describe('αποσύνδεση και επανασύνδεση στην ίδια
   });
 
   it('αγνοεί tombstones που άφησε πίσω η ΠΑΛΙΑ έκδοση στη συσκευή', async () => {
-    const acc = await signup('a@example.com', 'password-1');
+    const acc = await signup('a@example.com');
     await fillAccount();
     await syncNow();
-    const before = server.live(acc.id, 'body_metrics').length;
+    const before = cloud.server.live(acc.id, 'body_metrics').length;
 
     // Ό,τι άφηνε το παλιό logout: κανένα `users` row, tombstones με νεότερη ώρα.
     const t = new Date(Date.now() + 1000).toISOString();
@@ -126,11 +97,11 @@ describe('αποσύνδεση και επανασύνδεση στην ίδια
     resetSession();
     await bootstrapDB();
 
-    await login('a@example.com', 'password-1');
+    await login('a@example.com');
     await syncNow();
 
-    expect(server.live(acc.id, 'body_metrics')).toHaveLength(before);
-    expect(server.live(acc.id, 'skills')).toHaveLength(1);
+    expect(cloud.server.live(acc.id, 'body_metrics')).toHaveLength(before);
+    expect(cloud.server.live(acc.id, 'skills')).toHaveLength(1);
     const metric = await db.body_metrics.where('user_id').equals(acc.id).first();
     expect(metric).toBeTruthy();
     expect(metric!.deleted_at ?? null).toBeNull();
@@ -142,24 +113,24 @@ describe('δεδομένα επισκέπτη που γίνονται λογαρ
     const tracker = await createTracker('Muscle-ups', null);
     await addTrackerEntry(tracker.id, 3);
 
-    const acc = await signup('b@example.com', 'password-1');
+    const acc = await signup('b@example.com');
 
-    expect(server.live(acc.id, 'custom_trackers')).toHaveLength(1);
-    expect(server.live(acc.id, 'custom_tracker_entries')).toHaveLength(1);
+    expect(cloud.server.live(acc.id, 'custom_trackers')).toHaveLength(1);
+    expect(cloud.server.live(acc.id, 'custom_tracker_entries')).toHaveLength(1);
     expect(await db.custom_trackers.where('user_id').equals(acc.id).count()).toBe(1);
   });
 });
 
 describe('ρυθμίσεις και όνομα σε καινούργια συσκευή', () => {
   it('κερδίζουν οι δικές σου, όχι οι προεπιλογές της άδειας συσκευής', async () => {
-    const acc = await signup('c@example.com', 'password-1');
+    const acc = await signup('c@example.com');
     await updateSettings({ theme: 'light', dashboard_cards: [{ key: 'goals', visible: true }] });
     await renameProfile(getCurrentUserId(), 'Κώστας');
     await syncNow();
 
     for (let i = 0; i < 3; i++) {
       await freshDevice();
-      await login('c@example.com', 'password-1');
+      await login('c@example.com');
       await syncNow();
     }
 
@@ -169,11 +140,11 @@ describe('ρυθμίσεις και όνομα σε καινούργια συσ�
     expect(local[0]!.dashboard_cards).toEqual([{ key: 'goals', visible: true }]);
     expect((await db.users.get(acc.id))?.display_name).toBe('Κώστας');
     // Μία γραμμή ανά λογαριασμό, όσες συσκευές κι αν μπουν.
-    expect(server.all(acc.id, 'app_settings')).toHaveLength(1);
+    expect(cloud.server.all(acc.id, 'app_settings')).toHaveLength(1);
   });
 
   it('βρίσκει τις πραγματικές ρυθμίσεις κάτω από παλιές προεπιλογές με νεότερη ώρα', async () => {
-    server.addAccount('acc-old', 'old@example.com');
+    cloud.server.addAccount('acc-old', 'old@example.com');
     const base = {
       user_id: 'acc-old',
       default_rest_timer_seconds: 180,
@@ -187,7 +158,7 @@ describe('ρυθμίσεις και όνομα σε καινούργια συσ�
       weight_unit: 'kg',
       coach_enabled: false,
     };
-    server.seed('acc-old', 'app_settings', {
+    cloud.server.seed('acc-old', 'app_settings', {
       ...base,
       id: 'mine',
       theme: 'light',
@@ -195,7 +166,7 @@ describe('ρυθμίσεις και όνομα σε καινούργια συσ�
       created_at: '2026-10-01T00:00:00.000Z',
       updated_at: '2026-10-05T00:00:00.000Z',
     });
-    server.seed('acc-old', 'app_settings', {
+    cloud.server.seed('acc-old', 'app_settings', {
       ...base,
       id: 'later-empty-device',
       theme: 'dark',
@@ -204,7 +175,7 @@ describe('ρυθμίσεις και όνομα σε καινούργια συσ�
       updated_at: '2026-12-01T00:00:00.000Z',
     });
 
-    await login('old@example.com', 'x');
+    await login('old@example.com');
     const local = await db.app_settings.where('user_id').equals('acc-old').toArray();
     expect(local).toHaveLength(1);
     expect(local[0]!.theme).toBe('light');
@@ -229,13 +200,13 @@ describe('ρυθμίσεις και όνομα σε καινούργια συσ�
   });
 
   it('συνειδητή επιστροφή στις προεπιλογές φτάνει στις άλλες συσκευές', async () => {
-    const acc = await signup('d@example.com', 'password-1');
+    const acc = await signup('d@example.com');
     await updateSettings({ theme: 'light' });
     await syncNow();
     await updateSettings({ theme: 'dark' });
     await syncNow();
     await freshDevice();
-    await login('d@example.com', 'password-1');
+    await login('d@example.com');
     expect((await db.app_settings.where('user_id').equals(acc.id).first())?.theme).toBe('dark');
   });
 });
@@ -245,96 +216,96 @@ describe('ρεκόρ σε δύο συσκευές', () => {
     [r.exercise_id ?? r.activity_kind, r.type, r.set_id ?? r.workout_id].join('|');
 
   it('ο ίδιος υπολογισμός δίνει τις ίδιες γραμμές, όχι διπλές', async () => {
-    const acc = await signup('e@example.com', 'password-1');
+    const acc = await signup('e@example.com');
     const ex = await createExercise({ name: 'Weighted Pull-up' });
     await logSet(ex.id, 20, '2026-11-01');
     await logSet(ex.id, 25, '2026-11-08');
     await syncNow();
-    const first = server.live(acc.id, 'personal_records').map(key).sort();
+    const first = cloud.server.live(acc.id, 'personal_records').map(key).sort();
     expect(first.length).toBeGreaterThan(0);
 
     // Δεύτερη συσκευή: η σύνδεση έληξε, και όσο ήταν εκτός υπολόγισε ΜΟΝΗ της τα
     // ρεκόρ από τα ίδια σετ, με δικά της ids. Μετά ο χρήστης ξανασυνδέεται.
     await freshDevice();
-    await login('e@example.com', 'password-1');
-    server.expireSessions(acc.id);
+    await login('e@example.com');
+    cloud.server.expireSessions(acc.id);
     await syncNow();
     await db.personal_records.clear();
     await recomputePRsForExercise(ex.id);
-    await login('e@example.com', 'password-1');
+    await login('e@example.com');
     await syncNow();
 
-    const live = server.live(acc.id, 'personal_records').map(key).sort();
+    const live = cloud.server.live(acc.id, 'personal_records').map(key).sort();
     expect(live).toEqual(first);
     const local = (await db.personal_records.toArray()).filter((r) => r.deleted_at == null);
     expect(local.map((r) => key(r as never)).sort()).toEqual(first);
   });
 
   it('καθαρίζει μόνο του τα διπλά που έχουν ήδη ανέβει', async () => {
-    const acc = await signup('f@example.com', 'password-1');
+    const acc = await signup('f@example.com');
     const ex = await createExercise({ name: 'Weighted Dip' });
     await logSet(ex.id, 30, '2026-11-01');
     await logSet(ex.id, 35, '2026-11-08');
     await syncNow();
-    const unique = server.live(acc.id, 'personal_records');
+    const unique = cloud.server.live(acc.id, 'personal_records');
     for (const r of unique) {
-      server.seed(acc.id, 'personal_records', { ...r, id: `dup-${r.id}` });
+      cloud.server.seed(acc.id, 'personal_records', { ...r, id: `dup-${r.id}` });
     }
-    expect(server.live(acc.id, 'personal_records')).toHaveLength(unique.length * 2);
+    expect(cloud.server.live(acc.id, 'personal_records')).toHaveLength(unique.length * 2);
 
     await syncNow();
     await syncNow();
 
-    expect(server.live(acc.id, 'personal_records')).toHaveLength(unique.length);
+    expect(cloud.server.live(acc.id, 'personal_records')).toHaveLength(unique.length);
     const local = (await db.personal_records.toArray()).filter((r) => r.deleted_at == null);
     expect(new Set(local.map((r) => key(r as never))).size).toBe(local.length);
     expect(local).toHaveLength(unique.length);
   });
 
   it('νέα συσκευή δεν ξαναϋπολογίζει όσα κατέβηκαν έτοιμα', async () => {
-    await signup('g@example.com', 'password-1');
+    await signup('g@example.com');
     const ex = await createExercise({ name: 'Row' });
     await logSet(ex.id, 10, '2026-10-25', 20);
     await logSet(ex.id, 40, '2026-11-01');
     await logSet(ex.id, 40, '2026-11-08', 8); // «περισσότερες reps στο ίδιο φορτίο»
     await syncNow();
     await freshDevice();
-    await login('g@example.com', 'password-1');
+    await login('g@example.com');
     expect((await runPRDatesMigration()).status).toBe('skipped');
   });
 });
 
 describe('δύο άνθρωποι στην ίδια συσκευή', () => {
   it('όταν λήξει η σύνδεση του πρώτου, ο δεύτερος δεν παίρνει τα δεδομένα του', async () => {
-    const a = await signup('first@example.com', 'password-1');
+    const a = await signup('first@example.com');
     await saveBodyMetric('2026-12-01', { weight_kg: 91 });
     await syncNow();
-    server.expireSessions(a.id);
+    cloud.server.expireSessions(a.id);
     await syncNow(); // 401 → αποσύνδεση χωρίς κουμπί
     expect(localStorage.getItem('anabasis.auth')).toBeNull();
 
-    const b = await signup('second@example.com', 'password-1');
+    const b = await signup('second@example.com');
 
-    expect(server.all(b.id, 'body_metrics')).toHaveLength(0);
+    expect(cloud.server.all(b.id, 'body_metrics')).toHaveLength(0);
     expect(getCurrentUserId()).toBe(b.id);
     expect(await db.body_metrics.where('user_id').equals(b.id).count()).toBe(0);
   });
 
   it('όταν ξαναμπεί ο πρώτος, ό,τι έγραψε μετά τη λήξη ανεβαίνει κανονικά', async () => {
-    const a = await signup('first@example.com', 'password-1');
+    const a = await signup('first@example.com');
     await syncNow();
-    server.expireSessions(a.id);
+    cloud.server.expireSessions(a.id);
     await syncNow();
     await saveBodyMetric('2026-12-02', { weight_kg: 90 });
 
-    await login('first@example.com', 'password-1');
-    expect(server.live(a.id, 'body_metrics')).toHaveLength(1);
+    await login('first@example.com');
+    expect(cloud.server.live(a.id, 'body_metrics')).toHaveLength(1);
   });
 });
 
 describe('επαναφορά αντιγράφου', () => {
   async function backupOfFullAccount(): Promise<string> {
-    await signup('old@example.com', 'password-1');
+    await signup('old@example.com');
     await saveBodyMetric('2026-12-01', { weight_kg: 82 });
     await updateSettings({ theme: 'light' });
     await createActivity({ label: 'Yoga flow' });
@@ -349,7 +320,7 @@ describe('επαναφορά αντιγράφου', () => {
   it('σε νέο λογαριασμό και καθαρή συσκευή φέρνει τα πάντα και τα ανεβάζει', async () => {
     const json = await backupOfFullAccount();
     await freshDevice();
-    const acc = await signup('new@example.com', 'password-1');
+    const acc = await signup('new@example.com');
     await syncNow();
 
     const preview = await previewImport(json);
@@ -365,12 +336,12 @@ describe('επαναφορά αντιγράφου', () => {
 
     await syncNow();
     for (const tbl of ['workouts', 'sets', 'body_metrics', 'skills', 'activities'] as const) {
-      expect(server.live(acc.id, tbl).length, tbl).toBeGreaterThan(0);
+      expect(cloud.server.live(acc.id, tbl).length, tbl).toBeGreaterThan(0);
     }
   });
 
   it('παλιές γραμμές φτάνουν στο cloud ακόμη κι αν η συσκευή έχει ήδη συγχρονιστεί', async () => {
-    const acc = await signup('i@example.com', 'password-1');
+    const acc = await signup('i@example.com');
     await syncNow();
     const old = '2025-01-10T10:00:00.000Z';
     const res = await importAll(
@@ -388,11 +359,11 @@ describe('επαναφορά αντιγράφου', () => {
     );
     expect(res.ok).toBe(true);
     await syncNow();
-    expect(server.live(acc.id, 'body_metrics')).toHaveLength(1);
+    expect(cloud.server.live(acc.id, 'body_metrics')).toHaveLength(1);
   });
 
   it('ίδια μέρα με διαφορετικό id δεν ρίχνει την επαναφορά', async () => {
-    const acc = await signup('j@example.com', 'password-1');
+    const acc = await signup('j@example.com');
     await saveBodyMetric('2026-12-01', { weight_kg: 82 });
     const old = '2026-12-01T06:00:00.000Z';
     const res = await importAll(
@@ -415,22 +386,22 @@ describe('επαναφορά αντιγράφου', () => {
 
 describe('σύνδεση και αποσύνδεση', () => {
   it('το login δεν ξαναστέλνει ό,τι μόλις κατέβασε', async () => {
-    const acc = await signup('k@example.com', 'password-1');
+    const acc = await signup('k@example.com');
     const ex = await createExercise({ name: 'Row' });
     await logSet(ex.id, 40, '2026-11-01');
     await syncNow();
     const total = ['workouts', 'sets', 'personal_records', 'exercises'] as const;
-    const before = total.map((t) => server.live(acc.id, t).length);
+    const before = total.map((t) => cloud.server.live(acc.id, t).length);
 
     await freshDevice();
-    server.receivedRows = 0;
-    await login('k@example.com', 'password-1');
-    expect(server.receivedRows).toBeLessThanOrEqual(2); // users + ρυθμίσεις
-    expect(total.map((t) => server.live(acc.id, t).length)).toEqual(before);
+    cloud.server.receivedRows = 0;
+    await login('k@example.com');
+    expect(cloud.server.receivedRows).toBeLessThanOrEqual(2); // users + ρυθμίσεις
+    expect(total.map((t) => cloud.server.live(acc.id, t).length)).toEqual(before);
   });
 
   it('το logout αφήνει τη συσκευή χωρίς ίχνος του προηγούμενου', async () => {
-    const acc = await signup('l@example.com', 'password-1');
+    const acc = await signup('l@example.com');
     const ex = await createExercise({ name: 'Row' });
     await logSet(ex.id, 40, '2026-11-01');
     localStorage.setItem(`anabasis.pasteMemory.${acc.id}`, '{"a":"b"}');
@@ -448,23 +419,23 @@ describe('σύνδεση και αποσύνδεση', () => {
   });
 
   it('χωρίς δίκτυο δεν χάνεται τίποτα και το sync το λέει «offline»', async () => {
-    const acc = await signup('m@example.com', 'password-1');
+    const acc = await signup('m@example.com');
     await syncNow();
-    server.offline = true;
+    cloud.server.offline = true;
     await saveBodyMetric('2026-12-03', { weight_kg: 81 });
     await syncNow();
-    expect(server.live(acc.id, 'body_metrics')).toHaveLength(0);
-    server.offline = false;
+    expect(cloud.server.live(acc.id, 'body_metrics')).toHaveLength(0);
+    cloud.server.offline = false;
     await syncNow();
-    expect(server.live(acc.id, 'body_metrics')).toHaveLength(1);
+    expect(cloud.server.live(acc.id, 'body_metrics')).toHaveLength(1);
   });
 });
 
 describe('ίδιο όνομα δραστηριότητας σε δύο συσκευές', () => {
   it('δεν μπλοκάρει το sync', async () => {
-    const acc = await signup('h@example.com', 'password-1');
+    const acc = await signup('h@example.com');
     await syncNow();
-    server.seed(acc.id, 'activities', {
+    cloud.server.seed(acc.id, 'activities', {
       id: 'other-device-yoga',
       user_id: acc.id,
       key: 'yoga-flow',
@@ -480,7 +451,7 @@ describe('ίδιο όνομα δραστηριότητας σε δύο συσκ�
       updated_at: '2026-12-01T00:00:00.000Z',
     });
     await createActivity({ label: 'Yoga flow' });
-    server.seed(acc.id, 'body_metrics', {
+    cloud.server.seed(acc.id, 'body_metrics', {
       id: 'after-the-conflict',
       user_id: acc.id,
       date: '2026-12-05',

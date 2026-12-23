@@ -9,9 +9,11 @@
 import type { Table } from 'dexie';
 import { db } from './schema';
 import { unmarkAccountProfile } from './accountProfiles';
+import { builtinEdits, loadSeeds, resetBuiltins } from './builtins';
 import { setCurrentUserId } from './session';
 import { toCanonicalSettings, UNTOUCHED_AT } from './rowIdentity';
 import { USER_DATA_TABLES } from './queries';
+import { mergeRows } from './uniqueMerge';
 
 type OwnedTable = Table<Record<string, unknown>, string>;
 
@@ -36,10 +38,11 @@ function ownedTables(): [string, OwnedTable][] {
 
 /**
  * Αφαιρεί από ΑΥΤΗ τη συσκευή ό,τι ανήκει στο προφίλ. Δεν ταξιδεύει με το sync.
- * Τα seeded rows (`user_id === null`) είναι κοινά και μένουν.
+ * Οι έτοιμες ασκήσεις και σκάλες μένουν, χωρίς ό,τι είχε αλλάξει σε αυτές.
  */
 export async function deleteProfile(id: string): Promise<void> {
   const tables = tablesByName();
+  const seeds = await loadSeeds();
   await db.transaction('rw', [...Object.values(tables), db.events_outgoing], async () => {
     for (const [name, { parent, key }] of Object.entries(CHILD_TABLES)) {
       const parentIds = await tables[parent]!.where('user_id').equals(id).primaryKeys();
@@ -48,8 +51,32 @@ export async function deleteProfile(id: string): Promise<void> {
     for (const [, table] of ownedTables()) await table.where('user_id').equals(id).delete();
     await db.events_outgoing.where('user_id').equals(id).delete();
     await db.users.delete(id);
+    await resetBuiltins(seeds);
   });
   unmarkAccountProfile(id);
+}
+
+/**
+ * Το προφίλ μένει στη συσκευή, κλειστό, γιατί έχει αλλαγές που δεν έφυγαν ποτέ. Τις
+ * γραμμές του τις ξεχωρίζει το `user_id`. Οι αλλαγές του στα έτοιμα δεν έχουν, και θα
+ * τις έβλεπε ο επόμενος: περιμένουν στη γραμμή του προφίλ μέχρι να ξαναμπεί.
+ */
+export async function closeProfile(id: string): Promise<void> {
+  const seeds = await loadSeeds();
+  await db.transaction('rw', Object.values(tablesByName()), async () => {
+    await db.users.update(id, { builtin_edits: await builtinEdits() });
+    await resetBuiltins(seeds);
+  });
+}
+
+export async function reopenProfile(id: string): Promise<void> {
+  const tables = tablesByName();
+  await db.transaction('rw', Object.values(tables), async () => {
+    const edits = (await db.users.get(id))?.builtin_edits;
+    if (!edits) return;
+    for (const [name, rows] of Object.entries(edits)) await mergeRows(name, tables[name]!, rows);
+    await db.users.update(id, { builtin_edits: undefined });
+  });
 }
 
 /**

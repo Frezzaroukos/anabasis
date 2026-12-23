@@ -7,6 +7,7 @@
  * Idempotent: safe to call on every app boot.
  */
 
+import { loadSeeds, plantBuiltins } from './builtins';
 import { db, SCHEMA_VERSION } from './schema';
 import type { User } from './types';
 import { getCurrentUserId, initSession } from './session';
@@ -22,11 +23,7 @@ export { DEFAULT_USER_ID as LOCAL_USER_ID } from './session';
 export async function bootstrapDB(): Promise<void> {
   initSession();
   await db.open();
-  // Τα seeds (~25 kB πηγαίου) χρειάζονται μόνο για το «τι λείπει» check.
-  // Δεν ανήκουν στο entry του πρώτου κατεβάσματος.
-  const { SEED_ACTIVITIES, SEED_EXERCISES, SEED_SKILLS, SEED_SKILL_STEPS } = await import(
-    './seeds'
-  );
+  const seeds = await loadSeeds();
   // Το ενεργό προφίλ μπορεί να είναι δικό του (πολλαπλά προφίλ) ή το αρχικό.
   const activeUserId = getCurrentUserId();
   const now = new Date().toISOString();
@@ -73,40 +70,7 @@ export async function bootstrapDB(): Promise<void> {
         await db.app_settings.add(toCanonicalSettings(settings));
       }
 
-      /**
-       * ΠΡΟΣΘΕΤΟΥΜΕ μόνο ό,τι λείπει — ΠΟΤΕ δεν γράφουμε πάνω σε υπάρχουσα
-       * εγγραφή. Το παλιό `bulkPut` έσβηνε σε κάθε εκκίνηση ό,τι είχε αλλάξει
-       * ο χρήστης σε builtin δεδομένα (μετονομασία, αρχειοθέτηση, σημειώσεις,
-       * αλλαγμένοι στόχοι βημάτων). Το τίμημα είναι ότι διορθώσεις στα seeds
-       * δεν φτάνουν σε παλιές εγκαταστάσεις — αποδεκτό: οι αλλαγές του χρήστη
-       * βαραίνουν περισσότερο από τα δικά μας defaults.
-       */
-      const addMissing = async <T extends { id: string }>(
-        table: { bulkGet(keys: string[]): Promise<(T | undefined)[]>; bulkAdd(rows: T[]): Promise<unknown> },
-        rows: T[],
-      ) => {
-        const found = await table.bulkGet(rows.map((r) => r.id));
-        const missing = rows.filter((_, i) => found[i] === undefined);
-        if (missing.length > 0) await table.bulkAdd(missing);
-        return missing.length;
-      };
-
-      await addMissing(
-        db.exercises,
-        SEED_EXERCISES.map((e) => ({ ...e, created_at: now, updated_at: now })),
-      );
-      await addMissing(
-        db.skills,
-        SEED_SKILLS.map((s) => ({ ...s, created_at: now, updated_at: now })),
-      );
-      await addMissing(
-        db.skill_steps,
-        SEED_SKILL_STEPS.map((s) => ({ ...s, created_at: now, updated_at: now })),
-      );
-      await addMissing(
-        db.activities,
-        SEED_ACTIVITIES.map((a) => ({ ...a, created_at: now, updated_at: now })),
-      );
+      await plantBuiltins(seeds);
     },
   );
 }

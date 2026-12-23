@@ -18,7 +18,13 @@ import {
   undoStep,
 } from '../db/queries';
 import { createScheduledSession } from '../db/scheduledSessions';
-import { fullResync, initAutoSync, syncNow, whenInitialSyncSettled } from './index';
+import {
+  fullResync,
+  initAutoSync,
+  PUSH_SCHEMA_VERSION,
+  syncNow,
+  whenInitialSyncSettled,
+} from './index';
 
 /**
  * Sync engine — mocked fetch (vi.stubGlobal). Ελέγχουμε το ΣΥΜΒΟΛΑΙΟ, όχι τον
@@ -609,7 +615,7 @@ describe('gc_floor reset (Codex §3 — παλιές offline συσκευές)',
     await db.exercises.update(ghost.id, { updated_at: '2000-01-01T00:00:00.000Z' });
 
     // boundary = lastPushAt μεταγενέστερο του ghost → το ghost μετρά ως synced
-    // (παλιό), ΟΧΙ ως γνήσια νέα γραμμή. pushSchemaVersion:2 (τρέχουσα) → χωρίς
+    // (παλιό), ΟΧΙ ως γνήσια νέα γραμμή. pushSchemaVersion: η τρέχουσα → χωρίς
     // backfill,
     // ώστε το αρχικό push να σέβεται το cutoff και να ΜΗΝ στείλει το παλιό ghost.
     localStorage.setItem(
@@ -618,7 +624,7 @@ describe('gc_floor reset (Codex §3 — παλιές offline συσκευές)',
         pullCursor: 5,
         epoch: 'e1',
         lastPushAt: '2001-01-01T00:00:00.000Z',
-        pushSchemaVersion: 2,
+        pushSchemaVersion: PUSH_SCHEMA_VERSION,
       }),
     );
 
@@ -649,6 +655,44 @@ describe('gc_floor reset (Codex §3 — παλιές offline συσκευές)',
   });
 });
 
+describe('gc_floor reset και έτοιμες σκάλες', () => {
+  it('σβήνει δικό μου σκαλί που διαγράφηκε αλλού, ποτέ έτοιμο', async () => {
+    const user = 'ladder-reset-user';
+    signInAs(user);
+    const ladder = (await db.skills.filter((s) => s.user_id === null).first())!;
+    const builtIn = (await db.skill_steps.where('skill_id').equals(ladder.id).first())!;
+    const synced = '2000-01-01T00:00:00.000Z';
+    const ghost = await addSkillStep(ladder.id, { name: 'Σβησμένο αλλού' });
+    const fresh = await addSkillStep(ladder.id, { name: 'Μόλις γράφτηκε' });
+    await db.skill_steps.update(ghost.id, { updated_at: synced });
+    await db.skill_steps.update(builtIn.id, { name: 'Αλλαγμένο', updated_at: synced });
+    localStorage.setItem(
+      'anabasis.sync',
+      JSON.stringify({
+        pullCursor: 5,
+        epoch: 'e1',
+        lastPushAt: '2001-01-01T00:00:00.000Z',
+        pushSchemaVersion: PUSH_SCHEMA_VERSION,
+      }),
+    );
+    let pushes = 0;
+    stubFetch({
+      push: () => jsonResponse({ cursor: 5, reset_required: ++pushes === 1 }),
+      pull: () => jsonResponse({ changes: [], cursor: 3, has_more: false, epoch: 'e1' }),
+    });
+
+    await syncNow();
+
+    expect(await db.skill_steps.get(ghost.id)).toBeUndefined();
+    expect(await db.skill_steps.get(fresh.id)).toBeTruthy();
+    expect((await db.skill_steps.get(builtIn.id))!.name).toBe('Αλλαγμένο');
+
+    await db.skill_steps.delete(fresh.id);
+    await db.skill_steps.put(builtIn);
+    setCurrentUserId(DEFAULT_USER_ID);
+  });
+});
+
 /**
  * Grok QA5 probe (γύρος 3): το push προηγείται του pull, άρα μια συσκευή πίσω
  * από το gc_floor έγραφε στον server ΠΡΙΝ δει το reset_required — resurrection.
@@ -671,7 +715,7 @@ describe('destructiveReset compares instants, not ISO text', () => {
         pullCursor: 5,
         epoch: 'e1',
         lastPushAt: '2026-11-22T09:00:00.000Z',
-        pushSchemaVersion: 2,
+        pushSchemaVersion: PUSH_SCHEMA_VERSION,
       }),
     );
 
@@ -734,7 +778,7 @@ describe('gc_floor reset ΑΠΟ το push (push→pull order — Grok probe)', (
         pullCursor: 5, // > 0 → ο client το στέλνει, ο server το κρίνει πίσω από floor
         epoch: 'e1',
         lastPushAt: '2001-01-01T00:00:00.000Z', // boundary: ghost παλιό, fresh νέο
-        pushSchemaVersion: 2, // τρέχουσα → χωρίς backfill, το push σέβεται το cutoff
+        pushSchemaVersion: PUSH_SCHEMA_VERSION, // τρέχουσα → χωρίς backfill, το push σέβεται το cutoff
       }),
     );
 

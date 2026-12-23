@@ -328,6 +328,10 @@ pub async fn push(
 /// από το horizon: αν κόψουμε το tombstone, δεν θα δει ποτέ τη διαγραφή (ghost
 /// row). Ένα γενναιόδωρο horizon (default 90 μέρες) το κάνει πρακτικά αδύνατο —
 /// γι' αυτό ο caller κάνει clamp σε ελάχιστο ασφαλές όριο.
+///
+/// ## Τι δεν κόβεται ποτέ
+/// Τα έτοιμα σκαλιά των skills (`ss-…`). Κάθε νέα συσκευή τα φυτεύει μόνη της, άρα
+/// χωρίς το tombstone ένα σκαλί που διέγραψε ο χρήστης θα ξαναγύριζε εκεί.
 pub async fn prune_tombstones(
     pool: &sqlx::SqlitePool,
     horizon_days: i64,
@@ -344,7 +348,8 @@ pub async fn prune_tombstones(
         "UPDATE accounts SET gc_floor = MAX(gc_floor, COALESCE(
              (SELECT MAX(seq) FROM sync_rows
                 WHERE sync_rows.account_id = accounts.id
-                  AND deleted = 1 AND server_updated_at < ?),
+                  AND deleted = 1 AND server_updated_at < ?
+                  AND row_id NOT LIKE 'ss-%'),
              gc_floor))",
     )
     .bind(&cutoff)
@@ -361,7 +366,7 @@ pub async fn prune_tombstones(
     sqlx::query(
         "INSERT INTO gc_graveyard (account_id, tbl, row_id, gc_at)
          SELECT account_id, tbl, row_id, ? FROM sync_rows
-            WHERE deleted = 1 AND server_updated_at < ?
+            WHERE deleted = 1 AND server_updated_at < ? AND row_id NOT LIKE 'ss-%'
          ON CONFLICT(account_id, tbl, row_id) DO NOTHING",
     )
     .bind(&now)
@@ -369,10 +374,13 @@ pub async fn prune_tombstones(
     .execute(&mut *tx)
     .await?;
 
-    let result = sqlx::query("DELETE FROM sync_rows WHERE deleted = 1 AND server_updated_at < ?")
-        .bind(&cutoff)
-        .execute(&mut *tx)
-        .await?;
+    let result = sqlx::query(
+        "DELETE FROM sync_rows
+            WHERE deleted = 1 AND server_updated_at < ? AND row_id NOT LIKE 'ss-%'",
+    )
+    .bind(&cutoff)
+    .execute(&mut *tx)
+    .await?;
 
     tx.commit().await?;
     Ok(result.rows_affected())

@@ -12,7 +12,12 @@ import {
 } from './client';
 import { createProfile } from '../db/queries';
 import { isAccountProfile, markAccountProfile } from '../db/accountProfiles';
-import { deleteProfile, migrateProfileUserId } from '../db/profileData';
+import {
+  closeProfile,
+  deleteProfile,
+  migrateProfileUserId,
+  reopenProfile,
+} from '../db/profileData';
 import { db } from '../db/schema';
 import { trustSyncedRecords } from '../db/prDatesMigration';
 import { getCurrentUserId, initSession, setCurrentUserId } from '../db/session';
@@ -53,11 +58,13 @@ async function openAccountProfile(accountId: string, order: SyncOrder): Promise<
         const known = await db.users.get(accountId);
         setCurrentUserId(known ? accountId : (await createProfile('')).id);
         if (pending === 0) await deleteProfile(localId);
+        else await closeProfile(localId);
       }
       resetCursors();
       await migrateProfileUserId(getCurrentUserId(), accountId, {
         intoExisting: order === 'pull-first',
       });
+      await reopenProfile(accountId);
     }
     markAccountProfile(accountId);
     return localId !== accountId;

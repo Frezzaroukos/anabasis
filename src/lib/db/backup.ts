@@ -13,6 +13,7 @@
  * data» — διαρροή ιδιωτικότητας σε κοινόχρηστη συσκευή (Codex audit §2).
  */
 import { requestFullPush } from '../sync/cursors';
+import { builtinEdits } from './builtins';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 import { USER_DATA_TABLES } from './queries';
@@ -44,10 +45,9 @@ export async function exportAll(): Promise<string> {
 }
 
 /**
- * Backup ΜΟΝΟ του συγκεκριμένου προφίλ (default: του ενεργού). Τα builtin
- * (seeded) rows με `user_id === null` (exercises/skills/activities) ΔΕΝ μπαίνουν
- * — ξαναφυτεύονται από το bootstrap στην εισαγωγή, άρα δεν είναι δεδομένα του
- * χρήστη. Οι τέσσερις πίνακες χωρίς δικό τους `user_id` (`sets`, `skill_steps`,
+ * Backup ΜΟΝΟ του συγκεκριμένου προφίλ (default: του ενεργού). Από τα έτοιμα
+ * (exercises/skills/activities) μπαίνει μόνο ό,τι άλλαξε ο χρήστης: τα υπόλοιπα
+ * υπάρχουν σε κάθε συσκευή. Οι τέσσερις πίνακες χωρίς δικό τους `user_id` (`sets`, `skill_steps`,
  * `program_days`, `program_exercises`) μαζεύονται μέσω του γονέα τους — ΙΔΙΟ
  * μοτίβο ιδιοκτησίας με το `deleteProfile`/`migrateProfileUserId`.
  */
@@ -89,12 +89,18 @@ export async function exportProfile(userId: string = getCurrentUserId()): Promis
   const skill_steps = allSkillSteps.filter((s) => skillIds.has(s.skill_id));
   const program_days = allProgramDays.filter((d) => programIds.has(d.program_id));
   const program_exercises = allProgramExercises.filter((e) => programIds.has(e.program_id));
+  const edits = await builtinEdits();
 
   const data = {
-    users, exercises, workouts, sets, personal_records, skills, skill_steps,
+    users,
+    exercises: [...exercises, ...edits.exercises],
+    workouts, sets, personal_records,
+    skills: [...skills, ...edits.skills],
+    skill_steps: [...skill_steps, ...edits.skill_steps],
     user_skill_progress, user_skill_step_completions, app_settings, body_metrics,
-    programs, program_days, program_exercises, activities, goals,
-    custom_trackers, custom_tracker_entries, scheduled_sessions,
+    programs, program_days, program_exercises,
+    activities: [...activities, ...edits.activities],
+    goals, custom_trackers, custom_tracker_entries, scheduled_sessions,
   };
   return JSON.stringify(
     {

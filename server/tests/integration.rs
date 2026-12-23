@@ -2917,6 +2917,62 @@ async fn legacy_push_without_cursor_cannot_resurrect_gc_graveyard_row() {
     );
 }
 
+/// Τα έτοιμα σκαλιά των skills τα φυτεύει κάθε νέα συσκευή μόνη της. Αν ο
+/// καθαρισμός έσβηνε το tombstone τους, ένα σκαλί που διέγραψε ο χρήστης θα
+/// ξαναγύριζε εκεί, και κάθε επόμενη αλλαγή του θα έπεφτε στο gc_graveyard.
+#[tokio::test]
+async fn gc_keeps_the_deletion_of_a_built_in_step() {
+    let (app, state, _dir) = test_app(None).await;
+    let (token, user_id) = signed_in_user(&app).await;
+    let built_in = "ss-0002-0000-4000-8000-000000000003";
+    let own = "5b0c2f5e-3c1c-4c43-9d8c-0b6f4a1f8f11";
+    let step = |id: &str, day: &str, deleted: bool| {
+        let at = format!("2026-{day}T00:00:00Z");
+        json!({ "changes": [ { "tbl": "skill_steps", "rows": [
+            { "id": id, "user_id": user_id, "updated_at": at, "deleted_at": deleted.then_some(at) } ] } ] })
+    };
+    for id in [built_in, own] {
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/api/sync/push",
+            Some(&token),
+            Some(step(id, "02-01", true)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let pruned = anabasis_api::sync::prune_tombstones(&state.pool, 0)
+        .await
+        .unwrap();
+    assert_eq!(pruned, 1, "κόβεται μόνο το σκαλί που έφτιαξε ο χρήστης");
+
+    let (_, fresh) = call(
+        &app,
+        "POST",
+        "/api/sync/pull",
+        Some(&token),
+        Some(json!({ "cursor": 0 })),
+    )
+    .await;
+    let rows = fresh["changes"][0]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], built_in);
+    assert!(!rows[0]["deleted_at"].is_null());
+
+    // Ο χρήστης το επαναφέρει αργότερα («διαγραφή όλων»): γράφεται κανονικά.
+    let (_, restored) = call(
+        &app,
+        "POST",
+        "/api/sync/push",
+        Some(&token),
+        Some(step(built_in, "03-01", false)),
+    )
+    .await;
+    assert_eq!(restored["reset_required"], false);
+}
+
 /// Codex audit §3: το LWW συγκρίνει client `updated_at`. Μια συσκευή με μπροστά
 /// ρολόι δεν πρέπει να «κλειδώνει» τη γραμμή με μελλοντικό timestamp — ο server
 /// κόβει (clamp) ό,τι είναι μπροστά από το δικό του ρολόι, ώστε μια μεταγενέστερη

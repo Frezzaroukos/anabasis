@@ -15,6 +15,7 @@ import { useSyncExternalStore } from 'react';
 import { db } from '../db/schema';
 import { getCurrentUserId } from '../db/session';
 import { USER_DATA_TABLES } from '../db/queries';
+import { builtinEdits, isBuiltinId } from '../db/builtins';
 import { dedupeRecords } from '../db/recordDedupe';
 import { mergeRows, updatedAtMs, type AnyRow, type AnyTable } from '../db/uniqueMerge';
 import { api, readStoredAuth, ApiError, NetworkError, type SyncChange } from '../api/client';
@@ -29,18 +30,19 @@ const PULL_LIMIT = 1000;
 const PUSH_BATCH_LIMIT = 2000;
 
 /**
- * Αυξήσου όταν ΠΡΟΣΤΙΘΕΤΑΙ πίνακας στο push set.
+ * Αυξήσου όταν ΠΡΟΣΤΙΘΕΝΤΑΙ γραμμές στο push set.
  *
- * Το κανονικό push στέλνει μόνο ό,τι έχει `updated_at > cutoff`. Ένας πίνακας
- * που μόλις μπήκε στο sync έχει ΥΠΑΡΧΟΥΣΕΣ γραμμές με παλιό `updated_at` — δεν
+ * Το κανονικό push στέλνει μόνο ό,τι έχει `updated_at > cutoff`. Ό,τι μόλις
+ * μπήκε στο sync έχει ΥΠΑΡΧΟΥΣΕΣ γραμμές με παλιό `updated_at` — δεν
  * θα περνούσαν ποτέ το cutoff και το χαρακτηριστικό θα δούλευε μόνο για ό,τι
  * φτιάχνεις από δω και πέρα. Η αλλαγή της έκδοσης κάνει ΜΙΑ φορά push χωρίς
  * cutoff, ώστε τα ήδη υπάρχοντα να προλάβουν.
  *
  * 1 = προστέθηκαν τα `program_days` (η δομή πολλαπλών ημερών).
  * 2 = προστέθηκαν τα `scheduled_sessions` (planner, v19).
+ * 3 = προστέθηκαν οι αλλαγές σε έτοιμες ασκήσεις, σκάλες και δραστηριότητες.
  */
-const PUSH_SCHEMA_VERSION = 2;
+export const PUSH_SCHEMA_VERSION = 3;
 
 /* ─────────── Status store (useSyncExternalStore) ─────────── */
 
@@ -178,6 +180,14 @@ async function collectPushChanges(cutoffIso: string): Promise<SyncChange[]> {
     if (rows.length) changes.push({ tbl: name, rows });
   }
 
+  // Τα έτοιμα εδώ δεν ανήκουν σε κανέναν· στο cloud οι αλλαγές τους είναι του λογαριασμού.
+  for (const [tbl, edits] of Object.entries(await builtinEdits())) {
+    const rows = edits
+      .filter((r) => String(r.updated_at ?? '') > cutoffIso)
+      .map((r) => ({ ...r, user_id: uid }));
+    if (rows.length) changes.push({ tbl, rows });
+  }
+
   // users: το PK είναι `id`, όχι `user_id` — μία μόνο γραμμή, το δικό μου προφίλ.
   // Ο server απαιτεί user_id σε ΚΑΘΕ row (wrong_user αλλιώς), οπότε το
   // εγχέουμε στο wire payload όπως και στα child tables.
@@ -296,6 +306,9 @@ function toWireRow(tbl: string, row: SyncRow, uid: string): SyncRow {
  * ΩΜΑ τοπικά rows του χρήστη, ανά πίνακα, ΧΩΡΙΣ injection — στιγμιότυπο πριν το
  * reset snapshot τα γράψει από πάνω. Ιδιοκτησία: direct-owner μέσω `user_id`,
  * users μέσω PK, παιδιά μέσω γονέα (ίδιο μοτίβο με collectPushChanges).
+ *
+ * Οι έτοιμες γραμμές λείπουν: δεν είναι ποτέ «φαντάσματα», και όσες άλλαξαν τις
+ * στέλνει το επόμενο κανονικό push.
  */
 async function collectOwnedLocalRaw(uid: string): Promise<SyncChange[]> {
   const out: SyncChange[] = [];
@@ -318,7 +331,9 @@ async function collectOwnedLocalRaw(uid: string): Promise<SyncChange[]> {
   const mySkillIds = new Set(
     (await db.skills.where('user_id').equals(uid).toArray()).map((s) => s.id),
   );
-  const steps = (await db.skill_steps.toArray()).filter((s) => mySkillIds.has(s.skill_id));
+  const steps = (await db.skill_steps.toArray()).filter(
+    (s) => mySkillIds.has(s.skill_id) || (isBuiltinId(s.skill_id) && !isBuiltinId(s.id)),
+  );
   if (steps.length) out.push({ tbl: 'skill_steps', rows: steps });
 
   const myProgramIds = new Set(
