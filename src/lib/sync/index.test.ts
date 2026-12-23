@@ -18,7 +18,7 @@ import {
   undoStep,
 } from '../db/queries';
 import { createScheduledSession } from '../db/scheduledSessions';
-import { fullResync, syncNow, whenInitialSyncSettled } from './index';
+import { fullResync, initAutoSync, syncNow, whenInitialSyncSettled } from './index';
 
 /**
  * Sync engine — mocked fetch (vi.stubGlobal). Ελέγχουμε το ΣΥΜΒΟΛΑΙΟ, όχι τον
@@ -967,5 +967,49 @@ describe('whenInitialSyncSettled', () => {
     await syncNow();
     await p;
     expect(settled).toBe(true);
+  });
+});
+
+describe('αυτόματο sync', () => {
+  function lockScreen() {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  it('σετ που γράφτηκε όσο έτρεχε αργός κύκλος φεύγει κι αυτό πριν παγώσει το κινητό', async () => {
+    const workout = await startWorkout();
+    const exercise = (await db.exercises.toArray())[0]!;
+    let answerFirst!: () => void;
+    const slow = new Promise<void>((resolve) => (answerFirst = resolve));
+    const sent: string[] = [];
+    let pushes = 0;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (!String(input).includes('/sync/push')) {
+        return jsonResponse({ changes: [], cursor: 0, has_more: false });
+      }
+      sent.push(String(init?.body));
+      pushes += 1;
+      if (pushes === 1) await slow;
+      return jsonResponse({ cursor: pushes });
+    });
+
+    const stop = initAutoSync();
+    try {
+      await vi.waitFor(() => expect(pushes).toBe(1));
+      const set = await addSet({
+        workout_id: workout.id,
+        exercise_id: exercise.id,
+        weight_kg: 60,
+        bodyweight_kg: null,
+        reps: 5,
+        hold_seconds: null,
+      });
+      lockScreen();
+      answerFirst();
+      await vi.waitFor(() => expect(sent.join()).toContain(set.id));
+    } finally {
+      stop();
+      vi.restoreAllMocks();
+    }
   });
 });

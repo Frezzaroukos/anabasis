@@ -13,7 +13,7 @@ import {
   UnsyncedChangesError,
   watchSession,
 } from './auth';
-import { api, PLAN_REQUIRED_EVENT, readStoredAuth } from './client';
+import { api, AUTH_CHANGED_EVENT, PLAN_REQUIRED_EVENT, readStoredAuth } from './client';
 
 const EMAIL = 'user@example.com';
 const EXPIRED = { allowed: false, level: 'expired', until: '2026-01-01T00:00:00.000Z' } as const;
@@ -138,8 +138,11 @@ describe('αποσύνδεση', () => {
     const { account } = await signIn();
     await queries.startWorkout('strength');
     localStorage.setItem('anabasis.onboarded', '1');
+    const changed = vi.fn();
+    window.addEventListener(AUTH_CHANGED_EVENT, changed);
 
     await logout();
+    window.removeEventListener(AUTH_CHANGED_EVENT, changed);
 
     expect(server.live(account.id, 'workouts')).toHaveLength(1);
     expect(await localWorkouts(account.id)).toBe(0);
@@ -147,6 +150,8 @@ describe('αποσύνδεση', () => {
     expect(readStoredAuth()).toBeNull();
     expect(localStorage.getItem('anabasis.onboarded')).toBeNull();
     expect(window.location.assign).toHaveBeenCalledWith('/login');
+    // Η σελίδα που φεύγει δεν ξαναστήνεται ως «αποσυνδεδεμένη».
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it.each([

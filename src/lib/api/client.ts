@@ -66,24 +66,33 @@ export function readStoredAuth(): StoredAuth | null {
   }
 }
 
-function writeStoredAuth(auth: StoredAuth | null): void {
+function storeAuth(auth: StoredAuth | null): void {
   try {
     if (auth) safeLocalStorage()?.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
     else safeLocalStorage()?.removeItem(AUTH_STORAGE_KEY);
   } catch {
     /* private mode — η session απλά δεν επιζεί reload */
   }
-  globalThis.dispatchEvent?.(new CustomEvent(AUTH_CHANGED_EVENT, { detail: auth }));
 }
 
+/** Αποθηκεύει και ενημερώνει τη σελίδα που είναι ανοιχτή. */
+function changeAuth(auth: StoredAuth | null): void {
+  storeAuth(auth);
+  globalThis.dispatchEvent?.(new Event(AUTH_CHANGED_EVENT));
+}
+
+/**
+ * Σιωπηλά, γιατί αμέσως μετά φορτώνει νέα σελίδα: αλλιώς η τωρινή προλαβαίνει να στήνει
+ * οθόνη σύνδεσης που κόβεται στη μέση.
+ */
 export function clearStoredAuth(): void {
-  writeStoredAuth(null);
+  storeAuth(null);
 }
 
 /** Νέα στοιχεία λογαριασμού από τον server, με την ίδια σύνδεση. */
 export function updateStoredAccount(account: Account): void {
   const auth = readStoredAuth();
-  if (auth) writeStoredAuth({ ...auth, account });
+  if (auth) changeAuth({ ...auth, account });
 }
 
 export class ApiError extends Error {
@@ -192,7 +201,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
       stored &&
       readStoredAuth()?.token === stored.token
     ) {
-      writeStoredAuth(null);
+      changeAuth(null);
     }
     if (code === 'plan_required') globalThis.dispatchEvent?.(new Event(PLAN_REQUIRED_EVENT));
     throw new ApiError(res.status, code, message);
@@ -205,7 +214,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 /** Όλοι οι τρόποι εισόδου καταλήγουν εδώ: ίδια απάντηση, ίδια αποθήκευση. */
 async function signIn(path: string, body: unknown): Promise<SignInResponse> {
   const res = await request<SignInResponse>(path, { method: 'POST', body, isSignIn: true });
-  writeStoredAuth({ token: res.token, account: res.account });
+  changeAuth({ token: res.token, account: res.account });
   return res;
 }
 

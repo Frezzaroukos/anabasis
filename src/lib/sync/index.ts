@@ -574,8 +574,8 @@ let syncChain: Promise<void> = Promise.resolve();
  * Ένας μόνο κύκλος sync τη φορά — και σε σειρά. Χωρίς αυτό, ένα login
  * (fullResync) μπορούσε να τρέξει ΤΑΥΤΟΧΡΟΝΑ με ένα auto-sync (syncNow): και τα
  * δύο έγραφαν cursors και το `finally` του ενός καθάριζε το guard του άλλου →
- * χαμένα/διπλά rows. Τα coalesce ticks (περιοδικό/debounce) απλώς παραλείπονται
- * όσο τρέχει κάτι· το login ΠΟΤΕ δεν παραλείπεται — μπαίνει στην ουρά.
+ * χαμένα/διπλά rows. Όσο τρέχει κάτι, ο περιοδικός έλεγχος παραλείπεται· το
+ * login και οι αλλαγές που περιμένουν μπαίνουν στην ουρά.
  */
 async function runExclusive(
   work: () => Promise<void>,
@@ -605,6 +605,26 @@ export async function syncNow(): Promise<void> {
   }
   if (!canSync()) return;
   return runExclusive(syncNowInner, { coalesce: true });
+}
+
+let sendQueued = false;
+
+/**
+ * Στέλνει ό,τι μόλις γράφτηκε. Κύκλος που τρέχει ήδη μπορεί να μην το πρόλαβε, και
+ * με κακό σήμα κρατά πάνω από ένα λεπτό: τότε ακολουθεί ένας ακόμα, αλλιώς το σετ
+ * θα έμενε μόνο στο κινητό μέχρι την επόμενη αλλαγή.
+ */
+function sendWrites(): void {
+  if (sendQueued) return;
+  sendQueued = true;
+  void runExclusive(
+    async () => {
+      sendQueued = false;
+      // Όσο περίμενε τη σειρά του, μπορεί να έγινε αποσύνδεση.
+      if (isLoggedIn() && canSync()) await syncNowInner();
+    },
+    { coalesce: false },
+  );
 }
 
 async function syncNowInner(): Promise<void> {
@@ -765,7 +785,7 @@ export function notifyLocalWrite(): void {
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     debounceTimer = null;
-    void syncNow();
+    sendWrites();
   }, WRITE_DEBOUNCE_MS);
 }
 
@@ -796,7 +816,7 @@ function onVisibilityChange(): void {
   } else if (debounceTimer) {
     clearTimeout(debounceTimer);
     debounceTimer = null;
-    void syncNow();
+    sendWrites();
   }
 }
 
