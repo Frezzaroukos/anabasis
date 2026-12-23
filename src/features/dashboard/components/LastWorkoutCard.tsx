@@ -6,6 +6,7 @@ import { db } from '@/lib/db';
 import { listActivities, listCompletedWorkouts } from '@/lib/db/queries';
 import { SectionTitle } from '@/components/ui/Section';
 import { relativeDayLabel } from './relativeDay';
+import { formatNumber } from '@/lib/number';
 
 /**
  * Η τελευταία ολοκληρωμένη προπόνηση, καρφιτσωμένη στη ζώνη «σήμερα».
@@ -40,6 +41,7 @@ export function LastWorkoutCard() {
   const mins = last.duration_seconds != null ? Math.round(last.duration_seconds / 60) : null;
   const meta = [
     when,
+    last.distance_km != null ? `${formatNumber(last.distance_km)} km` : null,
     mins != null && mins > 0 ? `${mins}′` : null,
     setCount ? `${setCount} ${t('history.totalSets')}` : null,
   ]

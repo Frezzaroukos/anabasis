@@ -545,6 +545,11 @@ h1 em {
   color: var(--soft);
   font-size: 0.95rem;
 }
+
+/* Πιο ψηλός στόχος για το δάχτυλο, χωρίς να αλλάζει η απόσταση των γραμμών. */
+.terms a {
+  padding-block: 0.4em;
+}
 @media (min-width: 760px) {
   .pricing ul {
     grid-template-columns: 1fr 1fr;

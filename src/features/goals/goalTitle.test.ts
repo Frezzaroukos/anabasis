@@ -85,3 +85,17 @@ describe('goalTitle — μονάδα βάρους (audit #11)', () => {
     expect(title).toContain('kg');
   });
 });
+
+describe('goalTitle: ποσό και περίοδος', () => {
+  const title = (metric: 'sessions' | 'sets' | 'reps', target: number, period: 'week' | 'all') =>
+    goalTitle(t, { metric, target, period, activity_key: null, exercise_id: null });
+
+  it('ενικός και πληθυντικός', () => {
+    expect(title('sessions', 1, 'week')).toBe('1 session / week');
+    expect(title('sessions', 4, 'week')).toBe('4 sessions / week');
+  });
+
+  it('χωρίς περίοδο γράφει «συνολικά», όχι «ανά»', () => {
+    expect(title('reps', 1000, 'all')).toBe('1000 reps in total');
+  });
+});

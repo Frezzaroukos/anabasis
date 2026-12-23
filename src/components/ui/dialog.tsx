@@ -10,6 +10,8 @@ interface ConfirmDialogProps {
   open: boolean;
   title: React.ReactNode;
   description?: React.ReactNode;
+  /** Πεδίο που συμπληρώνεται πριν από την επιβεβαίωση. */
+  children?: React.ReactNode;
   confirmLabel: React.ReactNode;
   cancelLabel: React.ReactNode;
   destructive?: boolean;
@@ -21,6 +23,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
+  children,
   confirmLabel,
   cancelLabel,
   destructive,
@@ -65,7 +68,7 @@ export function ConfirmDialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`relative z-10 w-full max-w-sm rounded-xl border border-border/60 bg-elevated p-5 shadow-elevated-lg duration-200 focus:outline-hidden ${
+        className={`relative z-10 w-full max-w-sm rounded-xl border border-border/60 bg-elevated p-5 shadow-elevated-lg [--field:var(--background)] duration-200 focus:outline-hidden ${
           closing
             ? 'animate-out fade-out-0 zoom-out-95 motion-reduce:animate-none'
             : 'animate-in fade-in zoom-in-95 motion-reduce:animate-none'
@@ -77,6 +80,7 @@ export function ConfirmDialog({
         {shown.description != null && (
           <p className="mt-2 text-sm text-muted-foreground">{shown.description}</p>
         )}
+        {children != null && <div className="mt-4">{children}</div>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onCancel}>
             {cancelLabel}

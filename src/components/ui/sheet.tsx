@@ -63,7 +63,7 @@ export function BottomSheet({
         tabIndex={-1}
         style={keyboard > 0 ? { maxHeight: 'calc(100% - 0.5rem)' } : undefined}
         className={cn(
-          'rounded-t-3xl border-t border-border/60 bg-elevated shadow-elevated-lg',
+          'rounded-t-3xl border-t border-border/60 bg-elevated shadow-elevated-lg [--field:var(--background)]',
           'relative z-10 mt-auto flex max-h-[92dvh] w-full landscape:max-h-[94dvh] flex-col safe-bottom',
           'md:mt-0 md:max-h-[86dvh] md:max-w-2xl md:rounded-2xl md:border',
           closing

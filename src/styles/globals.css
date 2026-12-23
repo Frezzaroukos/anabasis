@@ -57,6 +57,9 @@
     --card: 0 0% 100%;
     --card-foreground: 240 7% 12%;
     --elevated: 240 8% 96%;
+    /* Τα πεδία: γκρι πάνω σε λευκή σελίδα· μέσα σε γκρι παράθυρο (sheet, dialog) λευκά. */
+    --field: var(--elevated);
+    --shadow: 240 7% 12%;
 
     /* violet default — καθαρή δράση πάνω σε λευκό */
     --primary: 264 85% 58%;
@@ -109,6 +112,8 @@
     --card: 240 9% 11%;
     --card-foreground: 240 10% 95%;
     --elevated: 240 8% 16%;
+    /* Μαύρη: με το χρώμα των γραμμάτων η σκιά γινόταν άσπρη λάμψη κάτω από τις κάρτες. */
+    --shadow: 0 0% 0%;
 
     /* violet default — φωτεινό, καθαρό, χωρίς να «καίει» */
     --primary: 264 100% 70%;
@@ -230,12 +235,12 @@
   .shadow-elevated {
     box-shadow:
       0 1px 0 0 hsl(var(--foreground) / 0.03),
-      0 10px 28px -18px hsl(var(--foreground) / 0.35);
+      0 10px 28px -18px hsl(var(--shadow) / 0.35);
   }
   .shadow-elevated-lg {
     box-shadow:
       0 1px 0 0 hsl(var(--foreground) / 0.04),
-      0 24px 60px -20px hsl(var(--foreground) / 0.45);
+      0 24px 60px -20px hsl(var(--shadow) / 0.45);
   }
 
   /*

@@ -1,119 +1,91 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useSyncExternalStore } from 'react';
 
 /**
- * Χειροκίνητο χρονόμετρο προπόνησης — ο χρήστης το ΞΕΚΙΝΑ και το ΣΤΑΜΑΤΑ με τη
- * θέλησή του (όχι auto-count από τη στιγμή που άνοιξε η συνεδρία). Ο
- * συσσωρευμένος χρόνος γίνεται η ΤΙΜΙΑ διάρκεια της προπόνησης (μόνο ο χρόνος που
- * όντως μετρούσες, όχι wall-clock με το κινητό στην τσέπη).
+ * Το χρονόμετρο της προπόνησης: το ξεκινά και το σταματά ο χρήστης, δεν τρέχει
+ * μόνο του. Ό,τι μέτρησε γίνεται η διάρκεια της προπόνησης.
  *
- * State persist σε localStorage ανά workout id → επιβιώνει reload/κλείσιμο tab.
- * Shape: { acc: ms συσσωρευμένα όσο ήταν σε παύση, since: ms epoch αν τρέχει τώρα }.
+ * Μία τιμή ανά προπόνηση, στο localStorage, ώστε να επιβιώνει από κλείσιμο. Τη
+ * διαβάζουν μαζί το κουμπί στην κεφαλίδα και η φόρμα του τρεξίματος.
  */
-interface SwState {
+interface Stopwatch {
+  /** ms που μετρήθηκαν ως την τελευταία παύση. */
   acc: number;
+  /** epoch ms της τελευταίας εκκίνησης, ή null όταν είναι σταματημένο. */
   since: number | null;
 }
 
 const KEY = (id: string) => `anabasis.stopwatch.${id}`;
+const listeners = new Set<() => void>();
+/** Για όσο δεν υπάρχει localStorage. */
+const memory = new Map<string, string>();
 
-function read(id: string): SwState {
+function load(id: string): string | null {
   try {
-    const raw = globalThis.localStorage?.getItem(KEY(id));
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<SwState>;
-      return { acc: Number(p.acc) || 0, since: typeof p.since === 'number' ? p.since : null };
-    }
+    if (globalThis.localStorage) return globalThis.localStorage.getItem(KEY(id));
   } catch {
-    /* private mode / corrupt */
+    /* κλειδωμένο localStorage */
   }
-  return { acc: 0, since: null };
+  return memory.get(id) ?? null;
 }
 
-function write(id: string, s: SwState): void {
+function save(id: string, state: Stopwatch | null): void {
+  const raw = state && JSON.stringify(state);
+  if (raw) memory.set(id, raw);
+  else memory.delete(id);
   try {
-    globalThis.localStorage?.setItem(KEY(id), JSON.stringify(s));
+    if (raw) globalThis.localStorage?.setItem(KEY(id), raw);
+    else globalThis.localStorage?.removeItem(KEY(id));
   } catch {
-    /* noop */
+    /* μένει στη μνήμη */
+  }
+  for (const notify of listeners) notify();
+}
+
+function parse(raw: string | null): Stopwatch {
+  try {
+    const { acc, since } = JSON.parse(raw ?? '{}') as Partial<Stopwatch>;
+    return { acc: Number(acc) || 0, since: typeof since === 'number' ? since : null };
+  } catch {
+    return { acc: 0, since: null };
   }
 }
 
-function elapsedMs(s: SwState): number {
-  return s.acc + (s.since != null ? Math.max(0, Date.now() - s.since) : 0);
-}
+const elapsed = ({ acc, since }: Stopwatch) =>
+  acc + (since == null ? 0 : Math.max(0, Date.now() - since));
+const toSeconds = (state: Stopwatch) => Math.round(elapsed(state) / 1000);
 
-/** Για το endWorkout: πόσα δευτερόλεπτα μέτρησε ο χρήστης (0 αν δεν το άγγιξε). */
+/** Πόσα δευτερόλεπτα μέτρησε ο χρήστης· 0 αν δεν το άγγιξε. */
 export function readStopwatchSeconds(id: string): number {
-  return Math.round(elapsedMs(read(id)) / 1000);
+  return toSeconds(parse(load(id)));
+}
+
+/** Ο χρόνος που έγραψε ο χρήστης με το χέρι, σαν να τον είχε μετρήσει. */
+export function setStopwatch(id: string, seconds: number): void {
+  save(id, { acc: seconds * 1000, since: null });
 }
 
 export function clearStopwatch(id: string): void {
-  try {
-    globalThis.localStorage?.removeItem(KEY(id));
-  } catch {
-    /* noop */
-  }
+  save(id, null);
 }
 
-export interface ManualStopwatch {
-  seconds: number;
-  running: boolean;
-  /** ξεκίνα/σταμάτα (παύση) */
-  toggle: () => void;
-  reset: () => void;
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => void listeners.delete(notify);
 }
 
-export function useManualStopwatch(workoutId: string): ManualStopwatch {
-  const [state, setState] = useState<SwState>(() => read(workoutId));
-  const [tick, setTick] = useState(0);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+export function useManualStopwatch(id: string) {
+  const state = parse(useSyncExternalStore(subscribe, () => load(id)));
+  const running = state.since != null;
+  const [, tick] = useReducer((n: number) => n + 1, 0);
 
-  // Ξαναδιάβασε όταν αλλάζει η προπόνηση (π.χ. νέα συνεδρία στο ίδιο view).
   useEffect(() => {
-    setState(read(workoutId));
-  }, [workoutId]);
+    if (!running) return;
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [running]);
 
-  // Tick κάθε δευτερόλεπτο ΜΟΝΟ όσο τρέχει — re-render για ζωντανό μετρητή.
-  // Χρησιμοποιούμε ref για το interval και toggle state αντί για force counter που
-  // μεγαλώνει απεριόριστα.
-  useEffect(() => {
-    if (state.since == null) {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      return;
-    }
-    const t = setInterval(() => setTick((n) => n + 1), 1000);
-    intervalRef.current = t;
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
-  }, [state.since]);
+  const toggle = () =>
+    save(id, running ? { acc: elapsed(state), since: null } : { acc: state.acc, since: Date.now() });
 
-  const toggle = useCallback(() => {
-    setState((s) => {
-      const next: SwState =
-        s.since == null
-          ? { acc: s.acc, since: Date.now() } // start/resume
-          : { acc: s.acc + Math.max(0, Date.now() - s.since), since: null }; // pause
-      write(workoutId, next);
-      return next;
-    });
-  }, [workoutId]);
-
-  const reset = useCallback(() => {
-    const next: SwState = { acc: 0, since: null };
-    write(workoutId, next);
-    setState(next);
-  }, [workoutId]);
-
-  return {
-    seconds: Math.round(elapsedMs(state) / 1000) + 0 * tick,
-    running: state.since != null,
-    toggle,
-    reset,
-  };
+  return { seconds: toSeconds(state), running, toggle };
 }

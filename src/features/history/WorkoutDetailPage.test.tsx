@@ -6,7 +6,14 @@ import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
 import { db } from '@/lib/db';
 import { setCurrentUserId } from '@/lib/db/session';
-import { addSet, endWorkout, localDay, startWorkout } from '@/lib/db/queries';
+import {
+  addSet,
+  endWorkout,
+  localDay,
+  startWorkout,
+  updateWorkoutDistance,
+  updateWorkoutMeta,
+} from '@/lib/db/queries';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
 import { WorkoutDetailPage } from './WorkoutDetailPage';
 import { ToastProvider } from '@/components/ui/toast';
@@ -353,5 +360,25 @@ describe('WorkoutDetailPage — batch weight, duplicate, date move', () => {
       const copySets = await db.sets.where('workout_id').equals(copies[0]!.id).toArray();
       expect(copySets).toHaveLength(1);
     });
+  });
+});
+
+describe('WorkoutDetailPage — προπόνηση χωρίς σετ', () => {
+  it('δείχνει απόσταση, ρυθμό, διάρκεια και πώς ένιωσες, χωρίς τίποτα για ασκήσεις', async () => {
+    const w = await startWorkout('run', '2026-11-18', null, null, 'Morning run');
+    await updateWorkoutDistance(w.id, 5.5);
+    await updateWorkoutMeta(w.id, { feel: 4 });
+    await endWorkout(w.id, 26 * 60 + 30);
+    renderDetail(w.id);
+
+    const value = async (label: string) =>
+      (await screen.findByText(label, { selector: 'dt' })).nextElementSibling!.textContent;
+    expect(await value(en.progress.distance)).toBe('5.5 km');
+    expect(await value(en.workout.pace)).toBe('4:49/km');
+    expect(await value(en.workout.duration)).toBe('26:30');
+    expect(screen.getByText(new RegExp(en.workout.feelScale[4]))).toBeTruthy();
+    expect(screen.queryByText(en.history.totalSets)).toBeNull();
+    expect(screen.queryByText(en.workout.noExercises)).toBeNull();
+    expect(screen.queryByRole('button', { name: en.history.addExercise })).toBeNull();
   });
 });

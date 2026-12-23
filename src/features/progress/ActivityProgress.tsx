@@ -10,6 +10,7 @@ import {
   CHART_RANGE_DAYS,
   type ChartRangeKey,
 } from '@/components/charts/timeRange';
+import { formatNumber } from '@/lib/number';
 
 const ActivityProgressBody = lazy(() => import('./ActivityProgress.body'));
 
@@ -93,7 +94,7 @@ export function ActivityProgress() {
             {prs.get('longest_distance') && (
               <span className="rounded-full bg-gold/10 px-2.5 py-1 text-gold-strong">
                 ★ {t('progress.longestDistance')}:{' '}
-                <span className="font-mono tabular-nums">{prs.get('longest_distance')!.value} km</span>
+                <span className="font-mono tabular-nums">{formatNumber(prs.get('longest_distance')!.value)} km</span>
               </span>
             )}
             {prs.get('fastest_pace') && (

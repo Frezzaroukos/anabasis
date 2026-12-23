@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { BottomSheet } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { countProgramDayExercises } from '@/lib/db/schedule';
+import { activityInTitle } from '@/lib/activityName';
 import {
   listScheduledSessions,
   startScheduledSession,
@@ -39,6 +40,7 @@ import {
 import { DayWorkoutRow } from './components/DayWorkoutRow';
 import { DOT_SIZE_CLASS, dotSizeOf, parseDayKey, weekAdherenceTint } from './calendarMath';
 import { formatDay } from '@/lib/format';
+import { formatNumber } from '@/lib/number';
 
 /**
  * Τα χρώματα/σύμβολα ΔΕΝ είναι πια hardcoded — έρχονται από τον πίνακα
@@ -163,8 +165,8 @@ export function CalendarPage() {
   /**
    * Ad-hoc = ελεύθερο κείμενο, όχι επιλογή από 5 προκαθορισμένες
    * δραστηριότητες (owner feedback: «να μπορεί να το γράψει όπως επιθυμεί»).
-   * Ό,τι γράψει γίνεται κατευθείαν το label της προπόνησης· η δραστηριότητα
-   * μένει γενική (strength) — δεν υπάρχει κατηγοριοποίηση εδώ, μόνο κείμενο.
+   * Ό,τι γράψει γίνεται το όνομα της προπόνησης. Αν ξεκινά με το όνομα μιας
+   * δραστηριότητας («τρέξιμο»), ανοίγει εκείνη, με χρόνο και απόσταση αντί για σετ.
    */
   const onSubmitAdHoc = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,7 +179,7 @@ export function CalendarPage() {
     setStarting(true);
     try {
       const result = await startAdHocWorkout(
-        'strength',
+        activityInTitle(label, activities)?.key ?? 'strength',
         selected === today ? undefined : selected,
         label,
       );
@@ -880,7 +882,7 @@ export function CalendarPage() {
                   [
                     w.durationSeconds ? formatHMS(w.durationSeconds) : null,
                     w.sets ? `${w.sets} ${t('history.totalSets')}` : null,
-                    w.distanceKm ? `${w.distanceKm} km` : null,
+                    w.distanceKm ? `${formatNumber(w.distanceKm)} km` : null,
                   ]
                     .filter(Boolean)
                     .join(' · ') || '—'
@@ -1055,7 +1057,7 @@ export function CalendarPage() {
               <Input
                 value={adHocLabel}
                 onChange={(e) => setAdHocLabel(e.target.value)}
-                placeholder={t('workout.typePlaceholder')}
+                placeholder={t('calendar.adHocPlaceholder')}
                 className="h-11 flex-1"
               />
               <button

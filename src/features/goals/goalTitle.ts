@@ -32,6 +32,8 @@ export function goalTitle(
 ): string {
   const weightUnit = names.weightUnit ?? 'kg';
   const dispWeight = (kg: number) => toDisplayWeight(kg, weightUnit);
+  const perPeriod = (amount: string) =>
+    `${amount}${goal.period === 'all' ? ' ' : ' / '}${t(`goals.period.${goal.period}`)}`;
 
   // Milestone skill goal: «Κατέκτησε το Front Lever» — χωρίς περίοδο, το
   // ζητούμενο είναι το skill, όχι ένας ρυθμός.
@@ -64,7 +66,7 @@ export function goalTitle(
   // + περίοδος (πλέον windowed σαν κάθε metric).
   if (goal.metric === 'custom') {
     const name = names.custom ?? t('goals.metric.custom');
-    return `${name} · ${goal.target} / ${t(`goals.period.${goal.period}`)}`;
+    return perPeriod(`${name} · ${goal.target}`);
   }
 
   // Ο όγκος αποθηκεύεται σε kg· ο τίτλος τον δείχνει στη μονάδα του χρήστη
@@ -72,8 +74,7 @@ export function goalTitle(
   if (goal.metric === 'volume_kg') {
     const amount = `${dispWeight(goal.target)} ${weightUnit}`;
     const scope = names.exercise ?? names.activity ?? null;
-    const withScope = scope ? `${amount} · ${scope}` : amount;
-    return `${withScope} / ${t(`goals.period.${goal.period}`)}`;
+    return perPeriod(scope ? `${amount} · ${scope}` : amount);
   }
 
   const unit = METRIC_UNIT[goal.metric];
@@ -82,11 +83,9 @@ export function goalTitle(
   // θα ήταν πλεονασμός. Χωρίς μονάδα, τη λέξη τη χρειαζόμαστε («4 προπονήσεις»).
   const amount = unit
     ? `${goal.target} ${unit}`
-    : `${goal.target} ${t(`goals.metric.${goal.metric}`).toLowerCase()}`;
+    : t(`goals.amount.${goal.metric}`, { count: goal.target });
 
   // Το εύρος μπαίνει μόνο όταν περιορίζει κάτι — «όλα» δεν αξίζει λέξη.
   const scope = names.exercise ?? names.activity ?? null;
-  const withScope = scope ? `${amount} · ${scope}` : amount;
-
-  return `${withScope} / ${t(`goals.period.${goal.period}`)}`;
+  return perPeriod(scope ? `${amount} · ${scope}` : amount);
 }

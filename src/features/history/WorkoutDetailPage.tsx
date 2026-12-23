@@ -15,11 +15,14 @@ import {
 import { restoreExerciseInWorkout } from '@/lib/db/workoutRestore';
 import { formatHMS } from '@/hooks/useSessionTimer';
 import { useAppSettings } from '@/hooks/useAppSettings';
+import { FEEL_FACE } from '@/lib/domain/feel';
 import { formatDay } from '@/lib/format';
+import { formatNumber } from '@/lib/number';
 import { formatWeight } from '@/lib/units';
 import { moveItem } from '@/lib/utils';
 import { AddExerciseSheet } from '@/features/workout/components/AddExerciseSheet';
 import { QuickPasteWorkoutSheet } from '@/features/workout/components/QuickPasteWorkoutSheet';
+import { formatPaceMinPerKm, isSetLoggedActivity } from '@/features/workout/utils';
 import type { Exercise } from '@/lib/db/types';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
@@ -87,8 +90,11 @@ export function WorkoutDetailPage() {
     );
   }
 
-  const { workout, activityLabel, exercises, totalVolume, totalSets, prs } = detail;
-  const title = workout.workout_type ?? activityLabel;
+  const { workout, activity, exercises, totalVolume, totalSets, prs } = detail;
+  const title = workout.workout_type ?? activity?.label ?? workout.activity_kind;
+  // Ένα τρέξιμο δεν έχει ασκήσεις, εκτός αν γράφτηκαν σετ και άλλαξε μετά το είδος.
+  const withSets = isSetLoggedActivity(activity, workout.activity_kind) || totalSets > 0;
+  const { distance_km: km, duration_seconds: seconds, feel } = workout;
   // Μία λίστα με το ίδιο key πριν και μετά το πρώτο σετ: η φόρμα μένει ανοιχτή
   // για το δεύτερο.
   const entries: HistoryEntry[] = [
@@ -128,7 +134,10 @@ export function WorkoutDetailPage() {
     <div className="space-y-6">
       <header>
         <h1 className="break-words font-display text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{formatDay(workout.started_at, 'long')}</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {formatDay(workout.started_at, 'long')}
+          {feel && ` · ${FEEL_FACE[feel]} ${t(`workout.feelScale.${feel}`)}`}
+        </p>
         <div className="mt-4 grid grid-cols-3 gap-2">
           <Tile
             Icon={Repeat}
@@ -151,22 +160,33 @@ export function WorkoutDetailPage() {
         </div>
       </header>
 
-      <dl className="grid grid-cols-3 gap-2 text-center">
-        <Stat label={t('history.totalSets')} value={String(totalSets)} />
-        <Stat
-          label={t('history.volume')}
-          value={totalVolume > 0 ? formatWeight(totalVolume, unit, { granularity: 'computed' }) : '—'}
-        />
-        <Stat
-          label={t('workout.duration')}
-          value={workout.duration_seconds ? formatHMS(workout.duration_seconds) : '—'}
-        />
+      <dl className="grid auto-cols-fr grid-flow-col gap-2 text-center">
+        {withSets && (
+          <>
+            <Stat label={t('history.totalSets')} value={String(totalSets)} />
+            <Stat
+              label={t('history.volume')}
+              value={
+                totalVolume > 0 ? formatWeight(totalVolume, unit, { granularity: 'computed' }) : '—'
+              }
+            />
+          </>
+        )}
+        {km != null && (
+          <>
+            <Stat label={t('progress.distance')} value={`${formatNumber(km)} km`} />
+            {!withSets && (
+              <Stat label={t('workout.pace')} value={formatPaceMinPerKm(seconds ?? 0, km) ?? '—'} />
+            )}
+          </>
+        )}
+        <Stat label={t('workout.duration')} value={seconds ? formatHMS(seconds) : '—'} />
       </dl>
 
       <WorkoutRecords records={prs} exercises={exercises} fallbackName={title} unit={unit} />
 
       {reordering && <ReorderBar onDone={() => setReordering(false)} />}
-      {entries.length === 0 ? (
+      {!withSets ? null : entries.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
           {t('workout.noExercises')}
         </p>
@@ -211,16 +231,18 @@ export function WorkoutDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        <Button variant="outline" onClick={() => setSheet('addExercise')}>
-          <Plus className="h-4 w-4" aria-hidden />
-          {t('history.addExercise')}
-        </Button>
-        <Button variant="outline" onClick={() => setSheet('paste')}>
-          <ClipboardPaste className="h-4 w-4" aria-hidden />
-          {t('workout.pasteNotes')}
-        </Button>
-      </div>
+      {withSets && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button variant="outline" onClick={() => setSheet('addExercise')}>
+            <Plus className="h-4 w-4" aria-hidden />
+            {t('history.addExercise')}
+          </Button>
+          <Button variant="outline" onClick={() => setSheet('paste')}>
+            <ClipboardPaste className="h-4 w-4" aria-hidden />
+            {t('workout.pasteNotes')}
+          </Button>
+        </div>
+      )}
 
       {workout.notes && (
         <Card>

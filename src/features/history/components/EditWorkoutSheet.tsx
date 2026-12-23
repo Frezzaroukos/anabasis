@@ -25,9 +25,8 @@ import { ActivityChip } from '@/components/ActivityChip';
 import { useToast } from '@/components/ui/toast-context';
 import { formatDurationInput, parseDurationInput } from '@/features/activities/duration';
 import { formatPaceMinPerKm } from '@/features/workout/utils';
-
-/** Λογικό όριο απόστασης — ίδιο με τον logger (ActivityLogForm). */
-const MAX_DISTANCE_KM = 1000;
+import { FeelPicker } from '@/components/FeelPicker';
+import { parseDistanceKm } from '@/features/activities/distance';
 
 /**
  * Διόρθωση μιας καταγεγραμμένης προπόνησης.
@@ -60,6 +59,7 @@ export function EditWorkoutSheet({
   const [endTime, setEndTime] = useState('');
   const [durationText, setDurationText] = useState('');
   const [distanceText, setDistanceText] = useState('');
+  const [feel, setFeel] = useState(workout.feel);
   const [notes, setNotes] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [timeError, setTimeError] = useState(false);
@@ -72,16 +72,7 @@ export function EditWorkoutSheet({
     ? selectedActivity.tracks_distance
     : kind === 'run' || kind === 'cycling' || kind === 'swim';
 
-  // Απόσταση: δέχεται κόμμα ή τελεία. null = κενό, invalid = μη-θετικό/υπερβολικό.
-  const distanceParsed = (() => {
-    const raw = distanceText.trim();
-    if (!raw) return { value: null as number | null, invalid: false };
-    const km = Number(raw.replace(',', '.'));
-    if (!Number.isFinite(km) || km <= 0 || km > MAX_DISTANCE_KM) {
-      return { value: null as number | null, invalid: true };
-    }
-    return { value: km, invalid: false };
-  })();
+  const distanceParsed = parseDistanceKm(distanceText);
 
   const hhmm = (iso: string | null): string => {
     if (!iso) return '';
@@ -100,6 +91,7 @@ export function EditWorkoutSheet({
       workout.duration_seconds != null ? formatDurationInput(workout.duration_seconds) : '',
     );
     setDistanceText(workout.distance_km != null ? String(workout.distance_km) : '');
+    setFeel(workout.feel);
     setNotes(workout.notes ?? '');
     setConfirmingDelete(false);
     setTimeError(false);
@@ -166,6 +158,7 @@ export function EditWorkoutSheet({
         await updateWorkoutDistance(workout.id, nextDist);
       }
     }
+    if (workout.feel !== feel) await updateWorkoutMeta(workout.id, { feel });
     if ((workout.notes ?? '') !== notes.trim()) {
       await updateWorkoutMeta(workout.id, { notes: notes.trim() || null });
     }
@@ -291,6 +284,10 @@ export function EditWorkoutSheet({
             {t('workout.pace')}: <span className="font-mono tabular-nums">{pace}</span>
           </p>
         )}
+
+        <FieldGroup label={t('workout.feel')}>
+          <FeelPicker value={feel} onChange={setFeel} />
+        </FieldGroup>
 
         <Field label={t('history.workoutNotes')}>
           <Textarea

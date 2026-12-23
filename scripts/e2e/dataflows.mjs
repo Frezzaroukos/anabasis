@@ -8,7 +8,8 @@
  *
  * Ροές: (1) προπόνηση 2 ασκήσεων × 3 σετ → ιστορικό, (2) edit βάρους → reload,
  * (3) delete σετ → undo, (4) delete προπόνησης → εξαφανίζεται, (5) σώμα
- * add/edit/delete, (6) planned σήμερα → Start από αρχική, (7) CSV export.
+ * add/edit/delete, (6) planned σήμερα → Start από αρχική, (7) CSV export,
+ * (8) τρέξιμο από τον ελεύθερο τίτλο → απόσταση, ρυθμός, διάρκεια.
  *
  * Usage: node scripts/e2e/dataflows.mjs
  */
@@ -67,7 +68,8 @@ async function flowWorkout(page, state, run) {
   await logSets(page, 'Bench Press', [[40, 5], [45, 5], [50, 5]]);
   await checkOverflow(page, 'active workout');
 
-  await finishWorkout(page);
+  await finishWorkout(page, { feel: 'Strong' });
+  await expectText(page, '💪 Strong');
   await goto(page, '/history');
   await expectText(page, state.workoutTitle);
   await checkOverflow(page, 'history');
@@ -195,6 +197,28 @@ async function flowCsv(page) {
   return `workouts ${workoutLines.length - 1} rows; sets ${setLines.length - 1} rows`;
 }
 
+async function flowRun(page) {
+  await startWorkout(page, baseUrl, 'Run by the sea');
+  await page.getByLabel('Distance (km)').fill('5,5');
+  await page.getByLabel('Duration').fill('26:30');
+  await expectText(page, 'Pace: 4:49/km');
+  await page.getByRole('button', { name: 'Okay', exact: true }).click();
+  await finishWorkout(page);
+  for (const text of ['5.5 km', '4:49/km', '26:30', '😐 Okay']) await expectText(page, text);
+  if (await page.getByRole('button', { name: 'Add exercise' }).count()) {
+    throw new Error('a run offers exercises');
+  }
+  await checkOverflow(page, 'run detail');
+
+  // Χωρίς διάρκεια δεν επινοείται ρυθμός, άρα ούτε ρεκόρ.
+  await startWorkout(page, baseUrl, 'Run without a watch');
+  await page.getByLabel('Distance (km)').fill('4');
+  await finishWorkout(page);
+  await expectText(page, '4 km');
+  if (await page.getByText(/\d\/km/).count()) throw new Error('pace without a duration');
+  return 'run by name: 5.5 km in 26:30; no invented pace without a time';
+}
+
 // ───────────────────────── runner ─────────────────────────
 
 async function shot(page, run, slug, ok) {
@@ -227,6 +251,7 @@ const STEPS = [
   ['5-body', '5. body weight add → edit → delete', flowBody],
   ['6-planner-start', '6. planner today → Start from home', flowPlanner],
   ['7-csv', '7. CSV export has rows', flowCsv],
+  ['8-run', '8. run from the free title → distance, pace, time', flowRun],
 ];
 
 async function runOnce(run) {

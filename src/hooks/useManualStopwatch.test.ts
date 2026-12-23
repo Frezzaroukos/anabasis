@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { readStopwatchSeconds, clearStopwatch } from './useManualStopwatch';
+import { act, renderHook } from '@testing-library/react';
+import {
+  clearStopwatch,
+  readStopwatchSeconds,
+  setStopwatch,
+  useManualStopwatch,
+} from './useManualStopwatch';
 
 // Node 26+ ορίζει δικό του (πειραματικό) global localStorage που σκιάζει το
 // jsdom's· in-memory polyfill ώστε το test να είναι deterministic (ίδιο pattern
@@ -49,6 +55,25 @@ describe('useManualStopwatch persistence', () => {
     clearStopwatch('w1');
     expect(readStopwatchSeconds('w1')).toBe(0);
     expect(localStorage.getItem(KEY('w1'))).toBeNull();
+  });
+
+  it('είναι ένα: ό,τι αλλάζει στη μία πλευρά το βλέπει και η άλλη', () => {
+    vi.useFakeTimers();
+    const header = renderHook(() => useManualStopwatch('w1'));
+    const form = renderHook(() => useManualStopwatch('w1'));
+
+    act(() => header.result.current.toggle());
+    expect(form.result.current.running).toBe(true);
+    act(() => vi.advanceTimersByTime(90_000));
+    expect(form.result.current.seconds).toBe(90);
+
+    act(() => header.result.current.toggle());
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(form.result.current.seconds).toBe(90);
+    expect(readStopwatchSeconds('w1')).toBe(90);
+
+    act(() => setStopwatch('w1', 1500));
+    expect(header.result.current).toMatchObject({ seconds: 1500, running: false });
   });
 
   it('corrupt JSON → 0 (καμία εξαίρεση)', () => {

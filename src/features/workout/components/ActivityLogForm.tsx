@@ -1,137 +1,85 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Field, FieldGroup, Input, Textarea } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
-import { queries } from '@/lib/db';
-import { setWorkoutDuration, updateWorkoutDistance } from '@/lib/db/queries';
-import { clearStopwatch } from '@/hooks/useManualStopwatch';
-import { formatDurationInput, parseDurationInput } from '@/features/activities/duration';
-import type { SessionFeel, Workout } from '@/lib/db/types';
-import { useSessionTimer } from '@/hooks/useSessionTimer';
-import { isDistanceTrackedActivity, formatPaceMinPerKm } from '../utils';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { getActivity } from '@/lib/db/queries';
+import { FeelPicker } from '@/components/FeelPicker';
+import { Field, FieldGroup, Input, Textarea } from '@/components/ui/input';
+import { parseDistanceKm } from '@/features/activities/distance';
+import { formatDurationInput, parseDurationInput } from '@/features/activities/duration';
+import { clearStopwatch, setStopwatch, useManualStopwatch } from '@/hooks/useManualStopwatch';
+import { formatHMS, useSessionTimer } from '@/hooks/useSessionTimer';
+import {
+  getActivity,
+  localDay,
+  setWorkoutDuration,
+  updateWorkoutDistance,
+  updateWorkoutMeta,
+} from '@/lib/db/queries';
+import type { Workout } from '@/lib/db/types';
+import { isStillTraining } from '@/lib/domain/workoutSession';
+import { formatPaceMinPerKm, isDistanceTrackedActivity } from '../utils';
 
-interface ActivityLogFormProps {
-  workout: Workout;
-}
+/** Κάτω από τόσο, η φόρμα είναι απλώς ανοιχτή· δεν έγινε προπόνηση μέσα σε αυτό. */
+const MIN_OPEN_SECONDS = 5 * 60;
 
-const FEELS: SessionFeel[] = [1, 2, 3, 4, 5];
-const MAX_DISTANCE_KM = 1000;
-
-/**
- * Το endWorkout διαβάζει το manual stopwatch από localStorage. Γράφουμε την
- * ίδια μορφή ώστε μια χειροκίνητη διάρκεια να μην αντικατασταθεί από wall-clock
- * όταν πατηθεί «Save workout». Το format ζει στο useManualStopwatch.
- */
-function writeManualDuration(workoutId: string, seconds: number): void {
-  try {
-    globalThis.localStorage?.setItem(
-      `anabasis.stopwatch.${workoutId}`,
-      JSON.stringify({ acc: seconds * 1000, since: null }),
-    );
-  } catch {
-    /* private mode */
-  }
-}
-
-/**
- * Logger για δραστηριότητες χωρίς σετ (run/basketball/cycling/swim/mobility/
- * other) — διάρκεια (ζωντανό timer, ήδη στο header), προαιρετική απόσταση
- * με παράγωγο ρυθμό, feel και σημειώσεις.
- */
-export function ActivityLogForm({ workout }: ActivityLogFormProps) {
+/** Καταγραφή χωρίς σετ (τρέξιμο, μπάσκετ, κολύμπι): απόσταση, διάρκεια, αίσθηση, σημειώσεις. */
+export function ActivityLogForm({ workout }: { workout: Workout }) {
   const { t } = useTranslation();
-  const elapsedSeconds = useSessionTimer(workout.started_at);
-  const [distance, setDistance] = useState(
-    workout.distance_km != null ? String(workout.distance_km) : '',
-  );
+  const activity = useLiveQuery(() => getActivity(workout.activity_kind), [workout.activity_kind]);
+  const stopwatch = useManualStopwatch(workout.id);
+  const openFor = useSessionTimer(workout.started_at);
+
+  const savedDistance = workout.distance_km != null ? String(workout.distance_km) : '';
+  const savedDuration =
+    workout.duration_seconds != null ? formatDurationInput(workout.duration_seconds) : '';
+  const savedNotes = workout.notes ?? '';
+  const [distance, setDistance] = useState(savedDistance);
   const [distanceError, setDistanceError] = useState(false);
-  const [duration, setDuration] = useState(
-    workout.duration_seconds != null ? formatDurationInput(workout.duration_seconds) : '',
-  );
+  const [duration, setDuration] = useState(savedDuration);
   const [durationError, setDurationError] = useState(false);
-  const [manualSeconds, setManualSeconds] = useState<number | null>(
-    workout.duration_seconds ?? null,
-  );
-  const [notes, setNotes] = useState(workout.notes ?? '');
+  const [notes, setNotes] = useState(savedNotes);
+  // Ένα πεδίο τη φορά: όταν σώζεται η απόσταση, οι μισογραμμένες σημειώσεις μένουν.
+  useEffect(() => setDistance(savedDistance), [savedDistance]);
+  useEffect(() => setDuration(savedDuration), [savedDuration]);
+  useEffect(() => setNotes(savedNotes), [savedNotes]);
 
-  // Sync local state when workout prop changes (e.g. after sync/update)
-  useEffect(() => {
-    setDistance(workout.distance_km != null ? String(workout.distance_km) : '');
-    setNotes(workout.notes ?? '');
-  }, [workout.distance_km, workout.notes]);
-
-  useEffect(() => {
-    setDuration(
-      workout.duration_seconds != null ? formatDurationInput(workout.duration_seconds) : '',
-    );
-    setManualSeconds(workout.duration_seconds ?? null);
-  }, [workout.duration_seconds]);
-
-  const activity = useLiveQuery(
-    () => getActivity(workout.activity_kind),
-    [workout.activity_kind],
-  );
   const showDistance = isDistanceTrackedActivity(activity, workout.activity_kind);
-  const distanceParsed = (() => {
-    const raw = distance.trim();
-    if (!raw) return { value: null, invalid: false };
-    const km = Number(raw.replace(',', '.'));
-    if (!Number.isFinite(km) || km <= 0 || km > MAX_DISTANCE_KM) {
-      return { value: null, invalid: true };
-    }
-    return { value: km, invalid: false };
-  })();
-  const paceSeconds = manualSeconds ?? elapsedSeconds;
-  const pace =
-    showDistance && distanceParsed.value != null && !distanceError
-      ? formatPaceMinPerKm(paceSeconds, distanceParsed.value)
-      : null;
+  const { value: km } = parseDistanceKm(distance);
+  const seconds = parseDurationInput(duration) ?? stopwatch.seconds;
+  const pace = km != null && !distanceError ? formatPaceMinPerKm(seconds, km) : null;
+  // Άνοιξε το τρέξιμο, έφυγε και γύρισε, χωρίς χρονόμετρο. Ο χρόνος προτείνεται και
+  // δεν μπαίνει μόνος του: μπορεί απλώς να γράφει τώρα κάτι που έκανε το πρωί.
+  const canUseOpenTime =
+    duration === '' &&
+    seconds === 0 &&
+    openFor >= MIN_OPEN_SECONDS &&
+    isStillTraining(workout) &&
+    localDay(new Date(workout.started_at)) === localDay(new Date(workout.created_at));
+
+  const saveDuration = (next: number) => {
+    setDurationError(false);
+    setDuration(formatDurationInput(next));
+    setStopwatch(workout.id, next);
+    void setWorkoutDuration(workout.id, next);
+  };
 
   const onDistanceBlur = () => {
-    const raw = distance.trim();
-    if (!raw) {
-      setDistanceError(false);
-      void updateWorkoutDistance(workout.id, null);
-      return;
-    }
-    if (distanceParsed.invalid || distanceParsed.value == null) {
-      setDistanceError(true);
-      return;
-    }
-    setDistanceError(false);
-    void updateWorkoutDistance(workout.id, distanceParsed.value);
+    const { value, invalid } = parseDistanceKm(distance);
+    setDistanceError(invalid);
+    if (!invalid && value !== workout.distance_km) void updateWorkoutDistance(workout.id, value);
   };
 
   const onDurationBlur = () => {
-    const raw = duration.trim();
-    if (!raw) {
-      setDurationError(false);
-      setManualSeconds(null);
-      clearStopwatch(workout.id);
-      void setWorkoutDuration(workout.id, null);
-      return;
-    }
-    const seconds = parseDurationInput(raw);
-    if (seconds == null) {
-      setDurationError(true);
+    if (duration.trim() !== '') {
+      const next = parseDurationInput(duration);
+      if (next == null) setDurationError(true);
+      else saveDuration(next);
       return;
     }
     setDurationError(false);
-    setManualSeconds(seconds);
-    setDuration(formatDurationInput(seconds));
-    writeManualDuration(workout.id, seconds);
-    void setWorkoutDuration(workout.id, seconds);
-  };
-
-  const onNotesBlur = () => {
-    const trimmed = notes.trim();
-    void queries.updateWorkoutMeta(workout.id, { notes: trimmed === '' ? null : trimmed });
-  };
-
-  const onFeelSelect = (feel: SessionFeel) => {
-    void queries.updateWorkoutMeta(workout.id, { feel: workout.feel === feel ? null : feel });
+    // Κενό πεδίο που δεν είχε τιμή: ό,τι έχει μετρήσει το χρονόμετρο μένει.
+    if (workout.duration_seconds == null) return;
+    clearStopwatch(workout.id);
+    void setWorkoutDuration(workout.id, null);
   };
 
   return (
@@ -161,12 +109,25 @@ export function ActivityLogForm({ workout }: ActivityLogFormProps) {
         </Field>
       )}
 
-      {/* Χειροκίνητη διάρκεια: το timer είναι η προεπιλογή· εδώ γράφεις τον
-          πραγματικό χρόνο («25», «25:30», «1:05:00») όταν ξέχασες να το πατήσεις. */}
       <Field
         label={t('workout.duration')}
-        hint={t('activities.durationHint')}
         error={durationError && t('activities.durationInvalid')}
+        hint={
+          canUseOpenTime ? (
+            <>
+              {t('activities.openFor', { time: formatHMS(openFor) })}{' '}
+              <button
+                type="button"
+                onClick={() => saveDuration(openFor)}
+                className="font-medium text-foreground underline underline-offset-2 tap:hit-area"
+              >
+                {t('activities.useOpenFor')}
+              </button>
+            </>
+          ) : (
+            t('activities.durationHint')
+          )
+        }
       >
         <Input
           value={duration}
@@ -181,33 +142,17 @@ export function ActivityLogForm({ workout }: ActivityLogFormProps) {
       </Field>
 
       <FieldGroup label={t('workout.feel')}>
-        <div className="flex gap-2">
-          {FEELS.map((f) => (
-            <button
-              key={f}
-              type="button"
-              // Δεύτερο πάτημα το καθαρίζει, άρα είναι διακόπτης και όχι radio.
-              aria-pressed={workout.feel === f}
-              onClick={() => onFeelSelect(f)}
-              className={cn(
-                'h-11 flex-1 rounded-md font-mono text-sm font-medium tabular-nums transition-colors active:scale-[0.97]',
-                'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                workout.feel === f
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-elevated text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
+        <FeelPicker
+          value={workout.feel}
+          onChange={(feel) => void updateWorkoutMeta(workout.id, { feel })}
+        />
       </FieldGroup>
 
       <Field label={t('workout.notes')}>
         <Textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          onBlur={onNotesBlur}
+          onBlur={() => void updateWorkoutMeta(workout.id, { notes: notes.trim() || null })}
           rows={4}
           placeholder={t('workout.notesPlaceholder')}
         />

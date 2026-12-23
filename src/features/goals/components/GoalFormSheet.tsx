@@ -31,6 +31,9 @@ const EXERCISE_SCOPED: GoalMetric[] = ['sessions', 'volume_kg', 'sets', 'reps'];
 
 const LOAD_MODES: readonly GoalLoadMode[] = ['added', 'total'];
 
+/** Προτεινόμενο ποσό όπου έχει νόημα· τα κιλά και τις επαναλήψεις τα ξέρει μόνο ο χρήστης. */
+const SUGGESTED_TARGET: Partial<Record<GoalMetric, string>> = { sessions: '4', strength: '5' };
+
 /**
  * Σύνθεση στόχου από τους τέσσερις άξονες.
  *
@@ -60,7 +63,7 @@ export function GoalFormSheet({
   const [metric, setMetric] = useState<GoalMetric>('sessions');
   const [period, setPeriod] = useState<GoalPeriod>('week');
   const [anchor, setAnchor] = useState<GoalPeriodAnchor>('calendar');
-  const [target, setTarget] = useState('4');
+  const [target, setTarget] = useState('');
   const [targetWeight, setTargetWeight] = useState('');
   const [targetReps, setTargetReps] = useState('');
   const [loadMode, setLoadMode] = useState<GoalLoadMode>('added');
@@ -74,21 +77,20 @@ export function GoalFormSheet({
   const [saveError, setSaveError] = useState(false);
   const busyRef = useRef(false);
 
+  const startingTarget = (m: GoalMetric): string => {
+    if (!goal || goal.metric !== m) return SUGGESTED_TARGET[m] ?? '';
+    // Τα βάρη είναι αποθηκευμένα σε kg· εδώ γράφονται στη μονάδα του χρήστη.
+    const isWeight = m === 'top_weight' || m === 'volume_kg';
+    return String(isWeight ? toDisplayWeight(goal.target, weightUnit) : goal.target);
+  };
+
   useEffect(() => {
     if (!open) return;
     const m = goal?.metric ?? 'sessions';
     setMetric(m);
     setPeriod(goal?.period ?? 'week');
     setAnchor(goal?.period_anchor ?? 'calendar');
-    // Για στόχους βάρους (target_weight ΚΑΙ volume_kg) το αποθηκευμένο target
-    // είναι kg → δείχνεται στη μονάδα του χρήστη· για όλα τα άλλα μέτρα μένει
-    // ως έχει (αριθμός/απόσταση/χρόνος).
-    const weightTargeted = m === 'top_weight' || m === 'volume_kg';
-    if (weightTargeted && goal?.target != null) {
-      setTarget(String(toDisplayWeight(goal.target, weightUnit)));
-    } else {
-      setTarget(String(goal?.target ?? 4));
-    }
+    setTarget(startingTarget(m));
     setTargetWeight(
       goal?.target_weight != null ? String(toDisplayWeight(goal.target_weight, weightUnit)) : '',
     );
@@ -107,13 +109,18 @@ export function GoalFormSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, goal]);
 
-  useEffect(() => {
-    if (metric === 'strength' && !goal) {
+  /** Το ποσό ανήκει στο μέτρο του: οι «4 προπονήσεις» δεν γίνονται «4 kg». */
+  const pickMetric = (next: GoalMetric) => {
+    if (next === metric) return;
+    setMetric(next);
+    setTarget(startingTarget(next));
+    if (next === 'strength') {
       setPeriod('all');
-      setTarget((v) => (v === '4' ? '5' : v));
       setTargetReps((v) => v || '5');
+    } else if (metric === 'strength') {
+      setPeriod(goal?.period ?? 'week');
     }
-  }, [goal, metric]);
+  };
 
   const isMilestone = MILESTONE_METRICS.includes(metric);
   const isSkillGoal = metric === 'skill_steps';
@@ -181,20 +188,24 @@ export function GoalFormSheet({
   const targetWeightKg = isStrength
     ? weightFromField(targetWeightNum, weightUnit, goal?.target_weight)
     : null;
-  const valid =
-    Number.isFinite(targetNum) &&
-    targetNum > 0 &&
-    (!isSkillGoal || skillId != null) &&
-    (!isWeightTarget || exerciseId != null) &&
-    (!isCustom || trackerId != null) &&
-    (!isStrength ||
-      (exerciseId != null && targetWeightNum > 0 && targetRepsNum > 0));
+  const amountGiven = targetNum > 0 && (!isStrength || (targetWeightNum > 0 && targetRepsNum > 0));
+  // Ό,τι λείπει γράφεται πάνω από το κουμπί: ένα γκρι «Αποθήκευση» δεν εξηγεί τον εαυτό του.
+  const missing =
+    isSkillGoal && !skillId
+      ? 'skill'
+      : isCustom && !trackerId
+        ? 'tracker'
+        : (isWeightTarget || isStrength) && !exerciseId
+          ? 'exercise'
+          : amountGiven
+            ? null
+            : 'amount';
 
   const preview = goalTitle(
     t,
     {
       metric,
-      target: valid ? targetStored : 0,
+      target: targetStored,
       period,
       activity_key: null,
       exercise_id: exerciseId,
@@ -212,7 +223,7 @@ export function GoalFormSheet({
   );
 
   const save = async () => {
-    if (!valid || busyRef.current) return;
+    if (missing || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setSaveError(false);
@@ -251,13 +262,13 @@ export function GoalFormSheet({
       onChange={setPeriod}
     />
   );
-  // Πότε μηδενίζει ο μετρητής: στο τέλος της εβδομάδας ή τις τελευταίες 7 μέρες.
+  // «Αυτή η εβδομάδα» μηδενίζει κάθε Δευτέρα· οι «τελευταίες 7 μέρες» ποτέ.
   const anchorChoice = period !== 'day' && period !== 'all' && (
     <Choice
       label={t('goals.anchorLabel')}
       value={anchor}
       options={BUILTIN_PERIOD_ANCHORS}
-      text={(a) => t(`goals.anchor.${a}`)}
+      text={(a) => t(`goals.anchor.${a}.${period}`)}
       onChange={setAnchor}
       hint={t(`goals.anchorHint.${anchor}.${period}`)}
     />
@@ -320,7 +331,7 @@ export function GoalFormSheet({
           value={metric}
           options={BUILTIN_GOAL_METRICS}
           text={(m) => t(`goals.metric.${m}`)}
-          onChange={setMetric}
+          onChange={pickMetric}
         />
 
         {isCustom ? (
@@ -420,12 +431,22 @@ export function GoalFormSheet({
         )}
 
         <Field label={t('goals.nameLabel')}>
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={preview} />
+          <Input
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder={missing ? undefined : preview}
+          />
         </Field>
 
         <div className="rounded-lg bg-muted/40 px-3 py-2.5">
-          <p className="text-xs text-muted-foreground">{t('goals.preview')}</p>
-          <p className="mt-1 text-sm font-medium">{label.trim() || preview}</p>
+          {missing ? (
+            <p className="text-sm text-muted-foreground">{t(`goals.missing.${missing}`)}</p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">{t('goals.preview')}</p>
+              <p className="mt-1 text-sm font-medium">{label.trim() || preview}</p>
+            </>
+          )}
         </div>
 
         {saveError && (
@@ -433,7 +454,7 @@ export function GoalFormSheet({
             {t('common.saveError')}
           </p>
         )}
-        <Button className="w-full" loading={busy} onClick={() => void save()} disabled={!valid}>
+        <Button className="w-full" loading={busy} onClick={() => void save()} disabled={missing != null}>
           {t('common.save')}
         </Button>
       </div>
@@ -470,7 +491,7 @@ function Choice<T extends string>({
               'inline-flex items-center justify-center rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 tap:min-h-11',
               option === value
                 ? 'border-primary bg-primary/10 font-medium text-foreground'
-                : 'border-border/70 text-muted-foreground hover:text-foreground',
+                : 'border-border/70 bg-card text-muted-foreground hover:text-foreground',
             )}
           >
             {text(option)}

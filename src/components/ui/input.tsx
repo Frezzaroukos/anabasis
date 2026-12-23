@@ -22,7 +22,7 @@ function readNumber(event: React.ChangeEvent<HTMLInputElement>) {
  * μικρότερα το iOS ζουμάρει τη σελίδα σε κάθε άγγιγμα, και το ύψος 44px.
  */
 const FIELD = cn(
-  'w-full min-w-0 rounded-md border border-input bg-elevated px-3 py-2 text-sm text-foreground tap:text-base',
+  'w-full min-w-0 rounded-md border border-input bg-field px-3 py-2 text-sm text-foreground tap:text-base',
   'transition-colors duration-150 placeholder:text-muted-foreground hover:border-foreground/25',
   'focus-visible:border-ring focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40',
   'aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/40',

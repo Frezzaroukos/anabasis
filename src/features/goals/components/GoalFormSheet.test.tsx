@@ -73,13 +73,7 @@ describe('GoalFormSheet — weight unit (audit #11)', () => {
     });
     fireEvent.click(await screen.findByText('Weighted Pull-up'));
 
-    // Πληκτρολόγησε 225 (lb). Το πεδίο target δείχνει default '4' — το βρίσκουμε
-    // από την τρέχουσα τιμή του (το Input δεν έχει type=number, role=textbox).
-    const targetInput = (screen.getAllByRole('textbox') as HTMLInputElement[]).find(
-      (el) => el.value === '4',
-    )!;
-    expect(targetInput).toBeTruthy();
-    fireEvent.change(targetInput, { target: { value: '225' } });
+    fireEvent.change(await screen.findByLabelText('Target weight (lb)'), { target: { value: '225' } });
     fireEvent.click(screen.getByRole('button', { name: en.common.save }));
 
     await waitFor(async () => {
@@ -99,11 +93,7 @@ describe('GoalFormSheet — weight unit (audit #11)', () => {
     // Διάλεξε «Volume».
     fireEvent.click(screen.getByRole('button', { name: en.goals.metric.volume_kg }));
 
-    // Το target δείχνει default '4'· το βρίσκουμε από την τιμή του.
-    const targetInput = (screen.getAllByRole('textbox') as HTMLInputElement[]).find(
-      (el) => el.value === '4',
-    )!;
-    expect(targetInput).toBeTruthy();
+    const targetInput = await screen.findByLabelText('Amount (lb)');
     fireEvent.change(targetInput, { target: { value: '10000' } });
     // Άφησε το React state να ενημερωθεί πριν το save (αλλιώς ο handler βλέπει
     // την παλιά τιμή — race μεταξύ change και click).
@@ -143,10 +133,7 @@ describe('GoalFormSheet: ποιο βάρος μετράει', () => {
       target: { value: exercise },
     });
     fireEvent.click(await screen.findByText(exercise));
-    const target = (screen.getAllByRole('textbox') as HTMLInputElement[]).find(
-      (field) => field.value === '4',
-    )!;
-    fireEvent.change(target, { target: { value: '70' } });
+    fireEvent.change(screen.getByLabelText(/^Target weight \(/), { target: { value: '70' } });
   };
   const save = async () => {
     fireEvent.click(screen.getByRole('button', { name: en.common.save }));
@@ -175,5 +162,47 @@ describe('GoalFormSheet: ποιο βάρος μετράει', () => {
     await open('Zercher Squat');
     expect(screen.queryByRole('button', { name: en.goals.loadMode.added })).toBeNull();
     expect((await save()).load_mode).toBeNull();
+  });
+});
+
+describe('GoalFormSheet: τι λείπει', () => {
+  const pick = (metric: keyof typeof en.goals.metric) =>
+    fireEvent.click(screen.getByRole('button', { name: en.goals.metric[metric] }));
+  const save = () => screen.getByRole<HTMLButtonElement>('button', { name: en.common.save });
+
+  it('το ποσό ενός μέτρου δεν μένει στο επόμενο', () => {
+    render(wrap(<GoalFormSheet open onClose={() => {}} goal={null} />));
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('4');
+    pick('volume_kg');
+    expect(screen.getByLabelText<HTMLInputElement>(/^Amount/).value).toBe('');
+    pick('sessions');
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('4');
+  });
+
+  it('λέει τι λείπει ώσπου να μπορεί να αποθηκευτεί', async () => {
+    await createExercise({ name: 'Zercher Squat' });
+    render(wrap(<GoalFormSheet open onClose={() => {}} goal={null} />));
+    expect(save().disabled).toBe(false);
+
+    pick('top_weight');
+    expect(screen.getByText(en.goals.missing.exercise)).toBeTruthy();
+    expect(save().disabled).toBe(true);
+
+    fireEvent.change(screen.getByPlaceholderText(en.workout.searchExercises), {
+      target: { value: 'Zercher Squat' },
+    });
+    fireEvent.click(await screen.findByText('Zercher Squat'));
+    expect(screen.getByText(en.goals.missing.amount)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(/^Target weight \(/), { target: { value: '120' } });
+    expect(screen.getByText('Reach 120 kg · Zercher Squat')).toBeTruthy();
+    expect(save().disabled).toBe(false);
+  });
+
+  it('ένας στόχος δύναμης δεν αφήνει την περίοδό του σε στόχο προπονήσεων', () => {
+    render(wrap(<GoalFormSheet open onClose={() => {}} goal={null} />));
+    pick('strength');
+    pick('sessions');
+    expect(screen.getByText('4 sessions / week')).toBeTruthy();
   });
 });

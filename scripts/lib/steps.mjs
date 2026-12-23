@@ -24,7 +24,7 @@ export async function startWorkout(page, baseUrl, title) {
   await visit(page, `${baseUrl}/calendar`);
   await page.getByRole('button', { name: 'Add workout', exact: true }).click();
   const sheet = page.getByRole('dialog');
-  await sheet.getByPlaceholder('leg day, push A...').fill(title);
+  await sheet.getByPlaceholder('leg day, push A').fill(title);
   await sheet.getByRole('button', { name: 'Start', exact: true }).click();
   await page.waitForURL('**/workout/active');
 }
@@ -61,9 +61,10 @@ export async function logSets(page, exercise, sets) {
   }
 }
 
-export async function finishWorkout(page) {
+export async function finishWorkout(page, { feel } = {}) {
   await page.getByRole('button', { name: 'Save workout', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  if (feel) await dialog.getByRole('button', { name: feel, exact: true }).click();
   await dialog.getByRole('button', { name: 'Save workout', exact: true }).click();
   await page.waitForURL(/\/history\/[^/]+$/);
   await page.getByRole('button', { name: 'Edit workout', exact: true }).waitFor();

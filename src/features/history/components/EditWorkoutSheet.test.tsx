@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
@@ -92,6 +92,22 @@ describe('EditWorkoutSheet — δραστηριότητα (run)', () => {
       expect(Math.max(...dist.map((r) => r.value))).toBe(5.5);
       expect(Math.min(...pace.map((r) => r.value))).toBeCloseTo(1590 / 5.5, 1);
     });
+  });
+
+  it('διορθώνει πώς ένιωσες, και με δεύτερο πάτημα το σβήνει', async () => {
+    const w = await runWorkout(5, 25 * 60);
+    await renderSheet(w.id);
+    const face = screen.getByRole('button', { name: en.workout.feelScale[2] });
+    fireEvent.click(face);
+    expect(face.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: en.common.save }));
+    await waitFor(async () => expect((await db.workouts.get(w.id))!.feel).toBe(2));
+
+    cleanup();
+    await renderSheet(w.id);
+    fireEvent.click(screen.getByRole('button', { name: en.workout.feelScale[2], pressed: true }));
+    fireEvent.click(screen.getByRole('button', { name: en.common.save }));
+    await waitFor(async () => expect((await db.workouts.get(w.id))!.feel).toBeNull());
   });
 
   it('άκυρη απόσταση → δεν αποθηκεύει και δείχνει μήνυμα', async () => {

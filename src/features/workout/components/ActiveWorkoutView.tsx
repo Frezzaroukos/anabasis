@@ -12,7 +12,7 @@ import {
   Weight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/input';
+import { Field, FieldGroup, Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { db, queries } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/db/session';
@@ -47,6 +47,7 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { formatWeight, parseWeightToKg, toDisplayWeight } from '@/lib/units';
 import { subjectsWithRecord } from '@/lib/domain/prBaseline';
+import { FeelPicker } from '@/components/FeelPicker';
 
 
 function pendingKey(workoutId: string): string {
@@ -666,7 +667,17 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
         cancelLabel={t('common.cancel')}
         onConfirm={() => void finish()}
         onCancel={() => setConfirmEnd(false)}
-      />
+      >
+        {/* Οι δραστηριότητες χωρίς σετ το ρωτούν ήδη στη φόρμα τους. */}
+        {isSetLogged && !isEmpty && (
+          <FieldGroup label={t('workout.feel')}>
+            <FeelPicker
+              value={workout.feel}
+              onChange={(feel) => void updateWorkoutMeta(workout.id, { feel })}
+            />
+          </FieldGroup>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmDiscard}

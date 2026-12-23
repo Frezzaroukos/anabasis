@@ -133,8 +133,7 @@ export async function startWorkout(
 
 export async function endWorkout(
   workoutId: string,
-  /** Χειροκίνητο χρονόμετρο: αν δοθεί, ΑΥΤΟ είναι η διάρκεια (μόνο ο χρόνος που
-   * μέτρησε ο χρήστης), αντί για wall-clock. */
+  /** Ό,τι μέτρησε το χρονόμετρο ή έγραψε ο χρήστης· προηγείται από το ρολόι. */
   durationOverride?: number,
 ): Promise<PersonalRecord[]> {
   const t = now();
@@ -148,8 +147,15 @@ export async function endWorkout(
   // ισούται με το started_at ώστε να μείνει στη σωστή μέρα.
   const backdated =
     localDay(new Date(w.started_at)) !== localDay(new Date(w.created_at));
+  // Σε τρέξιμο ή μπάσκετ το ρολόι δεν ξέρει αν έτρεχες ή αν έγραφες εκ των υστέρων:
+  // «5 km σε 20 δευτερόλεπτα» γινόταν ο ταχύτερος ρυθμός σου. Χωρίς χρόνο, μένει κενό.
+  const activity = await getActivity(w.activity_kind);
+  const usesSets = activity
+    ? activity.uses_sets
+    : w.activity_kind === 'strength' || w.activity_kind === 'skill';
+  const fallback = usesSets ? (backdated ? null : Math.max(0, elapsed)) : w.duration_seconds;
   const duration =
-    durationOverride != null ? Math.max(0, Math.round(durationOverride)) : backdated ? null : Math.max(0, elapsed);
+    durationOverride != null ? Math.max(0, Math.round(durationOverride)) : fallback;
   await db.workouts.update(workoutId, {
     ended_at: backdated ? w.started_at : t,
     duration_seconds: duration,
@@ -163,8 +169,7 @@ export async function endWorkout(
   // `uses_sets` της δραστηριότητας (όχι hardcoded ονόματα) — αλλιώς μια
   // δική σου set-logged δραστηριότητα θα έπαιρνε ψευδές «longest duration»
   // PR από την απλή διάρκεια της συνεδρίας.
-  const activity = await getActivity(w.activity_kind);
-  if (activity ? !activity.uses_sets : w.activity_kind !== 'strength' && w.activity_kind !== 'skill') {
+  if (!usesSets) {
     await detectActivityPRs({ ...w, duration_seconds: duration });
     return [];
   }
@@ -3667,7 +3672,7 @@ export interface WorkoutDetailExercise {
 
 export interface WorkoutDetail {
   workout: Workout;
-  activityLabel: string;
+  activity: Activity | undefined;
   exercises: WorkoutDetailExercise[];
   totalVolume: number;
   totalSets: number;
@@ -3732,7 +3737,7 @@ export async function getWorkoutDetail(workoutId: string): Promise<WorkoutDetail
 
   return {
     workout,
-    activityLabel: activity?.label ?? workout.activity_kind,
+    activity,
     exercises,
     totalVolume: exercises.reduce((a, e) => a + e.volume, 0),
     totalSets: live.filter(isWorkingSet).length,

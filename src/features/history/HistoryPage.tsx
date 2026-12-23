@@ -28,6 +28,7 @@ import { Link } from 'react-router-dom';
 import { Segmented } from '@/components/ui/segmented';
 import { nameMatches } from '@/lib/domain/exerciseNames';
 import { formatDay } from '@/lib/format';
+import { formatNumber } from '@/lib/number';
 
 const VIRTUALIZE_THRESHOLD = 50;
 
@@ -401,7 +402,7 @@ function WorkoutHistoryCard({
   unit: 'kg' | 'lb';
   activity: string;
 }) {
-  const hasMeta = setCount > 0 || volume > 0 || w.duration_seconds != null;
+  const hasMeta = setCount > 0 || volume > 0 || w.distance_km != null || w.duration_seconds != null;
   return (
     <Link
       to={`/history/${w.id}`}
@@ -422,6 +423,7 @@ function WorkoutHistoryCard({
             </span>
           )}
           {volume > 0 && <span>{formatWeight(volume, unit, { granularity: 'computed' })}</span>}
+          {w.distance_km != null && <span>{formatNumber(w.distance_km)} km</span>}
           {w.duration_seconds ? (
             <span className="flex items-center gap-1">
               <Clock className="h-3 w-3" aria-hidden />

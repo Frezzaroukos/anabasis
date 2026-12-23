@@ -69,7 +69,11 @@ export function QuickWeightSheet({ open, onClose }: { open: boolean; onClose: ()
           <p className="text-xs text-muted-foreground">{t('body.prefilledFromLast')}</p>
         )}
         <div className="flex items-center gap-2">
-          <Button disabled={parseDisplayWeight(value) == null} onClick={() => void save()}>
+          <Button
+            className="w-full"
+            disabled={parseDisplayWeight(value) == null}
+            onClick={() => void save()}
+          >
             {t('body.save')}
           </Button>
           {saved && (

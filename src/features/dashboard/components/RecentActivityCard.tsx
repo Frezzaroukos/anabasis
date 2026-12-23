@@ -6,6 +6,7 @@ import { listActivities, listCompletedWorkouts } from '@/lib/db/queries';
 import type { ActivityKind } from '@/lib/db/types';
 import { SectionTitle } from '@/components/ui/Section';
 import { relativeDayLabel } from './relativeDay';
+import { formatNumber } from '@/lib/number';
 
 /**
  * «Τι έκανα πρόσφατα» — η Αρχική δεν σε αναγκάζει να ΚΑΤΑΓΡΑΨΕΙΣ· την ανοίγεις
@@ -64,7 +65,7 @@ export function RecentActivityCard() {
           const Icon = iconFor(w.activity_kind);
           const label = w.workout_type ?? activityLabels.get(w.activity_kind) ?? w.activity_kind;
           const mins = w.duration_seconds ? Math.round(w.duration_seconds / 60) : null;
-          const dist = w.distance_km != null ? `${w.distance_km} km` : null;
+          const dist = w.distance_km != null ? `${formatNumber(w.distance_km)} km` : null;
           const meta = [dist, mins != null ? `${mins}′` : null].filter(Boolean).join(' · ');
           return (
             <li key={w.id}>

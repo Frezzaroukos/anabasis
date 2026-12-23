@@ -24,7 +24,7 @@
     "minimize": "Go back and leave the workout open",
     "alreadyOpen": "You already have an open workout. Continue it or save it first.",
     "endConfirmTitle": "End workout?",
-    "endConfirmDesc": "This will close the active session and save its duration.",
+    "endConfirmDesc": "It closes and goes into your history.",
     "discard": "Discard",
     "typePlaceholder": "leg day, push A...",
     "noExercises": "No exercises yet. Tap below to add one.",
@@ -71,7 +71,14 @@
     },
     "distanceKm": "Distance (km)",
     "pace": "Pace",
-    "feel": "Feel",
+    "feel": "How did you feel?",
+    "feelScale": {
+      "1": "Exhausted",
+      "2": "Off",
+      "3": "Okay",
+      "4": "Good",
+      "5": "Strong"
+    },
     "notes": "Notes",
     "notesPlaceholder": "How did it go?",
     "intensityShow": "+ intensity",
@@ -254,7 +261,6 @@
     },
     "volume": "volume",
     "totalSets": "sets",
-    "feel": "Feel",
     "notFound": "This workout no longer exists.",
     "editWorkout": "Edit workout",
     "workoutName": "Name",
@@ -570,7 +576,8 @@
     "pickProgramDay": "From a program",
     "noProgramDays": "No program days yet. Add days to a program in My Programs.",
     "adHoc": "Ad-hoc / quick",
-    "adHocHint": "No plan — add exercises as you go.",
+    "adHocHint": "No plan: add exercises as you go. Type “run” or another activity of yours to log time and distance.",
+    "adHocPlaceholder": "leg day, push A, run…",
     "adHocStart": "Start",
     "streakDays": "{{count}} day streak",
     "streakDays_other": "{{count}} day streak",
@@ -720,7 +727,7 @@
       "steps": "steps",
       "summarySkillSteps": "Cumulative skill steps achieved",
       "feel": "How you felt",
-      "feelHint": "Your own rating after each workout, from 1 to 5."
+      "feelHint": "What you picked at the end of each workout."
     },
     "hold": "Hold",
     "bwEstimated": "≈ estimated body weight",
@@ -929,7 +936,9 @@
     "distanceInvalid": "Enter a distance above 0 (max 1000 km).",
     "durationInvalid": "Use 25, 25:30 or 1:05:00 (max 24h).",
     "durationPlaceholder": "25, 25:30 or 1:05:00",
-    "durationHint": "Leave empty to use the live timer."
+    "durationHint": "Leave it empty to use the stopwatch at the top.",
+    "openFor": "Open for {{time}}.",
+    "useOpenFor": "Use this time"
   },
   "share": {
     "title": "Share Anabasis",
@@ -1001,6 +1010,12 @@
     "new": "New goal",
     "edit": "Edit goal",
     "preview": "Reads as",
+    "missing": {
+      "exercise": "Pick an exercise.",
+      "skill": "Pick a skill.",
+      "tracker": "Pick or create a tracker.",
+      "amount": "Fill in the number."
+    },
     "all": "All",
     "metricLabel": "Count",
     "targetLabel": "Amount",
@@ -1036,16 +1051,30 @@
       "custom": "Custom",
       "strength": "Strength"
     },
+    "amount": {
+      "sessions": "{{count}} session",
+      "sessions_other": "{{count}} sessions",
+      "sets": "{{count}} set",
+      "sets_other": "{{count}} sets",
+      "reps": "{{count}} rep",
+      "reps_other": "{{count}} reps"
+    },
     "period": {
       "day": "day",
       "week": "week",
       "month": "month",
-      "all": "all time"
+      "all": "in total"
     },
-    "anchorLabel": "Counter resets",
+    "anchorLabel": "Which days count",
     "anchor": {
-      "calendar": "Date-based reset",
-      "rolling": "Moving window"
+      "calendar": {
+        "week": "This week",
+        "month": "This month"
+      },
+      "rolling": {
+        "week": "Last 7 days",
+        "month": "Last 30 days"
+      }
     },
     "anchorSpan": {
       "day": "today",
@@ -1055,13 +1084,11 @@
     "anchorHint": {
       "calendar": {
         "week": "Monday to Sunday. Resets every Monday.",
-        "month": "1st to the end of the month. Resets on the 1st.",
-        "day": "Resets at midnight."
+        "month": "1st to the end of the month. Resets on the 1st."
       },
       "rolling": {
-        "week": "Always the last 7 days. No deadline — the window moves with you.",
-        "month": "Always the last 30 days. No deadline.",
-        "day": "Today so far."
+        "week": "Always counts back 7 days from today. It never resets.",
+        "month": "Always counts back 30 days from today. It never resets."
       }
     },
     "viewProgress": "View progress",
@@ -1431,7 +1458,7 @@
         "step4": "Set weight and reps, tap “Add set”. “+1 same” repeats the last set in one tap. Want a countdown between sets? Turn on “Rest timer” in Settings → Training — it is off by default.",
         "step5": "“Quick log”, in the “⋯” of an exercise, takes all its sets in one line; “Paste notes” handles a whole session (next section).",
         "step6": "Need another page? Open it: the workout stays as it is, and “Continue” at the bottom of the screen brings you back. It also shows up on your other devices.",
-        "step7": "Tap “Save workout” and confirm “End workout?”. The summary shows exercises, sets and PRs; if “Rest timer” is on, its end beeps/vibrates when the alert is enabled.",
+        "step7": "Tap “Save workout” and confirm “End workout?”. The summary shows exercises, sets, volume and new records, and you can pick how you felt. With “Rest timer” on, its end beeps or vibrates when the alert is enabled.",
         "note": "Sets marked as warm-up do not count toward PRs. Started a workout by mistake? “Discard”, the bin at the top, throws it away."
       },
       "paste": {
@@ -1485,9 +1512,9 @@
         "title": "Activities (run, bike, swim…)",
         "intro": "Activities are the sports you log without sets.",
         "step1": "“New activity” adds your own sport. With “Logs sets” off, you log distance and duration instead of sets.",
-        "step2": "Tap “Start”, then enter distance and duration (“25”, “25:30” or “1:05:00”). The pace updates as you type.",
+        "step2": "Tap “Start”, then enter distance and duration (“25”, “25:30” or “1:05:00”). The pace updates as you type. You can also type its name in “Add workout” in the calendar, for an earlier day too.",
         "step3": "“Edit”, “Archive” and “Delete” are in the “⋯” menu of each activity. Deleted one by mistake? Tap “Undo”.",
-        "note": "Leave the duration empty to use the live timer. Distance must be above 0 and duration up to 24 hours."
+        "note": "Leave the duration empty to use the stopwatch at the top of the screen. Without either, the workout is saved with no duration. Distance must be above 0 and duration up to 24 hours."
       },
       "body": {
         "title": "Body measurements",

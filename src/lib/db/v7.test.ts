@@ -32,14 +32,10 @@ beforeAll(async () => {
 const bench = () => SEED_EXERCISES.find((e) => e.name === 'Bench Press')!;
 const squat = () => SEED_EXERCISES.find((e) => e.name === 'Back Squat')!;
 
-async function runOf(distanceKm: number | null, durationPadSec: number) {
+async function runOf(distanceKm: number | null, durationSec: number) {
   const w = await startWorkout('run');
   if (distanceKm != null) await updateWorkoutDistance(w.id, distanceKm);
-  // «στήνουμε» τη διάρκεια πίσω στο χρόνο ώστε το endWorkout να τη μετρήσει
-  await db.workouts.update(w.id, {
-    started_at: new Date(Date.now() - durationPadSec * 1000).toISOString(),
-  });
-  await endWorkout(w.id);
+  await endWorkout(w.id, durationSec);
   return w;
 }
 
@@ -107,6 +103,26 @@ describe('F06 — PRs για δραστηριότητες χωρίς σετ', ()
     await endWorkout(w.id); // ~0 διάρκεια, χωρίς distance
     const prs = await getActivityPRs('basketball');
     expect(prs.size).toBe(0);
+  });
+
+  it('δεν βγάζει διάρκεια και ρυθμό από την ώρα που έμεινε ανοιχτή η φόρμα', async () => {
+    const w = await startWorkout('swim');
+    await updateWorkoutDistance(w.id, 5);
+    await db.workouts.update(w.id, { started_at: new Date(Date.now() - 20_000).toISOString() });
+    await endWorkout(w.id);
+
+    expect((await db.workouts.get(w.id))!.duration_seconds).toBeNull();
+    const prs = await getActivityPRs('swim');
+    expect(prs.get('longest_distance')?.value).toBe(5);
+    expect(prs.has('fastest_pace')).toBe(false);
+  });
+
+  it('κρατά τη διάρκεια που γράφτηκε στη φόρμα, και σε άλλη συσκευή', async () => {
+    const w = await startWorkout('cycling');
+    await updateWorkoutDistance(w.id, 5);
+    await db.workouts.update(w.id, { duration_seconds: 1500 });
+    await endWorkout(w.id);
+    expect((await getActivityPRs('cycling')).get('fastest_pace')?.value).toBe(300);
   });
 });
 

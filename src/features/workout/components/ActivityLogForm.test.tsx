@@ -5,37 +5,17 @@ import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
 import { ActivityLogForm } from './ActivityLogForm';
 import { formatDurationInput, parseDurationInput } from '@/features/activities/duration';
-import { readStopwatchSeconds } from '@/hooks/useManualStopwatch';
+import { readStopwatchSeconds, setStopwatch } from '@/hooks/useManualStopwatch';
 import { db } from '@/lib/db';
 import { startWorkout } from '@/lib/db/queries';
-
-/**
- * Τα i18n keys `setTypes`/`chain`/`distanceKm`/`pace`/`feel`/`notes*` δεν
- * υπάρχουν ακόμα στο πραγματικό en.json (τα προσθέτει ξεχωριστά ο owner
- * του i18n layer) — εδώ τα προσθέτουμε ΜΟΝΟ στο test resource bundle ώστε
- * το smoke test να μη σπάει λόγω raw-key fallback.
- */
-const TEST_RESOURCES = {
-  ...en,
-  workout: {
-    ...en.workout,
-    distanceKm: 'Distance (km)',
-    pace: 'Pace',
-    feel: 'Feel',
-    notes: 'Notes',
-    notesPlaceholder: 'How did it go?',
-  },
-};
 
 beforeAll(async () => {
   if (!i18next.isInitialized) {
     await i18next.init({
       lng: 'en',
-      resources: { en: { translation: TEST_RESOURCES } },
+      resources: { en: { translation: en } },
       interpolation: { escapeValue: false },
     });
-  } else {
-    i18next.addResourceBundle('en', 'translation', TEST_RESOURCES, true, true);
   }
 });
 
@@ -152,11 +132,63 @@ describe('ActivityLogForm', () => {
     const mobility = await startWorkout('mobility');
     render(wrap(<ActivityLogForm workout={mobility} />));
 
-    fireEvent.click(screen.getByRole('button', { name: '4' }));
+    fireEvent.click(screen.getByRole('button', { name: en.workout.feelScale[4] }));
 
     await waitFor(async () => {
       const updated = await db.workouts.get(mobility.id);
       expect(updated?.feel).toBe(4);
+    });
+  });
+
+  it('το κενό πεδίο διάρκειας δεν σβήνει ό,τι μέτρησε το χρονόμετρο', async () => {
+    const run = await startWorkout('run');
+    setStopwatch(run.id, 1800);
+    render(wrap(<ActivityLogForm workout={run} />));
+    fireEvent.change(screen.getByLabelText('Distance (km)'), { target: { value: '6' } });
+    fireEvent.focus(screen.getByLabelText('Duration'));
+    fireEvent.blur(screen.getByLabelText('Duration'));
+
+    expect(readStopwatchSeconds(run.id)).toBe(1800);
+    expect(screen.getByText('5:00/km')).toBeTruthy();
+  });
+
+  it('σώζει την απόσταση χωρίς να χαθούν οι μισογραμμένες σημειώσεις', async () => {
+    const run = await startWorkout('run');
+    const view = render(wrap(<ActivityLogForm workout={run} />));
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Ζέστη' } });
+    view.rerender(wrap(<ActivityLogForm workout={{ ...run, distance_km: 5 }} />));
+    expect((screen.getByLabelText('Distance (km)') as HTMLInputElement).value).toBe('5');
+    expect((screen.getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('Ζέστη');
+  });
+
+  describe('όταν δεν μετρήθηκε χρόνος', () => {
+    const openedAgo = async (minutes: number, day?: string) => {
+      const run = await startWorkout('run', day);
+      const opened = new Date(Date.now() - minutes * 60_000).toISOString();
+      return { ...run, created_at: opened, started_at: day ? run.started_at : opened };
+    };
+    const useIt = () => screen.queryByRole('button', { name: en.activities.useOpenFor });
+
+    it('προτείνει τον χρόνο που ήταν ανοιχτή, και μπαίνει μόνο αν το πατήσεις', async () => {
+      const run = await openedAgo(32);
+      render(wrap(<ActivityLogForm workout={run} />));
+      fireEvent.change(screen.getByLabelText('Distance (km)'), { target: { value: '5' } });
+      expect(screen.queryByText(/\/km/)).toBeNull();
+
+      fireEvent.click(useIt()!);
+      expect((screen.getByLabelText('Duration') as HTMLInputElement).value).toMatch(/^32:0\d$/);
+      expect(screen.getByText(/^6:2\d\/km$/)).toBeTruthy();
+      await waitFor(async () =>
+        expect((await db.workouts.get(run.id))!.duration_seconds).toBeGreaterThanOrEqual(32 * 60),
+      );
+    });
+
+    it('δεν προτείνει τίποτα για κάτι που μόλις άνοιξες ή έγινε άλλη μέρα', async () => {
+      const { unmount } = render(wrap(<ActivityLogForm workout={await openedAgo(1)} />));
+      expect(useIt()).toBeNull();
+      unmount();
+      render(wrap(<ActivityLogForm workout={await openedAgo(32, '2026-11-18')} />));
+      expect(useIt()).toBeNull();
     });
   });
 });

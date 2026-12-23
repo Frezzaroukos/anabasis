@@ -19,9 +19,9 @@ import {
 } from '@/components/charts/chartTheme';
 import { dateAxis } from '@/components/charts/timeRange';
 import type { FeelPoint } from '@/lib/db/queries';
+import type { SessionFeel } from '@/lib/db/types';
+import { FEELS, FEEL_FACE } from '@/lib/domain/feel';
 import { formatDay } from '@/lib/format';
-
-const FEEL_EMOJI = ['', '😩', '🙁', '😐', '🙂', '💪'];
 
 /** Πώς ένιωθε ο χρήστης σε κάθε προπόνηση, όπως το βαθμολόγησε ο ίδιος (1 έως 5). */
 export default function FeelChart({ data }: { data: FeelPoint[] }) {
@@ -33,18 +33,18 @@ export default function FeelChart({ data }: { data: FeelPoint[] }) {
         <XAxis {...dateAxis(data)} />
         <YAxis
           domain={[1, 5]}
-          ticks={[1, 2, 3, 4, 5]}
+          ticks={[...FEELS]}
           interval={0}
           tick={{ ...CHART_TICK, fontSize: 12 }}
           width={28}
           axisLine={false}
           tickLine={false}
-          tickFormatter={(v: number) => FEEL_EMOJI[v] ?? ''}
+          tickFormatter={(v: SessionFeel) => FEEL_FACE[v]}
         />
         <Tooltip
           contentStyle={TOOLTIP_STYLE}
           labelFormatter={(d: string) => formatDay(d)}
-          formatter={(v: number) => [`${FEEL_EMOJI[v] ?? ''} ${v}/5`, t('history.feel')]}
+          formatter={(v: SessionFeel) => [`${FEEL_FACE[v]} ${t(`workout.feelScale.${v}`)}`, null]}
         />
         <Line
           {...CHART_MOTION}

@@ -43,6 +43,7 @@ const config: Config = {
           foreground: 'hsl(var(--card-foreground))',
         },
         elevated: 'hsl(var(--elevated))',
+        field: 'hsl(var(--field))',
         gold: 'hsl(var(--gold))',
         // gold-strong: ίδια απόχρωση αλλά σκουρότερη στο light (24 90% 36%) — το
         // σκέτο --gold ως ΚΕΙΜΕΝΟ πάνω σε λευκό έβγαινε 2.88:1 (<4.5:1 WCAG AA).
