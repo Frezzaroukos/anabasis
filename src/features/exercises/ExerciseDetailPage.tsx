@@ -27,6 +27,7 @@ import type { ChartRangeKey } from '@/components/charts/timeRange';
 import { ExerciseFormSheet } from './components/ExerciseFormSheet';
 import { CategoryBadge } from '@/components/CategoryBadge';
 import { LoadingState, MissingState } from '@/components/ui/loading-state';
+import { CSV, downloadText } from '@/lib/download';
 
 const DETAIL_METRICS: ChartMetric[] = ['reps', 'topWeight', 'e1rm', 'volume', 'hold'];
 
@@ -64,13 +65,7 @@ export function ExerciseDetailPage() {
 
   const onExport = async () => {
     const csv = await exportExerciseCsv(exerciseId);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${exercise?.name ?? 'exercise'}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    await downloadText(csv, `${exercise?.name ?? 'exercise'}.csv`, CSV);
   };
 
   if (exercise === null) return <MissingState label={t('exercises.notFound')} />;

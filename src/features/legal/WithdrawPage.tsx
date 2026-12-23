@@ -136,7 +136,8 @@ function Receipt({ receipt }: { receipt: WithdrawalReceipt }) {
   const save = () => {
     const lines = details.map(([label, value]) => `${label}: ${value}`);
     const text = ['Anabasis', t('withdraw.doneTitle'), '', ...lines, '', t('withdraw.doneBody')];
-    downloadText(`${text.join('\n')}\n`, `anabasis-${receipt.id}.txt`, 'text/plain;charset=utf-8');
+    const name = `anabasis-${receipt.id}.txt`;
+    void downloadText(`${text.join('\n')}\n`, name, 'text/plain;charset=utf-8');
   };
 
   return (

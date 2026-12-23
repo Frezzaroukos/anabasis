@@ -18,7 +18,7 @@ import {
   type IntegrityReport,
 } from '@/lib/db/integrity';
 import { deleteCurrentProfileData } from '@/lib/db/wipe';
-import { downloadMyData, downloadText } from '@/lib/download';
+import { CSV, downloadMyData, downloadText } from '@/lib/download';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -72,8 +72,7 @@ export function DataSettingsPage() {
   const onExport = async () => {
     setBusy('export');
     try {
-      await downloadMyData();
-      setStatus(t('settings.exported'));
+      if (await downloadMyData()) setStatus(t('settings.exported'));
     } finally {
       setBusy(null);
     }
@@ -82,8 +81,8 @@ export function DataSettingsPage() {
   const onExportAllProfiles = async () => {
     setBusy('exportAll');
     try {
-      downloadText(await exportAll(), `anabasis-all-profiles-${exportFileDate()}.json`);
-      setStatus(t('settings.exported'));
+      const name = `anabasis-all-profiles-${exportFileDate()}.json`;
+      if (await downloadText(await exportAll(), name)) setStatus(t('settings.exported'));
     } finally {
       setBusy(null);
     }
@@ -93,8 +92,8 @@ export function DataSettingsPage() {
     setBusy(kind === 'workouts' ? 'csvWorkouts' : 'csvSets');
     try {
       const csv = kind === 'workouts' ? await exportWorkoutsCsv() : await exportSetsCsv();
-      downloadText(csv, `anabasis-${kind}-${exportFileDate()}.csv`, 'text/csv;charset=utf-8');
-      setStatus(t('settings.csvExported'));
+      const name = `anabasis-${kind}-${exportFileDate()}.csv`;
+      if (await downloadText(csv, name, CSV)) setStatus(t('settings.csvExported'));
     } finally {
       setBusy(null);
     }

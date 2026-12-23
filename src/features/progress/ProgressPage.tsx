@@ -27,6 +27,7 @@ import { CategoryIcon } from '@/components/CategoryIcon';
 import { ActivityProgress } from './ActivityProgress';
 import { ProgressHistoryTabs } from '@/features/history/components/ProgressHistoryTabs';
 import { formatRecentDay } from '@/lib/format';
+import { CSV, downloadText } from '@/lib/download';
 
 // Τα 7 analytics queries διαβάζουν όλα τα σετ. Αν ξεκινήσουν μαζί με τη
 // λίστα ασκήσεων, καθυστερούν το «Last trained». Φορτώνονται αφού η λίστα
@@ -130,13 +131,7 @@ export function ProgressPage() {
   const onExport = async () => {
     if (!exerciseId) return;
     const csv = await exportExerciseCsv(exerciseId);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${selected?.name ?? 'exercise'}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    await downloadText(csv, `${selected?.name ?? 'exercise'}.csv`, CSV);
   };
 
   return (
