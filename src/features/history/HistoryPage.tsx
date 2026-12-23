@@ -1,4 +1,5 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
@@ -376,7 +377,7 @@ function GroupHeader({
   count: number;
   volume: number;
   unit: 'kg' | 'lb';
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
 }) {
   return (
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 px-1 pt-5 first:pt-0">

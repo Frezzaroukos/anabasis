@@ -4,9 +4,20 @@ const NEXT_KEY = 'anabasis.login.next';
 const PENDING_KEY = 'anabasis.login.pending';
 const CODE_LIFETIME_MS = 10 * 60_000;
 
-/** Μόνο διαδρομές της εφαρμογής: ένα «//αλλού» θα έβγαζε τον χρήστη έξω. */
+/**
+ * Μόνο διαδρομές της εφαρμογής: ένα «//αλλού» θα έβγαζε τον χρήστη έξω. Ο browser
+ * αγνοεί tabs και «/./», γι' αυτό κρίνεται η διεύθυνση όπως τη διαβάζει εκείνος.
+ */
 export function safePath(path: string | null): string | null {
-  return path && /^\/(?![/\\])/.test(path) ? path : null;
+  if (!path?.startsWith('/')) return null;
+  try {
+    const { origin, pathname, search, hash } = new URL(path, location.origin);
+    return origin === location.origin && !pathname.startsWith('//')
+      ? pathname + search + hash
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** `?plan=` από το landing, `?next=` από σελίδα που ζήτησε είσοδο. */

@@ -16,10 +16,18 @@ beforeEach(() => {
 const query = (value: string) => new URLSearchParams(value);
 
 describe('προορισμός μετά την είσοδο', () => {
-  it.each([null, '', 'calendar', '//evil.example', '/\\evil.example', 'https://evil.example'])(
-    'απορρίπτει το %s',
-    (path) => expect(safePath(path)).toBeNull(),
-  );
+  it.each([
+    null,
+    '',
+    'calendar',
+    'https://evil.example',
+    '//',
+    '//evil.example',
+    '/\\evil.example',
+    '/\t/evil.example',
+    '/.//evil.example',
+    '/a/..//evil.example',
+  ])('απορρίπτει το %j', (path) => expect(safePath(path)).toBeNull());
 
   it('θυμάται το πλάνο του landing ως την επιστροφή από το Google, μία φορά', () => {
     rememberNext(query('plan=founding'));

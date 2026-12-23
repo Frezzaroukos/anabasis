@@ -1,8 +1,9 @@
+import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 import { daysBetween, relativeDayLabel } from './relativeDay';
 
-const t = (key: string, opts?: { count: number }) =>
-  opts?.count != null ? `${key}:${opts.count}` : key;
+const t = ((key: string, opts?: { count: number }) =>
+  opts?.count != null ? `${key}:${opts.count}` : key) as unknown as TFunction;
 
 describe('relativeDayLabel', () => {
   const now = new Date(2026, 10, 22, 15, 0, 0);

@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next';
+
 /** Πλήρεις τοπικές μέρες από ένα ISO timestamp μέχρι το `now`. Αρνητικό = μέλλον. */
 export function daysBetween(iso: string, now = new Date()): number {
   const d = new Date(iso);
@@ -5,15 +7,13 @@ export function daysBetween(iso: string, now = new Date()): number {
   return Math.round((startOf(now) - startOf(d)) / 86_400_000);
 }
 
-type RelativeT = (key: string, opts?: { count: number }) => string;
-
 /**
  * «Σήμερα / Χθες / 3 μέρες πριν» — μετά τις 7 μέρες, σύντομη ημερομηνία.
  * Τα κείμενα έρχονται από i18n· πριν το «Χθες» ήταν καρφωμένο στον κώδικα.
  */
 export function relativeDayLabel(
   iso: string,
-  t: RelativeT,
+  t: TFunction,
   locale: string,
   now = new Date(),
 ): string {
