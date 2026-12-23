@@ -676,7 +676,7 @@ function UserCard({
   return (
     <Card className={cn(user.disabled && 'opacity-70')}>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 truncate font-mono text-sm">{user.email}</p>
+        <p className="min-w-0 grow basis-full break-all font-mono text-sm sm:basis-0">{user.email}</p>
         {isSelf && <Tag>{t('admin.you')}</Tag>}
         {level !== 'open' && (
           <Tag className={user.access.allowed && level !== 'trial' ? 'bg-primary/10 text-primary' : ''}>
@@ -742,7 +742,7 @@ function UserCard({
           </Button>
         )}
         {canGrant && (
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <Select
               aria-label={t('admin.grantDays')}
               value={grantDays}

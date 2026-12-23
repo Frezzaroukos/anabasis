@@ -50,17 +50,20 @@ export function ActivityFormSheet({ open, onClose, activity = null }: ActivityFo
     if (!valid || busy) return;
     setBusy(true);
     try {
-      const patch = {
-        label: label.trim(),
+      const name = label.trim();
+      const details = {
         icon: icon.trim() || DEFAULTS.icon,
         dot_class: dotClass,
         uses_sets: usesSets,
         tracks_distance: tracksDistance,
       };
-      if (activity) {
-        await updateActivity(activity.id, patch);
+      if (!activity) {
+        await createActivity({ label: name, ...details });
       } else {
-        await createActivity(patch);
+        // Το όνομα μιας έτοιμης ήρθε μεταφρασμένο. Αν δεν το άλλαξε, δεν σώζεται:
+        // αλλιώς θα κλείδωνε στη γλώσσα που είχε τώρα.
+        const renamed = name === activity.label ? {} : { label: name };
+        await updateActivity(activity.id, { ...details, ...renamed });
       }
       onClose();
     } finally {

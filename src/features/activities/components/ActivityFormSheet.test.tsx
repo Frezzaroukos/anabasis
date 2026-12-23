@@ -1,42 +1,30 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import i18next from 'i18next';
-import { I18nextProvider } from 'react-i18next';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { initI18n } from '@/i18n';
 import en from '@/i18n/en.json';
-import { ActivityFormSheet } from './ActivityFormSheet';
 import { db } from '@/lib/db';
+import { SEED_ACTIVITIES } from '@/lib/db/seeds';
 import { setCurrentUserId } from '@/lib/db/session';
-import { ToastProvider } from '@/components/ui/toast';
+import { ActivityFormSheet } from './ActivityFormSheet';
+
+const run = SEED_ACTIVITIES.find((a) => a.key === 'run')!;
+const stored = async () => (await db.activities.get(run.id))!;
+
+beforeAll(() => initI18n());
+beforeEach(async () => {
+  setCurrentUserId('activity-form');
+  await db.activities.clear();
+  await db.activities.add({ ...run, label: 'Run' });
+});
 
 /**
  * Ο χρωματικός picker πρέπει να έχει ΟΥΣΙΑΣΤΙΚΟ όνομα («Blue», «Rose red»),
  * όχι το raw tailwind class (`bg-blue-400`) — αλλιώς ο screen reader λέει
  * ασυναρτησίες.
  */
-beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({
-      lng: 'en',
-      resources: { en: { translation: en } },
-      interpolation: { escapeValue: false },
-    });
-  }
-});
-
-beforeEach(async () => {
-  setCurrentUserId('activity-form-a11y');
-  await db.activities.clear();
-});
-
-const wrap = (ui: React.ReactNode) => (
-  <I18nextProvider i18n={i18next}>
-    <ToastProvider>{ui}</ToastProvider>
-  </I18nextProvider>
-);
-
 describe('ActivityFormSheet — color picker a11y', () => {
   it('κάθε χρώμα είναι role=radio με ουσιαστικό όνομα χρώματος (όχι tailwind class)', () => {
-    render(wrap(<ActivityFormSheet open onClose={() => {}} activity={null} />));
+    render(<ActivityFormSheet open onClose={() => {}} activity={null} />);
 
     // Όλα τα χρωματικά radios, με το μεταφρασμένο όνομα.
     const blue = screen.getByRole('radio', { name: en.activities.colors.blue });
@@ -53,9 +41,35 @@ describe('ActivityFormSheet — color picker a11y', () => {
   });
 
   it('επιλέγει χρώμα μετά από click και δείχνει aria-checked', () => {
-    render(wrap(<ActivityFormSheet open onClose={() => {}} activity={null} />));
+    render(<ActivityFormSheet open onClose={() => {}} activity={null} />);
     const rose = screen.getByRole('radio', { name: en.activities.colors.rose });
     fireEvent.click(rose);
     expect(rose.getAttribute('aria-checked')).toBe('true');
+  });
+});
+
+describe('ActivityFormSheet — έτοιμο άθλημα', () => {
+  /** Όπως τη δίνει η σελίδα: με το όνομά της στη γλώσσα του χρήστη. */
+  async function editInGreek(change: () => void) {
+    const onClose = vi.fn();
+    render(<ActivityFormSheet open onClose={onClose} activity={{ ...run, label: 'Τρέξιμο' }} />);
+    change();
+    fireEvent.click(screen.getByRole('button', { name: en.activities.save }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    cleanup();
+  }
+
+  it('αλλάζει χωρίς να κλειδώσει τη μετάφραση του ονόματος', async () => {
+    await editInGreek(() =>
+      fireEvent.click(screen.getByRole('switch', { name: new RegExp(en.activities.tracksDistance) })),
+    );
+    expect(await stored()).toMatchObject({ label: 'Run', tracks_distance: !run.tracks_distance });
+  });
+
+  it('κρατά το όνομα που έγραψε ο χρήστης', async () => {
+    await editInGreek(() =>
+      fireEvent.change(screen.getByLabelText(en.activities.label), { target: { value: 'Βουνό' } }),
+    );
+    expect((await stored()).label).toBe('Βουνό');
   });
 });

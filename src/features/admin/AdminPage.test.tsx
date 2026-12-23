@@ -209,7 +209,7 @@ describe('AdminPage — ποιος έχει πρόσβαση', () => {
     expect(screen.getByText('Ended Jan 15, 2026')).toBeTruthy();
     expect(screen.getByText('Paid')).toBeTruthy();
     expect(screen.getByText('Gift')).toBeTruthy();
-    expect(screen.getByText('1 paid · 1 gifts')).toBeTruthy();
+    expect(screen.getByText('Paid 1 · Gifts 1')).toBeTruthy();
   });
 
   it('δεν παίρνει πίσω πληρωμένο πλάνο: αυτό γίνεται με επιστροφή χρημάτων', async () => {

@@ -1206,7 +1206,7 @@
       "expired": "Έληξαν",
       "disabled": "Ανενεργοί"
     },
-    "planHint": "{{paid}} πληρωμένα · {{gifts}} δώρα",
+    "planHint": "Πληρωμένα {{paid}} · Δώρα {{gifts}}",
     "level": {
       "admin": "Διαχειριστής",
       "lifetime": "Για πάντα",

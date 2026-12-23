@@ -125,7 +125,7 @@ export function ActivitiesPage() {
                         className="flex h-11 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Play className="h-4 w-4" aria-hidden />
-                        {t('activities.start')}
+                        <span className="max-[359px]:sr-only">{t('activities.start')}</span>
                       </button>
                     )}
                     <ActionMenu

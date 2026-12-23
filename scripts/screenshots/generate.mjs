@@ -113,7 +113,7 @@ function readmeHero() {
   );
   magick(
     ...inputs.flatMap((input) => ['(', input, '-resize', '270x', '-bordercolor', '#e4e4ea', '-border', '1', ')']),
-    '+smush', '24', '-background', '#f4f0fd', '-gravity', 'center', '-extent', '1240x672',
+    '+smush', '24', '-background', '#f4f0fd', '-gravity', 'center', '-extent', '1240x672', '-strip',
     join(ROOT, 'docs/screenshots/hero.png'),
   );
   console.log('docs/screenshots/hero.png');

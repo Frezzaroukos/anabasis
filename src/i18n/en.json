@@ -1206,7 +1206,7 @@
       "expired": "Expired",
       "disabled": "Disabled"
     },
-    "planHint": "{{paid}} paid · {{gifts}} gifts",
+    "planHint": "Paid {{paid}} · Gifts {{gifts}}",
     "level": {
       "admin": "Admin",
       "lifetime": "Lifetime",

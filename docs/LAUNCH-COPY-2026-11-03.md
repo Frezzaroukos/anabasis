@@ -1,5 +1,8 @@
 # Anabasis — launch copy draft (03/11/2026)
 
+> **Παλιό προσχέδιο.** Από 23/12/2026 η εφαρμογή θέλει λογαριασμό, και πλάνο μετά τη δοκιμή.
+> Τα κείμενα που ισχύουν είναι στο `src/landing/copy.ts`.
+
 **Status:** draft only· δεν έχει δημοσιευτεί. Χωρίς fake metrics/claims.
 
 ## One-liner
