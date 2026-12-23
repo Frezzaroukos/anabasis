@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, HeartPulse, MessageSquare } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/Section';
 
 interface Faq {
@@ -47,20 +48,18 @@ export function HelpPage() {
       <Card className="space-y-3">
         <p className="text-sm text-muted-foreground">{t('help.stillStuck')}</p>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Link
-            to="/feedback"
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-gradient-to-b from-primary to-primary/85 px-4 py-2.5 text-sm font-medium text-primary-foreground transition-all hover:opacity-90 active:scale-[0.98] tap:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <MessageSquare className="h-4 w-4" />
-            {t('help.contactCta')}
-          </Link>
-          <Link
-            to="/legal/safety"
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-secondary px-4 py-2.5 text-sm font-medium text-secondary-foreground transition-colors hover:bg-accent tap:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <HeartPulse className="h-4 w-4" />
-            {t('help.legalCta')}
-          </Link>
+          <Button asChild className="flex-1">
+            <Link to="/feedback">
+              <MessageSquare className="h-4 w-4" aria-hidden />
+              {t('help.contactCta')}
+            </Link>
+          </Button>
+          <Button asChild variant="secondary" className="flex-1">
+            <Link to="/legal/safety">
+              <HeartPulse className="h-4 w-4" aria-hidden />
+              {t('help.legalCta')}
+            </Link>
+          </Button>
         </div>
       </Card>
     </div>

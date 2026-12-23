@@ -35,7 +35,7 @@ export function NavBar() {
     // Κολλάει μόνο σε σελίδες βάθους, όπου το «πίσω» είναι ο δρόμος επιστροφής.
     // Στις ρίζες (Αρχική, Ημερολόγιο, Στόχοι…) πλοηγεί το bottom nav και η μπάρα
     // κρατούσε μόνιμα 44px μόνο για το γρανάζι — στο κινητό φεύγει με το scroll.
-    <div
+    <header
       className={cn(
         'top-0 z-30 bg-background/95 backdrop-blur safe-top',
         parent ? 'sticky' : 'relative md:sticky',
@@ -78,6 +78,6 @@ export function NavBar() {
           )}
         </div>
       </div>
-    </div>
+    </header>
   );
 }

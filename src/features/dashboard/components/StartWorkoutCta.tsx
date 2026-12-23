@@ -35,7 +35,7 @@ export function StartWorkoutCta() {
     try {
       const result = await startScheduledSession(session);
       if (!result) {
-        setError(t('dashboard.startBlocked'));
+        setError(t('workout.alreadyOpen'));
         return;
       }
       navigate('/workout/active');
@@ -51,7 +51,7 @@ export function StartWorkoutCta() {
     try {
       const result = await startAdHocWorkout('strength');
       if (!result) {
-        setError(t('dashboard.startBlocked'));
+        setError(t('workout.alreadyOpen'));
         return;
       }
       navigate('/workout/active');
@@ -83,8 +83,8 @@ export function StartWorkoutCta() {
   const body = (
     <>
       <span className="min-w-0">
-        <span className="block truncate text-lg font-semibold">{title}</span>
-        <span className="block text-xs opacity-70">{sub}</span>
+        <span className="line-clamp-2 text-lg leading-snug font-semibold">{title}</span>
+        <span className="block text-xs opacity-90">{sub}</span>
       </span>
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-foreground/15">
         <Play className="h-4 w-4 fill-current" />

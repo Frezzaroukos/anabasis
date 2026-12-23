@@ -305,7 +305,7 @@ export function ExerciseCard({
     >
       <header className="flex items-start gap-2 py-1 pl-3 pr-1">
         <div className="min-w-0 flex-1 py-2.5">
-          <h3 className="flex items-baseline gap-2 text-sm font-medium leading-snug">
+          <h2 className="flex items-baseline gap-2 text-sm font-medium leading-snug">
             <span
               className={cn(
                 'h-2 w-2 shrink-0 -translate-y-px rounded-full',
@@ -314,7 +314,7 @@ export function ExerciseCard({
               aria-hidden
             />
             <span className="min-w-0 break-words">{exercise.name}</span>
-          </h3>
+          </h2>
           {(target?.group_key || targetLabel || coachHint || prCount > 0) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-4">
               {target?.group_key && (

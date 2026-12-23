@@ -15,7 +15,7 @@ const buttonVariants = cva(
         // shadow-xs σε ηρεμία, glow στο hover: το ίδιο ring token απλά βαθαίνει.
         // (v4: το παλιό `shadow-sm` μετονομάστηκε σε `shadow-xs` — ίδιο visual.)
         default:
-          'bg-gradient-to-b from-primary to-primary/85 text-primary-foreground shadow-xs hover:opacity-90 hover:shadow-glow-sm',
+          'bg-gradient-to-b from-primary to-primary/90 text-primary-foreground shadow-xs hover:opacity-90 hover:shadow-glow-sm',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-accent',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
         destructive:

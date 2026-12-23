@@ -44,6 +44,13 @@
 @layer base {
   :root {
     color-scheme: light;
+
+    /* Όσο πιάνουν τα tabs στον πάτο του κινητού. Από το md και πάνω δεν υπάρχουν. */
+    --tabs: calc(3.5rem + env(safe-area-inset-bottom));
+    @media (width >= 48rem) {
+      --tabs: 0px;
+    }
+
     --background: 0 0% 99%;
     --foreground: 240 7% 12%;
 
@@ -53,6 +60,7 @@
 
     /* violet default — καθαρή δράση πάνω σε λευκό */
     --primary: 264 85% 58%;
+    --primary-text: 264 85% 58%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 264 18% 95%;
@@ -65,6 +73,7 @@
     --accent-foreground: 264 30% 18%;
 
     --destructive: 0 72% 48%;
+    --destructive-text: 0 72% 45%;
     --destructive-foreground: 0 0% 98%;
 
     --border: 240 6% 90%;
@@ -103,7 +112,8 @@
 
     /* violet default — φωτεινό, καθαρό, χωρίς να «καίει» */
     --primary: 264 100% 70%;
-    --primary-foreground: 258 40% 8%;
+    --primary-text: 264 100% 72%;
+    --primary-foreground: 240 10% 6%;
 
     --secondary: 240 8% 16%;
     --secondary-foreground: 240 10% 95%;
@@ -117,6 +127,7 @@
     /* 58%→52%: λευκό κείμενο πάνω στο destructive ήταν 3.88:1 (<4.5:1 WCAG AA).
        Στο 52% γίνεται 4.53:1 χωρίς να πάψει να «διαβάζεται» ως κίνδυνος. */
     --destructive: 0 70% 52%;
+    --destructive-text: 0 88% 68%;
     --destructive-foreground: 0 0% 98%;
 
     --border: 240 8% 19%;

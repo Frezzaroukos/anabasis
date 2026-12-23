@@ -51,7 +51,6 @@ export function LastWorkoutCard() {
       <SectionTitle>{t('dashboard.lastWorkout')}</SectionTitle>
       <Link
         to={`/history/${last.id}`}
-        aria-label={t('dashboard.lastWorkoutOpen', { name })}
         className="-mx-2 flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 ring-offset-background transition-colors hover:bg-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         <span className="min-w-0 flex-1">

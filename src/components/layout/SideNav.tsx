@@ -29,7 +29,6 @@ export function SideNav() {
       <button
         type="button"
         onClick={open}
-        aria-label={copy.search}
         aria-keyshortcuts="Control+K Meta+K"
         className={cn(
           'flex min-h-9 items-center gap-2 rounded-lg bg-elevated px-3 py-2 text-left text-sm text-muted-foreground transition-colors duration-150 tap:min-h-11',
@@ -39,7 +38,10 @@ export function SideNav() {
       >
         <Search className="h-4 w-4 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{copy.search}</span>
-        <kbd className="shrink-0 rounded border border-border/60 bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground/80">
+        <kbd
+          aria-hidden
+          className="shrink-0 rounded border border-border/60 bg-card px-1.5 py-0.5 font-mono text-[10px]"
+        >
           {commandShortcut()}
         </kbd>
       </button>
@@ -48,9 +50,7 @@ export function SideNav() {
         {PRIMARY_NAV.map((item) => (
           <SideLink key={item.to} item={item} label={t(item.labelKey)} />
         ))}
-      </nav>
-
-      <nav className="flex flex-col gap-1 border-t border-border/40 pt-4">
+        <hr className="mb-3 mt-5 border-border/40" />
         {SECONDARY_NAV.map((item) => (
           <SideLink key={item.to} item={item} label={t(item.labelKey)} />
         ))}

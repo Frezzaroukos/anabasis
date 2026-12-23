@@ -1,148 +1,122 @@
-import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-
-// Διαβάζουμε το globals.css ως πηγή αλήθειας (βλ. node-shims.d.ts για τις
-// ελάχιστες node:fs/node:path δηλώσεις — το app tsconfig δεν έχει @types/node).
-const css = readFileSync(resolve(process.cwd(), 'src/styles/globals.css'), 'utf8');
+import { describe, expect, it } from 'vitest';
+import { contrast, mix, toRgb, type Hsl, type Rgb } from './contrast';
+import { ACCENTS, SURFACES, accentTokens } from './theme';
 
 /**
- * Φρουρός contrast (WCAG 2.2 AA) για τα text tokens του θέματος.
- *
- * Διαβάζει τις HSL μεταβλητές απευθείας από το `globals.css` (μία πηγή
- * αλήθειας — αν κάποιος αλλάξει χρώμα, το test το πιάνει) και υπολογίζει τον
- * λόγο φωτεινότητας με τον τύπο της WCAG. Καλύπτει τα ζεύγη κειμένου/φόντου
- * που όντως χρησιμοποιούνται· δεν μαντεύει «όλα με όλα».
+ * Φρουρός αναγνωσιμότητας (WCAG 2.2 AA) για τα χρώματα του θέματος. Οι τιμές διαβάζονται
+ * από το globals.css, οπότε όποια αλλαγή χρώματος πέσει κάτω από το όριο κόβεται εδώ.
  */
-
-type Hsl = [number, number, number];
-
-function parseBlock(css: string, selector: string): Record<string, Hsl> {
-  // Παίρνει το block `selector { ... }` (π.χ. `:root` ή `.dark`) και εξάγει
-  // όλες τις `--token: H S% L%;` τριάδες.
-  const start = css.indexOf(selector);
-  if (start < 0) throw new Error(`block ${selector} not found`);
-  const open = css.indexOf('{', start);
-  // ισορροπημένα braces ώστε να πάρουμε ΟΛΟ το block (τα .dark nested rules).
-  let depth = 0;
-  let end = open;
-  for (let i = open; i < css.length; i += 1) {
-    if (css[i] === '{') depth += 1;
-    else if (css[i] === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        end = i;
-        break;
-      }
-    }
-  }
-  const body = css.slice(open + 1, end);
-  const vars: Record<string, Hsl> = {};
-  const re = /--([a-z0-9-]+):\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(body)) !== null) {
-    vars[m[1]!] = [Number(m[2]), Number(m[3]), Number(m[4])];
-  }
-  return vars;
-}
-
-function hslToRgb([h, s, l]: Hsl): [number, number, number] {
-  const hh = h / 360;
-  const ss = s / 100;
-  const ll = l / 100;
-  const c = (1 - Math.abs(2 * ll - 1)) * ss;
-  const x = c * (1 - Math.abs(((hh * 6) % 2) - 1));
-  const m0 = ll - c / 2;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  const sector = Math.floor(hh * 6) % 6;
-  if (sector === 0) [r, g, b] = [c, x, 0];
-  else if (sector === 1) [r, g, b] = [x, c, 0];
-  else if (sector === 2) [r, g, b] = [0, c, x];
-  else if (sector === 3) [r, g, b] = [0, x, c];
-  else if (sector === 4) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  return [r + m0, g + m0, b + m0];
-}
-
-function channelLum(c: number): number {
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-function relativeLuminance(rgb: [number, number, number]): number {
-  const [r, g, b] = rgb.map(channelLum) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-export function contrastRatio(a: Hsl, b: Hsl): number {
-  const la = relativeLuminance(hslToRgb(a));
-  const lb = relativeLuminance(hslToRgb(b));
-  const hi = Math.max(la, lb);
-  const lo = Math.min(la, lb);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/** Χρώμα fg με alpha `a` πάνω σε bg — για badges (text πάνω σε tint /12). */
-function composite(fg: Hsl, bg: Hsl, a: number): [number, number, number] {
-  const f = hslToRgb(fg).map(channelLum) as [number, number, number];
-  const b = hslToRgb(bg).map(channelLum) as [number, number, number];
-  return f.map((v, i) => a * v + (1 - a) * b[i]!) as [number, number, number];
-}
-
-function ratioOnTint(fg: Hsl, bg: Hsl, a: number): number {
-  const tintL = relativeLuminance(composite(fg, bg, a));
-  const fgL = relativeLuminance(hslToRgb(fg));
-  const hi = Math.max(fgL, tintL);
-  const lo = Math.min(fgL, tintL);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-const light = parseBlock(css, ':root {');
-// `.dark {` (με κενό) για να μη πιάσει το `@custom-variant dark (… .dark *)`.
-const dark = parseBlock(css, '.dark {');
-
 const AA = 4.5;
+const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/globals.css'), 'utf8');
 
-/** [foregroundToken, backgroundToken, minRatio] ζεύγη που χρησιμοποιούνται. */
-const TEXT_PAIRS: [string, string][] = [
-  ['foreground', 'background'],
-  ['foreground', 'card'],
-  ['muted-foreground', 'background'],
-  ['muted-foreground', 'card'],
-  ['muted-foreground', 'elevated'],
-  ['primary', 'background'],
-  ['primary', 'card'],
-  ['gold-strong', 'background'],
-  ['gold-strong', 'card'],
-  ['gold-strong', 'elevated'],
-  ['cat-push', 'card'],
-  ['cat-pull', 'card'],
-  ['cat-legs', 'card'],
-  ['cat-core', 'card'],
-  ['cat-mixed', 'card'],
-];
+function tokensOf(selector: string): Record<string, Hsl> {
+  const block = stylesheet.slice(stylesheet.indexOf(selector));
+  const body = block.slice(0, block.indexOf('\n  }'));
+  return Object.fromEntries(
+    [...body.matchAll(/--([a-z0-9-]+):\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/g)].map((m) => [
+      m[1],
+      [Number(m[2]), Number(m[3]), Number(m[4])],
+    ]),
+  );
+}
 
-describe.each([
-  ['light', light],
-  ['dark', dark],
-] as const)('contrast — %s theme (WCAG AA 4.5:1)', (_name, tokens) => {
-  it.each(TEXT_PAIRS)('%s on %s ≥ 4.5:1', (fg, bg) => {
-    const ratio = contrastRatio(tokens[fg]!, tokens[bg]!);
-    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(AA);
+const tokens = { light: tokensOf(':root {'), dark: tokensOf('.dark {') };
+const THEMES = ['light', 'dark'] as const;
+
+const ratio = (a: Hsl, b: Hsl) => contrast(toRgb(a), toRgb(b));
+const onTint = (text: Hsl, tint: Hsl, card: Rgb, alpha: number) =>
+  contrast(toRgb(text), mix(toRgb(tint), card, alpha));
+
+it('ο υπολογισμός δίνει τις γνωστές τιμές της WCAG', () => {
+  expect(ratio([0, 0, 0], [0, 0, 100])).toBeCloseTo(21, 5);
+  // #767676 σε λευκό: το πιο ανοιχτό γκρι που περνά.
+  expect(contrast([118 / 255, 118 / 255, 118 / 255], [1, 1, 1])).toBeCloseTo(4.54, 2);
+  expect(toRgb([264, 85, 58]).map((c) => Math.round(c * 255))).toEqual([130, 57, 239]);
+});
+
+describe.each(THEMES)('%s: χρώματα του globals.css', (theme) => {
+  const t = tokens[theme];
+
+  it.each([
+    ['foreground', 'background'],
+    ['foreground', 'card'],
+    ['muted-foreground', 'background'],
+    ['muted-foreground', 'card'],
+    ['muted-foreground', 'elevated'],
+    ['primary-text', 'background'],
+    ['primary-text', 'card'],
+    ['primary-text', 'elevated'],
+    ['destructive-text', 'background'],
+    ['destructive-text', 'card'],
+    ['destructive-text', 'elevated'],
+    ['gold-strong', 'background'],
+    ['gold-strong', 'card'],
+    ['gold-strong', 'elevated'],
+    ['cat-push', 'card'],
+    ['cat-pull', 'card'],
+    ['cat-legs', 'card'],
+    ['cat-core', 'card'],
+    ['cat-mixed', 'card'],
+    ['primary-foreground', 'primary'],
+    ['destructive-foreground', 'destructive'],
+  ])('%s πάνω σε %s', (text, surface) => {
+    expect(ratio(t[text]!, t[surface]!)).toBeGreaterThanOrEqual(AA);
   });
 
-  it('button foregrounds pass on their own fills', () => {
-    expect(contrastRatio(tokens['primary-foreground']!, tokens['primary']!)).toBeGreaterThanOrEqual(AA);
-    expect(
-      contrastRatio(tokens['destructive-foreground']!, tokens['destructive']!),
-    ).toBeGreaterThanOrEqual(AA);
+  it.each(['cat-push', 'cat-pull', 'cat-legs', 'cat-core', 'cat-mixed'])(
+    'ετικέτα %s πάνω στο αχνό χρώμα της',
+    (cat) => {
+      expect(onTint(t[cat]!, t[cat]!, toRgb(t.card!), 0.12)).toBeGreaterThanOrEqual(AA);
+    },
+  );
+
+  it('μήνυμα σφάλματος πάνω στο αχνό κόκκινο', () => {
+    const red = t['destructive-text']!;
+    expect(onTint(red, t.destructive!, toRgb(t.card!), 0.1)).toBeGreaterThanOrEqual(AA);
+    expect(onTint(red, t.destructive!, toRgb(t.elevated!), 0.1)).toBeGreaterThanOrEqual(AA);
   });
 
-  it('category badges (text on its 12% tint) pass', () => {
-    for (const cat of ['cat-push', 'cat-pull', 'cat-legs', 'cat-core', 'cat-mixed']) {
-      const ratio = ratioOnTint(tokens[cat]!, tokens['card']!, 0.12);
-      expect(ratio, `${cat} badge = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(AA);
-    }
+  it('τα φόντα που ξέρει το theme.ts είναι αυτά του stylesheet', () => {
+    expect(SURFACES[theme].card).toEqual(t.card);
+    expect(SURFACES[theme].elevated).toEqual(t.elevated);
+  });
+
+  it('το προεπιλεγμένο accent είναι ίδιο πριν και μετά τη JavaScript', () => {
+    const accent = accentTokens(ACCENTS.find((a) => a.key === 'violet')![theme], theme);
+    expect([accent.fill, accent.text, accent.onFill]).toEqual([
+      t.primary,
+      t['primary-text'],
+      t['primary-foreground'],
+    ]);
+  });
+});
+
+describe.each(THEMES)('%s: κάθε χρώμα που μπορεί να διαλέξει ο χρήστης', (theme) => {
+  const card = toRgb(SURFACES[theme].card);
+  const custom: [string, Hsl][] = [
+    ['μαύρο', [0, 0, 0]],
+    ['λευκό', [0, 0, 100]],
+    ['κίτρινο', [60, 100, 50]],
+    ['σκούρο μπλε', [240, 100, 20]],
+    ['μεσαίο γκρι', [0, 0, 47]],
+  ];
+
+  it.each([...ACCENTS.map((a): [string, Hsl] => [a.label, a[theme]]), ...custom])(
+    '%s',
+    (_name, base) => {
+      const { fill, text, onFill } = accentTokens(base, theme);
+      expect(contrast(toRgb(fill), card)).toBeGreaterThanOrEqual(3);
+      expect(ratio(text, SURFACES[theme].card)).toBeGreaterThanOrEqual(AA);
+      expect(ratio(text, SURFACES[theme].elevated)).toBeGreaterThanOrEqual(AA);
+      expect(onTint(text, fill, card, 0.1)).toBeGreaterThanOrEqual(AA);
+      expect(ratio(onFill, fill)).toBeGreaterThanOrEqual(AA);
+      expect(onTint(onFill, fill, card, 0.95)).toBeGreaterThanOrEqual(AA);
+    },
+  );
+
+  it('τα έτοιμα χρώματα μένουν όπως σχεδιάστηκαν', () => {
+    for (const a of ACCENTS) expect(accentTokens(a[theme], theme).fill).toEqual(a[theme]);
   });
 });

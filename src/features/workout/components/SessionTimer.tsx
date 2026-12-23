@@ -17,11 +17,11 @@ export function SessionTimer({ workoutId }: { workoutId: string }) {
     <button
       type="button"
       onClick={toggle}
-      aria-label={running ? t('workout.timer.pause') : t('workout.timer.start')}
+      aria-label={`${running ? t('workout.timer.pause') : t('workout.timer.start')}, ${formatHMS(seconds)}`}
       className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs tabular-nums transition-colors tap:hit-area ${
         running
           ? 'bg-primary/15 text-foreground'
-          : 'text-muted-foreground/70 hover:bg-elevated hover:text-foreground'
+          : 'text-muted-foreground hover:bg-elevated hover:text-foreground'
       }`}
     >
       {running ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}

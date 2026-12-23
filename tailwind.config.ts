@@ -56,6 +56,11 @@ const config: Config = {
           mixed: 'hsl(var(--cat-mixed))',
         },
       },
+      // Ως κείμενο, το ίδιο χρώμα όσο πιο σκούρο ή φωτεινό χρειάζεται για να διαβάζεται.
+      textColor: {
+        primary: 'hsl(var(--primary-text))',
+        destructive: 'hsl(var(--destructive-text))',
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',

@@ -1,4 +1,5 @@
 import markSvg from '../../branding/logo-v2/mark.svg?raw';
+import { contrast, mix, toRgb, type Hsl, type Rgb } from './contrast';
 
 /**
  * Θέμα εμφάνισης. Το `theme` υπάρχει ήδη στο AppSettings (Dexie), αλλά αυτό
@@ -11,40 +12,76 @@ const STORAGE_KEY = 'anabasis.theme';
 const ACCENT_KEY = 'anabasis.accent';
 
 /**
- * Το accent (κύριο χρώμα) είναι επιλογή του χρήστη — δεν κλειδώνεται σε ένα.
- * Κάθε preset δίνει HSL για dark ΚΑΙ light (διαφορετική φωτεινότητα ώστε να
- * έχει contrast σε λευκό φόντο). Το χρυσό των ρεκόρ (`--gold`) ΔΕΝ αλλάζει —
- * επίτευξη = χρυσό, ανεξάρτητα από το accent.
+ * Το accent (κύριο χρώμα) είναι επιλογή του χρήστη. Κάθε preset δίνει το χρώμα του
+ * γεμίσματος ανά θέμα· τι χρώμα παίρνουν τα γράμματα το βγάζει το `accentTokens`.
+ * Το χρυσό των ρεκόρ (`--gold`) ΔΕΝ αλλάζει: επίτευξη = χρυσό, όποιο accent κι αν έχεις.
  */
 export interface AccentPreset {
   key: string;
   label: string;
   /** χρώμα «δείγματος» για το κουμπί επιλογής */
   swatch: string;
-  dark: { primary: string; fg: string };
-  light: { primary: string; fg: string };
+  dark: Hsl;
+  light: Hsl;
 }
 
 export const ACCENTS: AccentPreset[] = [
-  // Mono = το signature του Carbon: near-white σε dark, γραφίτης-μαύρο σε light.
-  // Πρώτο και default — τα υπόλοιπα βάφουν ΜΟΝΟ το accent, η γραφίτης βάση μένει.
-  { key: 'mono', label: 'Carbon', swatch: 'linear-gradient(135deg,#E8E8EC 50%,#101013 50%)',
-    dark: { primary: '240 9% 92%', fg: '240 8% 9%' }, light: { primary: '240 8% 12%', fg: '0 0% 100%' } },
-  { key: 'blue', label: 'Ocean', swatch: 'hsl(212 90% 56%)',
-    dark: { primary: '212 90% 60%', fg: '212 40% 8%' }, light: { primary: '214 85% 46%', fg: '0 0% 100%' } },
-  { key: 'emerald', label: 'Emerald', swatch: 'hsl(152 62% 45%)',
-    dark: { primary: '152 60% 50%', fg: '152 40% 7%' }, light: { primary: '152 65% 36%', fg: '0 0% 100%' } },
-  { key: 'violet', label: 'Aurora', swatch: 'hsl(264 100% 68%)',
-    dark: { primary: '264 100% 70%', fg: '258 40% 8%' }, light: { primary: '264 85% 58%', fg: '0 0% 100%' } },
-  { key: 'crimson', label: 'Crimson', swatch: 'hsl(348 83% 58%)',
-    dark: { primary: '348 85% 62%', fg: '348 40% 8%' }, light: { primary: '348 75% 50%', fg: '0 0% 100%' } },
-  { key: 'cyan', label: 'Cyan', swatch: 'hsl(190 85% 50%)',
-    dark: { primary: '190 85% 55%', fg: '190 50% 7%' }, light: { primary: '190 80% 40%', fg: '0 0% 100%' } },
-  { key: 'orange', label: 'Ember', swatch: 'hsl(22 90% 56%)',
-    dark: { primary: '24 90% 58%', fg: '24 45% 8%' }, light: { primary: '22 85% 48%', fg: '0 0% 100%' } },
-  { key: 'gold', label: 'Gold', swatch: 'hsl(40 84% 56%)',
-    dark: { primary: '40 84% 56%', fg: '32 40% 8%' }, light: { primary: '32 78% 42%', fg: '40 40% 98%' } },
+  { key: 'mono', label: 'Carbon', swatch: 'linear-gradient(135deg,#E8E8EC 50%,#101013 50%)', dark: [240, 9, 92], light: [240, 8, 12] },
+  { key: 'blue', label: 'Ocean', swatch: 'hsl(212 90% 56%)', dark: [212, 90, 60], light: [214, 85, 46] },
+  { key: 'emerald', label: 'Emerald', swatch: 'hsl(152 62% 45%)', dark: [152, 60, 50], light: [152, 65, 36] },
+  { key: 'violet', label: 'Aurora', swatch: 'hsl(264 100% 68%)', dark: [264, 100, 70], light: [264, 85, 58] },
+  { key: 'crimson', label: 'Crimson', swatch: 'hsl(348 83% 58%)', dark: [348, 85, 62], light: [348, 75, 50] },
+  { key: 'cyan', label: 'Cyan', swatch: 'hsl(190 85% 50%)', dark: [190, 85, 55], light: [190, 80, 40] },
+  { key: 'orange', label: 'Ember', swatch: 'hsl(22 90% 56%)', dark: [24, 90, 58], light: [22, 85, 48] },
+  { key: 'gold', label: 'Gold', swatch: 'hsl(40 84% 56%)', dark: [40, 84, 56], light: [32, 78, 42] },
 ];
+
+/** Τα φόντα του globals.css όπου γράφονται έγχρωμα γράμματα. */
+export const SURFACES = {
+  light: { card: [0, 0, 100], elevated: [240, 8, 96] },
+  dark: { card: [240, 9, 11], elevated: [240, 8, 16] },
+} as const;
+
+const LETTERS: Hsl[] = [
+  [0, 0, 100],
+  [240, 10, 6],
+];
+
+const css = ([h, s, l]: Hsl) => `${h} ${s}% ${l}%`;
+
+/**
+ * Γέμισμα, κείμενο και γράμματα πάνω στο γέμισμα, για οποιοδήποτε χρώμα διαλέξει ο χρήστης.
+ * Αλλάζει μόνο η φωτεινότητα, όσο χρειάζεται: το γέμισμα να φαίνεται πάνω σε κάρτα (3:1) και
+ * τα γράμματα να διαβάζονται (4,5:1), και πάνω στο αχνό χρώμα του ίδιου του accent.
+ */
+export function accentTokens(base: Hsl, theme: 'dark' | 'light') {
+  const card = toRgb(SURFACES[theme].card);
+  const elevated = toRgb(SURFACES[theme].elevated);
+  const shade = ([h, s, l]: Hsl, isEnough: (color: Rgb) => boolean): Hsl => {
+    let light = l;
+    // Σταματά πάντα: το μαύρο φτάνει στο φωτεινό θέμα και το λευκό στο σκούρο.
+    while (!isEnough(toRgb([h, s, light]))) light += theme === 'dark' ? 1 : -1;
+    return [h, s, light];
+  };
+
+  // Τα κουμπιά σβήνουν προς τα κάτω στο 90% (button.tsx): στη μέση τους είναι στο 95%.
+  const lettersOn = (color: Rgb) =>
+    LETTERS.map((hsl) => {
+      const letters = toRgb(hsl);
+      const onButton = contrast(letters, mix(color, card, 0.95));
+      return { hsl, ratio: Math.min(contrast(letters, color), onButton) };
+    }).sort((a, b) => b.ratio - a.ratio)[0]!;
+
+  const fill = shade(
+    base,
+    (color) => contrast(color, card) >= 3 && lettersOn(color).ratio >= 4.5,
+  );
+  const text = shade(
+    fill,
+    (color) => Math.min(contrast(color, elevated), contrast(color, mix(color, card, 0.1))) >= 4.5,
+  );
+  return { fill, text, onFill: lettersOn(toRgb(fill)).hsl };
+}
 
 /*
  * Daylight/violet = το default του brand v4 — λευκό + γκρι + βιολετί, με
@@ -53,11 +90,7 @@ export const ACCENTS: AccentPreset[] = [
 const DEFAULT_ACCENT = 'violet';
 const CUSTOM_ACCENT_KEY = 'anabasis.accent.custom';
 
-/**
- * Custom accent: ο χρήστης δίνει ένα hex — το μετατρέπουμε σε HSL (τα tokens
- * είναι σε HSL) και υπολογίζουμε το foreground (μαύρο/λευκό) από τη φωτεινότητα
- * ώστε το κείμενο πάνω στο κουμπί να έχει contrast. Αποθηκεύεται ξεχωριστά.
- */
+/** Το hex του color picker σε HSL, γιατί τα tokens είναι σε HSL. */
 export function hexToHslParts(hex: string): { h: number; s: number; l: number } | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   if (!m?.[1]) return null;
@@ -114,36 +147,23 @@ export function getStoredAccent(): string {
   return DEFAULT_ACCENT;
 }
 
+function chosenAccent(accentKey: string, theme: 'dark' | 'light'): Hsl {
+  if (accentKey === 'custom') {
+    const custom = hexToHslParts(getStoredCustomAccent() ?? '');
+    if (custom) return [custom.h, custom.s, custom.l];
+  }
+  return (ACCENTS.find((a) => a.key === accentKey) ?? ACCENTS[0]!)[theme];
+}
+
 export function applyAccent(accentKey: string): void {
   const root = document.documentElement;
-
-  if (accentKey === 'custom') {
-    const hex = getStoredCustomAccent();
-    const hsl = hex ? hexToHslParts(hex) : null;
-    if (hsl) {
-      // Foreground: μαύρο πάνω σε ανοιχτό accent, λευκό πάνω σε σκούρο.
-      const fg = hsl.l > 62 ? '240 8% 9%' : '0 0% 100%';
-      const primary = `${hsl.h} ${hsl.s}% ${hsl.l}%`;
-      root.style.setProperty('--primary', primary);
-      root.style.setProperty('--primary-foreground', fg);
-      root.style.setProperty('--ring', primary);
-      updateFavicon(hsl.h, hsl.s, hsl.l);
-      return;
-    }
-  }
-
-  const accent = ACCENTS.find((a) => a.key === accentKey) ?? ACCENTS[0]!;
-  const isDark = root.classList.contains('dark');
-  const c = isDark ? accent.dark : accent.light;
-  root.style.setProperty('--primary', c.primary);
-  root.style.setProperty('--primary-foreground', c.fg);
-  root.style.setProperty('--ring', c.primary);
-  const [h, s, l] = c.primary.split(' ');
-  updateFavicon(
-    Number.parseInt(h ?? '0', 10),
-    Number.parseInt(s ?? '0', 10),
-    Number.parseInt(l ?? '0', 10),
-  );
+  const theme = root.classList.contains('dark') ? 'dark' : 'light';
+  const { fill, text, onFill } = accentTokens(chosenAccent(accentKey, theme), theme);
+  root.style.setProperty('--primary', css(fill));
+  root.style.setProperty('--primary-text', css(text));
+  root.style.setProperty('--primary-foreground', css(onFill));
+  root.style.setProperty('--ring', css(fill));
+  updateFavicon(...fill);
 }
 
 /**

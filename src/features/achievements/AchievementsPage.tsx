@@ -156,8 +156,8 @@ function Badges({ data }: { data: GamificationInput }) {
             <div
               key={b.id}
               className={cn(
-                'flex flex-col items-center rounded-xl bg-card p-4 text-center',
-                !b.isEarned && 'opacity-55',
+                'flex flex-col items-center rounded-xl p-4 text-center',
+                b.isEarned ? 'bg-card' : 'border border-dashed border-border',
               )}
             >
               {b.isEarned ? (
@@ -169,7 +169,11 @@ function Badges({ data }: { data: GamificationInput }) {
                   <Lock className="h-4 w-4" aria-hidden />
                 </span>
               )}
-              <span className="mt-2 text-sm font-medium">{t(b.nameKey)}</span>
+              <span
+                className={cn('mt-2 text-sm font-medium', !b.isEarned && 'text-muted-foreground')}
+              >
+                {t(b.nameKey)}
+              </span>
               <span className="mt-0.5 text-xs leading-tight text-muted-foreground">
                 {t(b.descKey)}
               </span>

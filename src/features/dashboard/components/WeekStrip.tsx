@@ -53,7 +53,7 @@ export function WeekStrip() {
                 aria-hidden
                 className={cn(
                   'flex h-7 w-7 items-center justify-center rounded-full font-mono text-xs font-medium tabular-nums transition-colors',
-                  trained ? 'bg-primary/15 text-primary' : 'text-muted-foreground',
+                  trained ? 'bg-primary/15 text-foreground' : 'text-muted-foreground',
                   key === today && 'ring-1 ring-inset ring-primary',
                 )}
               >

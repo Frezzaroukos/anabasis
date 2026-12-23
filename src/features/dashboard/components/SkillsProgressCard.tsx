@@ -78,10 +78,12 @@ function Legend({
   value: number;
 }) {
   return (
-    <span className="flex items-center gap-1.5">
-      <span aria-hidden className={cn('h-2 w-2 rounded-full', dotClass)} />
-      <dt className="text-muted-foreground">{label}</dt>
+    <div className="flex items-center gap-1.5">
+      <dt className="flex items-center gap-1.5 text-muted-foreground">
+        <span aria-hidden className={cn('h-2 w-2 rounded-full', dotClass)} />
+        {label}
+      </dt>
       <dd className="font-mono text-foreground">{value}</dd>
-    </span>
+    </div>
   );
 }
