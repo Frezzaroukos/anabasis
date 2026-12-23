@@ -38,11 +38,12 @@ export function InvitePage() {
   if (problem && !host) {
     return (
       <EmptyState
+        page
         title={problem}
         action={
           <Button asChild variant="secondary">
             <Link to={account ? '/friends' : '/login'}>
-              {t(account ? 'nav.friends' : 'auth.signIn')}
+              {t(account ? 'nav.friends' : 'login.signIn')}
             </Link>
           </Button>
         }

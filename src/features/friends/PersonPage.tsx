@@ -34,6 +34,7 @@ export function PersonPage() {
   if (problem) {
     return (
       <EmptyState
+        page
         title={problem}
         action={
           <Button variant="secondary" onClick={load}>

@@ -10,9 +10,29 @@ const source = readdirSync(SRC, { recursive: true })
   .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.'))
   .map((file) => readFileSync(resolve(SRC, file), 'utf8'))
   .join('\n');
-const used = new Set(
-  [...source.matchAll(/(?:\bt\(\s*|[kK]ey[a-zA-Z]*[:=]\s*\{?)'([a-z][\w]*(?:\.\w+)+)'/g)].map((m) => m[1]!),
-);
+/** Το πρώτο όρισμα κάθε `t(…)`, ολόκληρο: το κλειδί μπορεί να είναι σε οποιοδήποτε σκέλος ενός `a ? b : c`. */
+function firstArguments(code: string): string {
+  const found: string[] = [];
+  for (const call of code.matchAll(/\bt\(/g)) {
+    const start = call.index + call[0].length;
+    let depth = 0;
+    let end = start;
+    for (; end < code.length; end++) {
+      const char = code[end]!;
+      if (depth === 0 && (char === ')' || char === ',')) break;
+      if ('([{'.includes(char)) depth += 1;
+      if (')]}'.includes(char)) depth -= 1;
+    }
+    found.push(code.slice(start, end));
+  }
+  return found.join('\n');
+}
+
+const KEY = /'([a-z]\w*(?:\.\w+)+)'/g;
+const used = new Set([
+  ...[...firstArguments(source).matchAll(KEY)].map((m) => m[1]!),
+  ...[...source.matchAll(/[kK]ey[a-zA-Z]*[:=]\s*\{?'([a-z]\w*(?:\.\w+)+)'/g)].map((m) => m[1]!),
+]);
 
 const has = (texts: unknown, key: string): boolean =>
   key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], texts) !== undefined;

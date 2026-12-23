@@ -21,6 +21,8 @@ interface EmptyStateProps {
   /** CTA (π.χ. κουμπί «Νέο»). */
   action?: ReactNode;
   variant?: 'card' | 'dashed';
+  /** Είναι όλη η σελίδα, όχι μια άδεια λίστα μέσα της: ο τίτλος γίνεται επικεφαλίδα. */
+  page?: boolean;
   className?: string;
 }
 
@@ -31,8 +33,10 @@ export function EmptyState({
   hint,
   action,
   variant = 'card',
+  page = false,
   className,
 }: EmptyStateProps) {
+  const Title = page ? 'h1' : 'p';
   return (
     <div
       className={cn(
@@ -47,7 +51,11 @@ export function EmptyState({
         <Icon className={cn('h-8 w-8 text-muted-foreground/60', iconClassName)} aria-hidden />
       )}
       <div className="space-y-1">
-        <p className="text-sm font-medium text-foreground">{title}</p>
+        <Title
+          className={page ? 'text-balance font-display text-xl font-bold' : 'text-sm font-medium'}
+        >
+          {title}
+        </Title>
         {hint && (
           <p className="mx-auto max-w-xs text-xs leading-relaxed text-muted-foreground">{hint}</p>
         )}

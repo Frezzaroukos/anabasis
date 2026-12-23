@@ -132,16 +132,21 @@ describe('πρόσκληση', () => {
 
   it('χωρίς λογαριασμό στέλνει στην εγγραφή και γυρίζει εδώ', async () => {
     signedInAs(null);
-    vi.spyOn(api, 'invitePreview').mockResolvedValue(host);
-    invite();
+    const preview = vi.spyOn(api, 'invitePreview').mockResolvedValue(host);
+    const page = invite();
     const link = await screen.findByRole('link', { name: en.friends.joinAndClimb });
     expect(link.getAttribute('href')).toBe('/login?next=%2Fi%2Fabc');
+    page.unmount();
+
+    preview.mockRejectedValue(notFound());
+    invite();
+    expect(await screen.findByRole('link', { name: en.login.signIn })).toBeTruthy();
   });
 
   it('εξηγεί παλιό σύνδεσμο και δικό του σύνδεσμο', async () => {
     const preview = vi.spyOn(api, 'invitePreview').mockRejectedValue(notFound());
     const page = invite();
-    expect(await screen.findByText(en.friends.inviteGone)).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: en.friends.inviteGone })).toBeTruthy();
     page.unmount();
     preview.mockResolvedValue(host);
     vi.spyOn(api, 'acceptInvite').mockRejectedValue(new ApiError(409, 'own_invite', ''));
