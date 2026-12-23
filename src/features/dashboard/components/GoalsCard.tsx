@@ -51,7 +51,7 @@ export function GoalsCard() {
         {t('goals.title')}
       </SectionTitle>
 
-      <div className="flex justify-around gap-2">
+      <div className="-mx-2 flex justify-around gap-2">
         {shown.map((p) => (
           <div key={p.goal.id} className="flex min-w-0 flex-1 flex-col items-center gap-2">
             <ProgressRing
@@ -62,7 +62,7 @@ export function GoalsCard() {
               label={`${Math.round(p.ratio * 100)}%`}
               tone={p.ratio >= 1 ? 'gold' : 'primary'}
             />
-            <span className="line-clamp-2 text-center text-xs leading-tight text-muted-foreground">
+            <span className="line-clamp-4 max-w-full break-words text-balance text-center text-xs leading-tight text-muted-foreground">
               {p.goal.label ??
                 goalTitle(t, p.goal, {
                   activity: p.goal.activity_key
