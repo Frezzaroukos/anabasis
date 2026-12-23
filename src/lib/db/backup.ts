@@ -16,7 +16,8 @@ import { requestFullPush } from '../sync/cursors';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 import { USER_DATA_TABLES } from './queries';
-import { mergeRows, type AnyRow, type AnyTable, type MergeStats } from './uniqueMerge';
+import { rebuildRecords } from './prDatesMigration';
+import { mergeRows, updatedAtMs, type AnyRow, type AnyTable, type MergeStats } from './uniqueMerge';
 
 const now = () => new Date().toISOString();
 
@@ -167,34 +168,30 @@ function parseBackup(json: string): ParseOk | ParseErr {
 }
 
 /**
- * Το αρχείο γράφτηκε από άλλο προφίλ (π.χ. παλιός λογαριασμός του ίδιου
- * ανθρώπου): τα δεδομένα περνούν σε αυτόν που κάνει την επαναφορά. Χωρίς αυτό
- * έμπαιναν στη βάση με ξένο `user_id` — «επιτυχία», και τίποτα στην οθόνη.
- *
- * Αρχείο με πολλά προφίλ μένει όπως είναι: δεν μαντεύουμε ποιο είναι δικό σου.
+ * Ό,τι έχει το αρχείο γίνεται δικό σου, όπως λέει και η προεπισκόπηση: παλιός
+ * λογαριασμός, ή όλα τα προφίλ μιας συσκευής. Γραμμές με ξένο `user_id` θα
+ * έμπαιναν στη βάση και δεν θα φαίνονταν πουθενά.
  */
 function claimOwnership(data: Record<string, AnyRow[]>, me: string): Record<string, AnyRow[]> {
-  const owners = new Set<string>();
-  for (const [name, rows] of Object.entries(data)) {
-    if (!Array.isArray(rows)) continue;
-    for (const r of rows) {
-      const owner = name === 'users' ? r?.id : r?.user_id;
-      if (typeof owner === 'string') owners.add(owner);
-    }
-  }
-  if (owners.size !== 1 || owners.has(me)) return data;
-  const [other] = owners;
   return Object.fromEntries(
-    Object.entries(data).map(([name, rows]) => [
-      name,
-      Array.isArray(rows)
-        ? rows.map((r) => {
-            if (name === 'users') return { ...r, id: me };
-            return r?.user_id === other ? { ...r, user_id: me } : r;
-          })
-        : rows,
-    ]),
+    Object.entries(data).map(([name, rows]) => {
+      if (!Array.isArray(rows)) return [name, rows];
+      if (name === 'users') return [name, ownProfile(rows, me)];
+      return [
+        name,
+        rows.map((r) => (typeof r?.user_id === 'string' ? { ...r, user_id: me } : r)),
+      ];
+    }),
   );
+}
+
+/** Ο λογαριασμός έχει ένα όνομα: το δικό του αν υπάρχει στο αρχείο, αλλιώς το πιο πρόσφατο. */
+function ownProfile(rows: AnyRow[], me: string): AnyRow[] {
+  const newestFirst = [...rows].sort(
+    (a, b) => updatedAtMs(b?.updated_at) - updatedAtMs(a?.updated_at),
+  );
+  const row = rows.find((r) => r?.id === me) ?? newestFirst[0];
+  return row ? [{ ...row, id: me }] : [];
 }
 
 type TableStats = Record<string, MergeStats>;
@@ -270,6 +267,8 @@ export async function importAll(json: string): Promise<ImportResult> {
     console.error('[import]', err);
     return { ok: false, message: 'importFailed' };
   }
+  // Παλιό ιστορικό μέσα σε νέο αλλάζει και το ποιο σετ ήταν ρεκόρ τότε.
+  await rebuildRecords(getCurrentUserId());
   // Οι γραμμές κρατούν την αρχική τους ώρα, άρα το κανονικό push δεν θα τις έβλεπε.
   requestFullPush();
   return {

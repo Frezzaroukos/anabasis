@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "tauri": "tauri",
     "build:tauri": "tsc -b && vite build --outDir dist-tauri --emptyOutDir",
+    "build:pages": "vite build --config vite.pages.config.ts",
     "build:staged": "tsc -b && vite build --outDir dist-staging --emptyOutDir",
     "deploy:promote": "scripts/promote.sh",
     "deploy:rollback": "scripts/rollback.sh",

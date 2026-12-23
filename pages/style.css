@@ -1,0 +1,49 @@
+@import '../src/landing/landing.css';
+
+.move {
+  display: grid;
+  justify-items: start;
+  gap: 1.25rem;
+  max-width: 40rem;
+  min-height: 100dvh;
+  align-content: center;
+  padding-block: 48px;
+}
+.move h1 {
+  font-size: clamp(2.6rem, 1.6rem + 5vw, 4rem);
+}
+.move .address {
+  color: var(--violet);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.move ol {
+  display: grid;
+  gap: 1.75rem;
+  margin-top: 0.5rem;
+  counter-reset: step;
+}
+.move li {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  padding-left: 3rem;
+  position: relative;
+  counter-increment: step;
+}
+.move li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  font: 600 2.25rem/1 var(--display);
+  color: var(--violet);
+}
+.move .button {
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.move .stays {
+  color: var(--soft);
+}

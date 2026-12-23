@@ -1,8 +1,8 @@
-name: Deploy demo to GitHub Pages
+name: GitHub Pages
 
-# A static copy of the app on GitHub Pages: a demo link that stays up even
-# when the live deployment is unavailable. Data is local anyway (IndexedDB),
-# so the demo works fully without a backend.
+# The old static copy of the app lived here. Anabasis now runs only on
+# anabasis.axonos.dev, so this publishes one page that sends visitors there and
+# lets anyone with training saved in the old copy take it along (pages/).
 on:
   push:
     branches: [main]
@@ -29,22 +29,14 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-
-      - name: Build
-        env:
-          # Το Pages σερβίρει από υποφάκελο· το ίδιο path διαβάζει και ο router.
-          BASE_PATH: /anabasis/
-        run: npm run build
-
-      # Το Pages δεν κάνει SPA fallback: ένα refresh στο /anabasis/skills θα
-      # έδινε 404. Το 404.html είναι αντίγραφο του index — ο router αναλαμβάνει.
-      - name: SPA fallback
-        run: cp dist/index.html dist/404.html
+      - run: npm run build:pages
+      # Κάθε παλιά διεύθυνση, π.χ. /anabasis/skills, δείχνει την ίδια σελίδα.
+      - run: cp dist-pages/index.html dist-pages/404.html
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: dist-pages
 
   deploy:
     needs: build

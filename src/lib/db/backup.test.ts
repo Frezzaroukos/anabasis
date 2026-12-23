@@ -16,6 +16,7 @@ import {
   importAll,
   importBodyMetrics,
   previewImport,
+  saveBodyMetric,
   startWorkout,
 } from './queries';
 import { createGoal } from './goals';
@@ -185,6 +186,51 @@ describe('exportProfile (current-profile scope)', () => {
     expect(parsed.scope).toBe('device');
     // Both profiles present in the device-wide copy.
     expect(parsed.data.workouts.length).toBe(2);
+  });
+
+  it('αρχείο με πολλά προφίλ: όλα περνούν στον λογαριασμό που το ανοίγει', async () => {
+    const day = '2026-08-01';
+    await seedProfile('Alpha');
+    await saveBodyMetric(day, { weight_kg: 80 });
+    await seedProfile('Beta');
+    await saveBodyMetric(day, { weight_kg: 81 });
+    const json = await exportAll();
+    for (const name of [...SCOPED, 'body_metrics', 'personal_records']) await db.table(name).clear();
+
+    setCurrentUserId('my-account');
+    expect((await importAll(json)).ok).toBe(true);
+
+    for (const name of ['workouts', 'goals', 'programs', 'personal_records']) {
+      const rows = await db.table(name).toArray();
+      expect(rows.length, name).toBeGreaterThan(1);
+      expect(new Set(rows.map((r) => r.user_id)), name).toEqual(new Set(['my-account']));
+    }
+    // Ένα όνομα και μία μέτρηση τη μέρα: μένει η πιο πρόσφατη.
+    expect(await db.users.toArray()).toMatchObject([{ id: 'my-account', display_name: 'Beta' }]);
+    expect(await db.body_metrics.toArray()).toMatchObject([{ user_id: 'my-account', weight_kg: 81 }]);
+  });
+
+  it('παλιότερο ιστορικό παίρνει πίσω τα ρεκόρ του', async () => {
+    const ex = await createExercise({ name: 'Zercher Squat' });
+    const log = async (day: string, weight_kg: number) => {
+      const w = await startWorkout('strength', day);
+      await addSet({ workout_id: w.id, exercise_id: ex.id, weight_kg, bodyweight_kg: null, reps: 5, hold_seconds: null });
+    };
+    const heaviest = async () =>
+      (await db.personal_records.where('exercise_id').equals(ex.id).toArray())
+        .filter((r) => r.type === 'max_weight' && r.deleted_at == null)
+        .map((r) => r.value)
+        .sort((a, b) => a - b);
+
+    await log('2026-01-10', 100);
+    const json = await exportAll();
+    for (const name of ['workouts', 'sets', 'personal_records']) await db.table(name).clear();
+    await log('2026-05-10', 60);
+    await log('2026-06-10', 70);
+    expect(await heaviest()).toEqual([60, 70]);
+
+    await importAll(json);
+    expect(await heaviest()).toEqual([100]);
   });
 });
 

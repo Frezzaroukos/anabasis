@@ -78,35 +78,37 @@ export type PRDatesMigrationResult =
   | { status: 'done'; fixed: number }
   | { status: 'failed' };
 
+/**
+ * Ξαναχτίζει όλα τα ρεκόρ από το ιστορικό. `false` = άλλαξε προφίλ στη μέση και
+ * σταμάτησε, για να μη γράψει στο λάθος.
+ */
+export async function rebuildRecords(uid: string): Promise<boolean> {
+  const workouts = (await db.workouts.where('user_id').equals(uid).toArray()).filter(
+    (w) => w.deleted_at == null,
+  );
+  const sets = await db.sets
+    .where('workout_id')
+    .anyOf(workouts.map((w) => w.id))
+    .toArray();
+  const exercises = new Set(sets.filter((s) => s.deleted_at == null).map((s) => s.exercise_id));
+  for (const exerciseId of exercises) {
+    if (getCurrentUserId() !== uid) return false;
+    await recomputePRsForExercise(exerciseId);
+  }
+  for (const kind of new Set(workouts.map((w) => w.activity_kind))) {
+    if (getCurrentUserId() !== uid) return false;
+    await recomputeActivityPRs(kind);
+  }
+  return true;
+}
+
 /** `fixed` = PR rows που άλλαξαν ημερομηνία, προστέθηκαν ή αντικαταστάθηκαν. */
 export async function runPRDatesMigration(): Promise<PRDatesMigrationResult> {
   const uid = getCurrentUserId();
   if (isDone(uid)) return { status: 'skipped' };
   try {
     const before = await snapshotLivePRs(uid);
-
-    const workouts = (await db.workouts.where('user_id').equals(uid).toArray()).filter(
-      (w) => w.deleted_at == null,
-    );
-    const exerciseIds = new Set<string>();
-    if (workouts.length > 0) {
-      const sets = await db.sets
-        .where('workout_id')
-        .anyOf(workouts.map((w) => w.id))
-        .toArray();
-      for (const s of sets) if (s.deleted_at == null) exerciseIds.add(s.exercise_id);
-    }
-    const activityKinds = new Set(workouts.map((w) => w.activity_kind));
-
-    for (const exerciseId of exerciseIds) {
-      // Αλλαγή προφίλ στη μέση = μην γράψεις στο λάθος προφίλ.
-      if (getCurrentUserId() !== uid) return { status: 'failed' };
-      await recomputePRsForExercise(exerciseId);
-    }
-    for (const kind of activityKinds) {
-      if (getCurrentUserId() !== uid) return { status: 'failed' };
-      await recomputeActivityPRs(kind);
-    }
+    if (!(await rebuildRecords(uid))) return { status: 'failed' };
 
     const after = await snapshotLivePRs(uid);
     let fixed = 0;
