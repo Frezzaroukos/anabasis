@@ -29,7 +29,6 @@ const dashboardEn = {
   last7days: 'Last 7 days',
   last30days: 'Last 30 days',
   weeklyVolume: 'Weekly volume',
-  thisWeek: 'this week',
   vsLastWeek: 'vs last week',
   skillsProgress: 'Skills progress',
   latestWeight: 'Latest weight',

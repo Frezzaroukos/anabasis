@@ -33,16 +33,19 @@ describe('TrainingAnalytics', () => {
   it('με καταγεγραμμένα σετ δείχνει volume/frequency/categories/PRs', async () => {
     setCurrentUserId('training-analytics-data');
     const ex = await createExercise({ name: 'Analytics Test Row', category: 'pull' });
-    const w = await startWorkout('strength');
-    await addSet({
-      workout_id: w.id,
-      exercise_id: ex.id,
-      weight_kg: 20,
-      bodyweight_kg: 80,
-      reps: 5,
-      hold_seconds: null,
-    });
-    await endWorkout(w.id);
+    // Δύο προπονήσεις: η πρώτη είναι η βάση, η δεύτερη σπάει το ρεκόρ.
+    for (const weight_kg of [20, 25]) {
+      const w = await startWorkout('strength');
+      await addSet({
+        workout_id: w.id,
+        exercise_id: ex.id,
+        weight_kg,
+        bodyweight_kg: 80,
+        reps: 5,
+        hold_seconds: null,
+      });
+      await endWorkout(w.id);
+    }
 
     render(wrap(<TrainingAnalytics />));
 

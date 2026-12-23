@@ -28,6 +28,7 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
 };
 
 const FILTERS: AdminFilter[] = ['all', 'active', 'disabled', 'admins'];
+const GRANT_DAYS = [7, 30, 60, 90, 365];
 
 type LoadState = 'loading' | 'ready' | 'error';
 
@@ -203,13 +204,13 @@ export function AdminPage() {
               value={compDays}
               onChange={(e) => setCompDays(e.target.value)}
               disabled={compBusy}
-              className="w-28"
+              className="w-36"
             >
-              <option value="7">7d</option>
-              <option value="30">30d</option>
-              <option value="60">60d</option>
-              <option value="90">90d</option>
-              <option value="365">365d</option>
+              {GRANT_DAYS.map((days) => (
+                <option key={days} value={days}>
+                  {t('admin.days', { count: days })}
+                </option>
+              ))}
               <option value="forever">{t('admin.forever')}</option>
             </Select>
             <Button size="sm" loading={compBusy} onClick={() => void onCreateCompCode()}>
@@ -737,13 +738,13 @@ function UserCard({
               value={grantDays}
               onChange={(e) => setGrantDays(e.target.value)}
               disabled={busy || planBusy}
-              className="w-28"
+              className="w-36"
             >
-              <option value="7">7d</option>
-              <option value="30">30d</option>
-              <option value="60">60d</option>
-              <option value="90">90d</option>
-              <option value="365">365d</option>
+              {GRANT_DAYS.map((days) => (
+                <option key={days} value={days}>
+                  {t('admin.days', { count: days })}
+                </option>
+              ))}
               <option value="forever">{t('admin.forever')}</option>
             </Select>
             <Button

@@ -214,15 +214,9 @@ export function PRTimelineChart({
           contentStyle={{ ...TOOLTIP_STYLE, maxWidth: 280 }}
           labelFormatter={(d: string) => formatDay(d)}
           formatter={(v: number, _name, item) => {
-            const events = (
-              item as
-                | { payload?: { events?: Array<{ name: string; type: string }> } }
-                | undefined
-            )?.payload?.events;
-            const detail =
-              events
-                ?.map((e) => `${e.name || '—'} · ${t(`history.pr.${e.type}`, { defaultValue: e.type })}`)
-                .join(', ') ?? '';
+            const events = (item as { payload?: { events?: Array<{ name: string }> } } | undefined)
+              ?.payload?.events;
+            const detail = events?.map((e) => e.name || '—').join(', ') ?? '';
             return [`${v} ${t('progress.analytics.prs')}`, detail];
           }}
         />

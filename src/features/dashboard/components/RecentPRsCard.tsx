@@ -2,16 +2,15 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Trophy } from 'lucide-react';
-import { getRecentPRFeed, listActivities, listExercises } from '@/lib/db/queries';
+import { getRecentRecords, listActivities, listExercises } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { SectionTitle } from '@/components/ui/Section';
 import { formatPRValue } from '@/lib/domain/prFormat';
 import { PRBodyNote } from '@/components/PRBodyNote';
 
-
 /**
- * Τα τελευταία ρεκόρ: μόνο των τελευταίων 30 ημερών και ένα (το καλύτερο) ανά
- * άσκηση+τύπο (βλ. domain/prFeed) — τα υπόλοιπα ζουν στην Πρόοδο.
+ * Οι ασκήσεις που έσπασαν ρεκόρ τις τελευταίες 30 ημέρες, μία γραμμή η καθεμία
+ * (βλ. domain/prFeed) — όλα τα ρεκόρ ζουν στην Πρόοδο.
  *
  * Κάθε γραμμή είναι ΣΥΝΔΕΣΜΟΣ προς την πρόοδο της άσκησης: ένα PR γεννά
  * αμέσως την ερώτηση «πώς πάω σε αυτή την άσκηση;» και πριν αυτό ήταν
@@ -21,11 +20,11 @@ export function RecentPRsCard() {
   const { t } = useTranslation();
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
-  const prs = useLiveQuery(() => getRecentPRFeed(4), [], []);
+  const recent = useLiveQuery(() => getRecentRecords(4), [], []);
   const exercises = useLiveQuery(() => listExercises(), [], []);
   const activities = useLiveQuery(() => listActivities(true), [], []);
 
-  if (prs.length === 0) return null;
+  if (recent.length === 0) return null;
 
   const exerciseNames = new Map(exercises.map((e) => [e.id, e.name]));
   const activityLabels = new Map(activities.map((a) => [a.key, a.label]));
@@ -43,7 +42,7 @@ export function RecentPRsCard() {
       </SectionTitle>
 
       <ul className="divide-y divide-border/60">
-        {prs.map((pr) => {
+        {recent.map(({ record: pr, more }) => {
           const name = pr.exercise_id
             ? (exerciseNames.get(pr.exercise_id) ?? '—')
             : pr.activity_kind
@@ -62,7 +61,10 @@ export function RecentPRsCard() {
                 <Trophy className="h-4 w-4 shrink-0 text-[hsl(var(--gold))]" aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{name}</p>
-                  <p className="text-xs text-muted-foreground">{t(`history.pr.${pr.type}`)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t(`history.pr.${pr.type}`)}
+                    {more > 0 && ` · ${t('history.moreRecords', { count: more })}`}
+                  </p>
                   <PRBodyNote pr={pr} unit={unit} />
                 </div>
                 <p className="font-mono text-sm">

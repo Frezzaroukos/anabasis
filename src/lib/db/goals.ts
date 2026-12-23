@@ -15,7 +15,9 @@ import { v4 as uuid } from 'uuid';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 import { setReps, setVolume } from '../domain/volume';
-import type { Goal, GoalMetric, GoalPeriod, GoalPeriodAnchor } from './types';
+import { bodyweightLookup } from './bodyweightLoad';
+import { localDay } from './queries';
+import type { Goal, GoalMetric, GoalPeriod, GoalPeriodAnchor, SetEntry } from './types';
 
 const now = () => new Date().toISOString();
 
@@ -231,6 +233,20 @@ export interface GoalProgress {
 }
 
 /**
+ * Τα κιλά που μετράει ένας στόχος. Σε άσκηση σωματικού βάρους είναι το πρόσθετο, εκτός αν ζητήθηκε
+ * ρητά το συνολικό: «70 kg στις έλξεις» είναι τα κιλά στη ζώνη, αλλιώς ο στόχος βγαίνει
+ * πετυχημένος με το πρώτο σκέτο σετ.
+ */
+async function goalLoad(goal: Goal): Promise<(set: SetEntry, startedAt: string) => number> {
+  if (goal.load_mode !== 'total') return (set) => set.weight_kg ?? 0;
+  const withBodyweight = await bodyweightLookup();
+  return (set, startedAt) => {
+    const resolved = withBodyweight(set, localDay(new Date(startedAt))).set;
+    return (resolved.weight_kg ?? 0) + (resolved.bodyweight_kg ?? 0);
+  };
+}
+
+/**
  * Υπολογίζει την πρόοδο ενός στόχου.
  *
  * Διαβάζει ΜΟΝΟ ολοκληρωμένες προπονήσεις: μια προπόνηση σε εξέλιξη θα
@@ -265,8 +281,6 @@ export async function getGoalProgress(goal: Goal, now: Date = new Date()): Promi
 
   // Composite strength goal («5×5 @ 100kg»): πόσα sets μέσα στο παράθυρο
   // πληρούν ΚΑΙ το βάρος ΚΑΙ τις επαναλήψεις. Το `target` είναι πλήθος σετ.
-  // load_mode=added μετρά μόνο πρόσθετο (weighted calisthenics), total μετρά
-  // σωματικό + πρόσθετο — ίδιος ορισμός με το progress chart.
   if (goal.metric === 'strength') {
     const win = goalWindow(goal.period, goal.period_anchor, now);
     let current = 0;
@@ -280,22 +294,19 @@ export async function getGoalProgress(goal: Goal, now: Date = new Date()): Promi
           w.started_at >= win.start.toISOString() &&
           w.started_at < win.end.toISOString(),
       );
-      const ids = new Set(workouts.map((w) => w.id));
-      if (ids.size > 0) {
-        const sets = (await db.sets.where('workout_id').anyOf([...ids]).toArray()).filter(
+      const startById = new Map(workouts.map((w) => [w.id, w.started_at]));
+      if (startById.size > 0) {
+        const sets = (await db.sets.where('workout_id').anyOf([...startById.keys()]).toArray()).filter(
           (s) =>
             s.deleted_at == null &&
             s.set_type !== 'warmup' &&
             !s.is_warmup &&
             s.exercise_id === goal.exercise_id,
         );
-        const weightOf = (s: (typeof sets)[number]) =>
-          goal.load_mode === 'added'
-            ? (s.weight_kg ?? 0)
-            : (s.weight_kg ?? 0) + (s.bodyweight_kg ?? 0);
+        const loadOf = await goalLoad(goal);
         current = sets.filter(
           (s) =>
-            weightOf(s) >= goal.target_weight! &&
+            loadOf(s, startById.get(s.workout_id)!) >= goal.target_weight! &&
             (s.reps ?? 0) >= goal.target_reps!,
         ).length;
       }
@@ -310,30 +321,26 @@ export async function getGoalProgress(goal: Goal, now: Date = new Date()): Promi
     };
   }
 
-  // Στόχος φορτίου («70kg weighted pull-up»): το ΚΑΛΥΤΕΡΟ φορτίο (σωματικό +
-  // Στόχος φορτίου («70kg weighted pull-up»): το ΚΑΛΥΤΕΡΟ φορτίο (σωματικό +
-  // πρόσθετο) που έχεις πιάσει σε αυτή την άσκηση — milestone, all-time.
+  // Στόχος βάρους («70 kg weighted pull-up»): το περισσότερο που έχεις σηκώσει, όποτε κι αν έγινε.
   if (goal.metric === 'top_weight') {
     let best = 0;
     if (goal.exercise_id) {
       // Scope στα ΔΙΚΑ σου workouts: τα sets δεν έχουν user_id, οπότε ένα
       // builtin exercise (κοινό) θα διέρρεε τα βαριά σετ άλλου προφίλ.
-      const myWorkoutIds = new Set(
+      const startById = new Map(
         (await db.workouts.where('user_id').equals(getCurrentUserId()).toArray())
           .filter((w) => w.deleted_at == null)
-          .map((w) => w.id),
+          .map((w) => [w.id, w.started_at]),
       );
       const sets = (await db.sets.where('exercise_id').equals(goal.exercise_id).toArray()).filter(
         (s) =>
           s.deleted_at == null &&
           s.set_type !== 'warmup' &&
           !s.is_warmup &&
-          myWorkoutIds.has(s.workout_id),
+          startById.has(s.workout_id),
       );
-      for (const s of sets) {
-        const load = (s.weight_kg ?? 0) + (s.bodyweight_kg ?? 0);
-        if (load > best) best = load;
-      }
+      const loadOf = await goalLoad(goal);
+      for (const s of sets) best = Math.max(best, loadOf(s, startById.get(s.workout_id)!));
     }
     const current = Math.round(best * 10) / 10;
     return {
@@ -430,7 +437,14 @@ export async function getGoalProgress(goal: Goal, now: Date = new Date()): Promi
       else if (goal.metric === 'reps')
         // Κύριες + mini-reps rest-pause — ίδιος ορισμός με το setVolume.
         current = sets.reduce((a, s) => a + setReps(s), 0);
-      else if (goal.metric === 'volume_kg') current = sets.reduce((a, s) => a + setVolume(s), 0);
+      else if (goal.metric === 'volume_kg') {
+        const withBodyweight = await bodyweightLookup();
+        const dayById = new Map(workouts.map((w) => [w.id, localDay(new Date(w.started_at))]));
+        current = sets.reduce(
+          (a, s) => a + setVolume(withBodyweight(s, dayById.get(s.workout_id)!).set),
+          0,
+        );
+      }
     }
   }
 

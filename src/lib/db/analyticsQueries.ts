@@ -22,11 +22,14 @@ import {
   type CategorySlice,
   type HeatmapDay,
   type WeeklyCategoryPoint,
+  type PRTimelineEvent,
   type PRTimelinePoint,
   type WeeklyFrequencyPoint,
   type WeeklyVolumePoint,
 } from './analytics';
 import { inUserLanguage } from '@/lib/activityName';
+import { bodyweightLookup } from './bodyweightLoad';
+import { realPRs } from '../domain/prBaseline';
 
 /** Τοπική ημέρα `days` ημέρες πίσω (συμπεριλαμβανομένης της σημερινής). */
 function localDayDaysAgo(days: number): string {
@@ -40,10 +43,13 @@ async function loadSetRows(workouts: { id: string; started_at: string }[]): Prom
   const dayById = new Map(
     workouts.map((w) => [w.id, localDay(new Date(w.started_at))]),
   );
-  const sets = await db.sets
-    .where('workout_id')
-    .anyOf([...dayById.keys()])
-    .toArray();
+  const [sets, withBodyweight] = await Promise.all([
+    db.sets
+      .where('workout_id')
+      .anyOf([...dayById.keys()])
+      .toArray(),
+    bodyweightLookup(),
+  ]);
   return sets
     .filter((s) => s.deleted_at == null)
     .map((s) => ({
@@ -51,7 +57,7 @@ async function loadSetRows(workouts: { id: string; started_at: string }[]): Prom
       workoutId: s.workout_id,
       date: dayById.get(s.workout_id)!,
       weightKg: s.weight_kg,
-      bodyweightKg: s.bodyweight_kg,
+      bodyweightKg: withBodyweight(s, dayById.get(s.workout_id)!).set.bodyweight_kg,
       reps: s.reps,
       restPauseReps: s.rest_pause_reps,
       isWarmup: s.is_warmup,
@@ -118,21 +124,18 @@ export async function getPRTimeline(days: number): Promise<PRTimelinePoint[]> {
   const exerciseName = new Map(exercises.map((e) => [e.id, e.name]));
   const activityLabel = new Map(activities.map((a) => [a.key, inUserLanguage(a).label]));
 
-  const events = prs
-    // Tombstoned PRs (recompute μετά από edit/διαγραφή σετ) δεν είναι ρεκόρ.
-    .filter((pr) => pr.deleted_at == null)
-    .map((pr) => ({
-      date: localDay(new Date(pr.achieved_at)),
-      type: pr.type,
-      name: pr.exercise_id
-        ? (exerciseName.get(pr.exercise_id) ?? '')
-        : pr.activity_kind
-          ? (activityLabel.get(pr.activity_kind) ?? pr.activity_kind)
-          : '',
-    }))
-    .filter((e) => e.date >= since);
-
-  return buildPRTimeline(events);
+  // Μία φορά ανά άσκηση και μέρα: ένα καλό σετ σπάει τέσσερα-πέντε ρεκόρ μαζί. Το πρώτο σετ μιας
+  // άσκησης δεν μετράει (βλ. realPRs), αλλιώς η γραμμή ξεκινάει με άλμα τη μέρα που τη δοκίμασες.
+  const events = new Map<string, PRTimelineEvent>();
+  for (const pr of realPRs(prs)) {
+    const date = localDay(new Date(pr.achieved_at));
+    if (date < since) continue;
+    const name = pr.exercise_id
+      ? (exerciseName.get(pr.exercise_id) ?? '')
+      : (activityLabel.get(pr.activity_kind ?? '') ?? pr.activity_kind ?? '');
+    events.set(`${date}|${pr.exercise_id ?? pr.activity_kind}`, { date, type: 'record', name });
+  }
+  return buildPRTimeline([...events.values()]);
 }
 
 /** Εβδομαδιαία working σετ ανά κατηγορία (stacked). */

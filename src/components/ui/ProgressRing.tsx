@@ -13,20 +13,17 @@ export function ProgressRing({
   value,
   max,
   label,
-  sub,
-  size = 128,
-  thickness = 10,
+  size,
+  thickness,
   className,
   tone = 'primary',
 }: {
   value: number;
   max: number;
-  /** Μεγάλο κείμενο στο κέντρο (π.χ. «18.6s»). */
-  label: React.ReactNode;
-  /** Μικρό από κάτω (π.χ. «/ 30s»). */
-  sub?: React.ReactNode;
-  size?: number;
-  thickness?: number;
+  /** Λίγοι χαρακτήρες στο κέντρο («188%»)· ό,τι μακρύτερο βγαίνει έξω από τον δακτύλιο. */
+  label: string;
+  size: number;
+  thickness: number;
   className?: string;
   tone?: 'primary' | 'gold';
 }) {
@@ -63,12 +60,7 @@ export function ProgressRing({
           }}
         />
       </svg>
-      <span className="absolute flex flex-col items-center leading-none">
-        <span className="font-mono text-2xl font-semibold">{label}</span>
-        {sub != null && (
-          <span className="mt-1 font-mono text-xs text-muted-foreground">{sub}</span>
-        )}
-      </span>
+      <span className="absolute font-mono text-base font-semibold leading-none">{label}</span>
     </div>
   );
 }

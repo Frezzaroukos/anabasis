@@ -21,14 +21,14 @@ import {
   sessionTotals,
   type PRCandidate,
 } from '../domain/pr';
-import { recentPRFeed } from '../domain/prFeed';
-import { resolveBodyweight } from '../domain/bodyweight';
-import { realPRs, xpPRs } from '../domain/prBaseline';
+import { recentRecords, type RecentRecord } from '../domain/prFeed';
+import { realPRs, subjectsWithRecord, xpPRs } from '../domain/prBaseline';
 import { setVolume } from '../domain/volume';
 import { isWorkingSet } from '../domain/setFilters';
 import { e1rm } from '../domain/e1rm';
 import { inferExerciseDefaults } from '../domain/exerciseDefaults';
 import { findByName } from '../domain/exerciseNames';
+import { totalXp } from '../gamification';
 import { hideCoveredBuiltins } from './coveredBuiltins';
 import { getWorkoutStarts } from './workoutDates';
 import { BUILTIN_EXERCISE_CATEGORIES } from './types';
@@ -63,6 +63,7 @@ import type {
   Workout,
 } from './types';
 import { inUserLanguage } from '@/lib/activityName';
+import { bodyweightLookup } from './bodyweightLoad';
 
 const now = () => new Date().toISOString();
 
@@ -733,7 +734,7 @@ export async function recomputePRsForExercise(exerciseId: string): Promise<void>
   ]);
   const workoutById = new Map(workouts.map((w) => [w.id, w]));
 
-  const withBodyweight = await bodyweightResolver(exerciseId, uid, workoutById);
+  const withBodyweight = await bodyweightResolver(uid, workoutById);
 
   const live = allSets
     .filter(
@@ -817,31 +818,15 @@ export async function recomputePRsForExercise(exerciseId: string): Promise<void>
   await recomputeSessionPRsForExercise(exerciseId);
 }
 
-/**
- * Σωματικό βάρος ανά σετ για ασκήσεις σωματικού βάρους (μία πηγή: βλ.
- * `resolveBodyweight`). Σετ με αποθηκευμένο βάρος μένουν ως έχουν· χωρίς αυτό
- * παίρνουν την τελευταία μέτρηση ≤ ημέρα προπόνησης, αλλιώς την πλησιέστερη
- * μεταγενέστερη εντός 60 ημερών ως `estimated` — ποτέ σιωπηλό ψεύτικο νούμερο.
- */
+/** Το σωματικό βάρος κάθε σετ, με τη μέρα της προπόνησής του (κανόνας: `bodyweightLookup`). */
 async function bodyweightResolver(
-  exerciseId: string,
   uid: string,
   workoutById: ReadonlyMap<string, Workout>,
 ): Promise<(set: SetEntry) => { set: SetEntry; estimated: boolean }> {
-  const exercise = await db.exercises.get(exerciseId);
-  const history = exercise?.is_bodyweight
-    ? (await db.body_metrics.where('user_id').equals(uid).toArray())
-        .filter((r) => r.deleted_at == null && r.weight_kg != null)
-        .sort((a, b) => a.date.localeCompare(b.date))
-    : [];
+  const lookup = await bodyweightLookup(uid);
   return (set) => {
-    if (set.bodyweight_kg != null || history.length === 0) return { set, estimated: false };
     const w = workoutById.get(set.workout_id);
-    if (!w) return { set, estimated: false };
-    const found = resolveBodyweight(history, localDay(new Date(w.started_at)));
-    return found == null
-      ? { set, estimated: false }
-      : { set: { ...set, bodyweight_kg: found.kg }, estimated: found.approximate };
+    return w ? lookup(set, localDay(new Date(w.started_at))) : { set, estimated: false };
   };
 }
 
@@ -896,7 +881,7 @@ async function buildSessionPRRows(
     db.workouts.where('user_id').equals(uid).toArray(),
   ]);
   const workoutById = new Map(workouts.map((w) => [w.id, w]));
-  const withBodyweight = await bodyweightResolver(exerciseId, uid, workoutById);
+  const withBodyweight = await bodyweightResolver(uid, workoutById);
 
   const byWorkout = new Map<string, { sets: SetEntry[]; estimated: Set<string> }>();
   for (const set of allSets) {
@@ -1154,13 +1139,10 @@ export async function getActivityPRs(activityKind: string): Promise<Map<PRType, 
   return m;
 }
 
-/**
- * «Πρόσφατα ρεκόρ» (αρχική + Ιστορικό): μόνο των τελευταίων 30 ημερών και ένα
- * (το καλύτερο) ανά άσκηση+τύπο — βλ. domain/prFeed. Τα υπόλοιπα στην Πρόοδο.
- */
-export async function getRecentPRFeed(limit?: number): Promise<PersonalRecord[]> {
+/** «Πρόσφατα ρεκόρ» της αρχικής: των τελευταίων 30 ημερών, ένα ανά άσκηση (domain/prFeed). */
+export async function getRecentRecords(limit?: number): Promise<RecentRecord<PersonalRecord>[]> {
   const rows = await db.personal_records.where('user_id').equals(getCurrentUserId()).toArray();
-  return recentPRFeed(rows, new Date(), { limit });
+  return recentRecords(rows, new Date()).slice(0, limit);
 }
 
 /** Τα πιο πρόσφατα PRs, ταξινομημένα (για History/Dashboard). */
@@ -1591,15 +1573,17 @@ export async function getBodyweightLoads(limit = 5): Promise<BodyweightLoad[]> {
       .filter((w) => w.deleted_at == null)
       .map((w) => [w.id, localDay(new Date(w.started_at))]),
   );
-  const sets = (
-    await db.sets.where('exercise_id').anyOf([...byId.keys()]).toArray()
-  ).filter(isWorkingSet);
+  const [sets, withBodyweight] = await Promise.all([
+    db.sets.where('exercise_id').anyOf([...byId.keys()]).toArray(),
+    bodyweightLookup(),
+  ]);
   const latest = new Map<string, BodyweightLoad>();
-  for (const s of sets) {
+  for (const s of sets.filter(isWorkingSet)) {
     const date = dayByWorkout.get(s.workout_id);
     if (!date) continue;
-    const loadKg = (s.weight_kg ?? 0) + (s.bodyweight_kg ?? 0);
-    if (loadKg <= 0) continue;
+    const { set } = withBodyweight(s, date);
+    if (!set.bodyweight_kg) continue;
+    const loadKg = set.bodyweight_kg + (set.weight_kg ?? 0);
     const ex = byId.get(s.exercise_id);
     if (!ex) continue;
     const cur = latest.get(ex.id);
@@ -1881,14 +1865,7 @@ export async function getGamificationInput(): Promise<{
   const weekStepIds = new Set(
     completions.filter((c) => inWeek(c.achieved_at)).map((c) => c.skill_step_id),
   );
-  const totalXpValue =
-    workouts.length * 100 + totalSets * 5 + brokenPrs.length * 50 + masteredSteps * 40;
-  const weekXp = Math.min(
-    weekWorkoutIds.size * 100 + weekSets * 5 + weekPrs * 50 + weekStepIds.size * 40,
-    totalXpValue,
-  );
-
-  return {
+  const input = {
     completedWorkouts: workouts.length,
     totalSets,
     prCount: brokenPrs.length,
@@ -1896,8 +1873,15 @@ export async function getGamificationInput(): Promise<{
     masteredSkills,
     streakDays: insights.streakDays,
     longestStreakDays: insights.longestStreakDays,
-    weekXp,
   };
+  const week = totalXp({
+    ...input,
+    completedWorkouts: weekWorkoutIds.size,
+    totalSets: weekSets,
+    prCount: weekPrs,
+    masteredSteps: weekStepIds.size,
+  });
+  return { ...input, weekXp: Math.min(week, totalXp(input)) };
 }
 
 export async function getSkillStepStats(): Promise<Map<string, { total: number; done: number }>> {
@@ -1959,6 +1943,7 @@ export async function exportExerciseCsv(exerciseId: string): Promise<string> {
     (a, b) => sortKey(a).localeCompare(sortKey(b)) || a.set_number - b.set_number,
   );
 
+  const withBodyweight = await bodyweightLookup();
   const header = 'date,set_number,weight_kg,reps,hold_seconds,rpe,rir,e1rm,volume';
   const csv = (v: number | string | null) => (v == null ? '' : String(v));
   const lines = rows.map((s) => {
@@ -1972,7 +1957,7 @@ export async function exportExerciseCsv(exerciseId: string): Promise<string> {
       csv(s.rpe),
       csv(s.rir),
       csv(est),
-      csv(setVolume(s)),
+      csv(setVolume(withBodyweight(s, dayOf(s)).set)),
     ].join(',');
   });
   return [header, ...lines].join('\n');
@@ -2055,15 +2040,14 @@ export async function getVolumeTrend(days = 30): Promise<VolumePoint[]> {
   ).filter((w) => w.deleted_at == null && Date.parse(w.started_at) >= since.getTime());
 
   const byId = new Map(workouts.map((w) => [w.id, dayKey(new Date(w.started_at))]));
-  const sets = (await db.sets.toArray()).filter(
-    (s) => isWorkingSet(s) && byId.has(s.workout_id),
-  );
+  const [allSets, withBodyweight] = await Promise.all([db.sets.toArray(), bodyweightLookup()]);
+  const sets = allSets.filter((s) => isWorkingSet(s) && byId.has(s.workout_id));
 
   const acc = new Map<string, { volume: number; sets: number }>();
   for (const s of sets) {
     const day = byId.get(s.workout_id)!;
     const cur = acc.get(day) ?? { volume: 0, sets: 0 };
-    cur.volume += setVolume(s);
+    cur.volume += setVolume(withBodyweight(s, day).set);
     cur.sets += 1;
     acc.set(day, cur);
   }
@@ -2333,11 +2317,12 @@ export interface ExercisePoint {
   maxReps: number | null;
   /** Μεγαλύτερο hold (sec) της ημέρας — static ασκήσεις (planche, L-sit…). */
   hold: number | null;
-  /**
-   * true = κάποιο σετ της ημέρας δεν είχε καταγεγραμμένο σωματικό βάρος και το
-   * φορτίο υπολογίστηκε με το πιο πρόσφατο βάρος σώματος ΜΕΧΡΙ εκείνη τη μέρα.
-   */
+  /** Από το topWeight, πόσα ήταν πρόσθετα (ζώνη, αλτήρας). */
+  topAdded: number | null;
+  /** Το σωματικό βάρος της ημέρας προέρχεται από μεταγενέστερη ζύγιση. */
   bwEstimated?: boolean;
+  /** Όλη η σειρά μετράει μόνο το πρόσθετο βάρος: σε κάποια μέρα δεν ξέρουμε το σωματικό. */
+  addedOnly?: boolean;
 }
 
 /**
@@ -2361,34 +2346,35 @@ export async function getExerciseProgress(
     await db.sets.where('exercise_id').equals(exerciseId).toArray()
   ).filter((s) => isWorkingSet(s) && wDay.has(s.workout_id));
 
-  // Ασκήσεις σωματικού βάρους: σετ χωρίς καταγεγραμμένο βάρος (π.χ. πριν
-  // μετρηθεί ποτέ) παίρνουν το πιο πρόσφατο σωματικό βάρος ΜΕΧΡΙ εκείνη την
-  // ημέρα — ποτέ από το μέλλον. Χωρίς καμία μέτρηση μένει το added load.
-  const exercise = await db.exercises.get(exerciseId);
-  const bwHistory = exercise?.is_bodyweight
-    ? (await db.body_metrics.where('user_id').equals(getCurrentUserId()).toArray())
-        .filter((r) => r.deleted_at == null && r.weight_kg != null)
-        .sort((a, b) => a.date.localeCompare(b.date))
-    : [];
+  const withBodyweight = await bodyweightLookup();
+  const rows = sets.map((s) => {
+    const day = wDay.get(s.workout_id)!;
+    return { day, ...withBodyweight(s, day) };
+  });
+  // Μία σειρά, ένα μέτρο. Αν έστω μία μέρα δεν ξέρουμε το σωματικό βάρος, όλες μετράνε μόνο το
+  // πρόσθετο· αλλιώς η γραμμή πηδάει από τα 35 στα 127 kg τη μέρα της πρώτης ζύγισης.
+  const addedOnly = rows.some((r) => r.unknown);
 
   const byDay = new Map<string, ExercisePoint>();
-  for (const s of sets) {
-    const day = wDay.get(s.workout_id)!;
-    const cur =
-      byDay.get(day) ??
-      ({ date: day, topWeight: null, e1rm: null, volume: 0, reps: null, maxReps: null, hold: null } as ExercisePoint);
-    let bw = s.bodyweight_kg ?? 0;
-    if (s.bodyweight_kg == null && bwHistory.length > 0) {
-      const fb = resolveBodyweight(bwHistory, day);
-      if (fb != null) {
-        bw = fb.kg;
-        cur.bwEstimated = true;
-      }
-    }
+  for (const { day, set: s, estimated } of rows) {
+    const cur: ExercisePoint = byDay.get(day) ?? {
+      date: day,
+      topWeight: null,
+      topAdded: null,
+      e1rm: null,
+      volume: 0,
+      reps: null,
+      maxReps: null,
+      hold: null,
+      ...(addedOnly ? { addedOnly } : {}),
+    };
+    const bw = addedOnly ? 0 : (s.bodyweight_kg ?? 0);
+    if (estimated && !addedOnly) cur.bwEstimated = true;
     const load = (s.weight_kg ?? 0) + bw;
     const completed = s.reps != null && s.reps >= 1;
     if (completed && load > 0 && (cur.topWeight == null || load > cur.topWeight)) {
       cur.topWeight = load;
+      cur.topAdded = s.weight_kg ?? 0;
       cur.reps = s.reps;
     }
     if (completed && load > 0) {
@@ -2401,7 +2387,7 @@ export async function getExerciseProgress(
     if (s.hold_seconds && s.hold_seconds > 0 && (cur.hold == null || s.hold_seconds > cur.hold)) {
       cur.hold = s.hold_seconds;
     }
-    cur.volume += setVolume({ ...s, bodyweight_kg: s.bodyweight_kg ?? (bw > 0 ? bw : null) });
+    cur.volume += setVolume({ ...s, bodyweight_kg: bw });
     byDay.set(day, cur);
   }
   return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -2487,18 +2473,21 @@ export interface WorkoutSummary {
  * σετ, όχι N ερωτήματα ανά προπόνηση.
  */
 export async function listWorkoutSummaries(): Promise<WorkoutSummary[]> {
-  const [workouts, allSets, exercises] = await Promise.all([
+  const [workouts, allSets, exercises, withBodyweight] = await Promise.all([
     db.workouts.where('user_id').equals(getCurrentUserId()).toArray(),
     db.sets.toArray(),
     listAllExercises(),
+    bodyweightLookup(),
   ]);
   const nameById = new Map(exercises.map((e) => [e.id, e.name]));
+  const dayById = new Map(workouts.map((w) => [w.id, localDay(new Date(w.started_at))]));
   const agg = new Map<string, { setCount: number; volume: number; byExercise: Map<string, number> }>();
   for (const s of allSets) {
-    if (!isWorkingSet(s)) continue;
+    const day = dayById.get(s.workout_id);
+    if (day == null || !isWorkingSet(s)) continue;
     const cur = agg.get(s.workout_id) ?? { setCount: 0, volume: 0, byExercise: new Map() };
     cur.setCount += 1;
-    cur.volume += setVolume(s);
+    cur.volume += setVolume(withBodyweight(s, day).set);
     cur.byExercise.set(s.exercise_id, (cur.byExercise.get(s.exercise_id) ?? 0) + 1);
     agg.set(s.workout_id, cur);
   }
@@ -3658,7 +3647,8 @@ export interface TrainingInsights {
   volumeDeltaPct: number | null;
   adherencePct: number | null;
   weightTrend: { ratePerWeekKg: number; projectedGoalDate: string | null } | null;
-  prsThisPeriod: number;
+  /** Σε πόσες ασκήσεις έσπασε ρεκόρ μέσα στο διάστημα. */
+  exercisesWithRecord: number;
 }
 
 /**
@@ -3699,12 +3689,14 @@ export async function getWorkoutDetail(workoutId: string): Promise<WorkoutDetail
     return null;
   }
 
-  const [sets, allExercises, activity, prs] = await Promise.all([
+  const [sets, allExercises, activity, prs, withBodyweight] = await Promise.all([
     db.sets.where('workout_id').equals(workoutId).sortBy('set_number'),
     db.exercises.toArray(),
     getActivity(workout.activity_kind),
     db.personal_records.where('user_id').equals(getCurrentUserId()).toArray(),
+    bodyweightLookup(),
   ]);
+  const day = localDay(new Date(workout.started_at));
 
   const live = sets
     .filter((s) => s.deleted_at == null)
@@ -3728,7 +3720,10 @@ export async function getWorkoutDetail(workoutId: string): Promise<WorkoutDetail
       exercise: exerciseById.get(exerciseId),
       name: exerciseById.get(exerciseId)?.name ?? '—',
       sets: exSets,
-      volume: exSets.reduce((a, s) => a + setVolume(s), 0),
+      volume: exSets.reduce(
+        (a, s) => (isWorkingSet(s) ? a + setVolume(withBodyweight(s, day).set) : a),
+        0,
+      ),
       topWeightKg: exSets.reduce<number | null>(
         (max, s) => (s.weight_kg != null && (max == null || s.weight_kg > max) ? s.weight_kg : max),
         null,
@@ -3882,9 +3877,9 @@ export async function getTrainingInsights(days = 30): Promise<TrainingInsights> 
     .equals(getCurrentUserId())
     .filter((r) => r.deleted_at == null)
     .toArray();
-  const prsThisPeriod = realPRs(prs).filter(
-    (r) => new Date(r.achieved_at).getTime() >= windowStart,
-  ).length;
+  const exercisesWithRecord = subjectsWithRecord(
+    realPRs(prs).filter((r) => new Date(r.achieved_at).getTime() >= windowStart),
+  ).size;
 
   return {
     streakDays,
@@ -3892,7 +3887,7 @@ export async function getTrainingInsights(days = 30): Promise<TrainingInsights> 
     volumeDeltaPct,
     adherencePct,
     weightTrend,
-    prsThisPeriod,
+    exercisesWithRecord,
   };
 }
 

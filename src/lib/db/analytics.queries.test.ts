@@ -85,12 +85,21 @@ describe('analyticsQueries', () => {
     expect(slices.find((s) => s.category === 'pull')?.sets).toBe(1);
   });
 
-  it('PR timeline: σωρευτικά σημεία με όνομα άσκησης', async () => {
+  it('χρονολόγιο ρεκόρ: η πρώτη φορά δεν μετράει, και ένα σετ μετράει μία φορά', async () => {
+    expect(await getPRTimeline(30)).toEqual([]);
+
+    const w = await startWorkout('strength');
+    await addSet({
+      workout_id: w.id,
+      exercise_id: dips.id,
+      weight_kg: 20,
+      bodyweight_kg: 80,
+      reps: 12,
+      hold_seconds: null,
+    });
     const points = await getPRTimeline(30);
-    expect(points.length).toBeGreaterThan(0);
-    const last = points.at(-1)!;
-    expect(last.cumulative).toBeGreaterThan(0);
-    expect(last.events.some((e) => e.name === 'Pull-ups' || e.name === 'Dips')).toBe(true);
+    expect(points).toHaveLength(1);
+    expect(points[0]).toMatchObject({ cumulative: 1, events: [{ name: 'Dips' }] });
   });
 });
 
@@ -105,8 +114,9 @@ describe('analyticsQueries — tombstones & νέα charts', () => {
   });
   afterAll(() => setCurrentUserId(original));
 
-  it('PR timeline δεν μετρά tombstoned PRs', async () => {
+  it('χρονολόγιο ρεκόρ: τα διαγραμμένα δεν μετράνε', async () => {
     const t = new Date().toISOString();
+    const earlier = new Date(Date.now() - 86_400_000).toISOString();
     const base = {
       user_id: getCurrentUserId(),
       exercise_id: pullup.id,
@@ -120,12 +130,12 @@ describe('analyticsQueries — tombstones & νέα charts', () => {
       updated_at: t,
     };
     await db.personal_records.bulkAdd([
-      { ...base, id: 'pr-live', type: 'max_reps', value: 5 },
-      { ...base, id: 'pr-dead', type: 'max_weight', value: 10, deleted_at: t },
+      { ...base, id: 'pr-base', type: 'max_reps', value: 4, workout_id: 'w-0', achieved_at: earlier },
+      { ...base, id: 'pr-dead', type: 'max_reps', value: 5, deleted_at: t },
     ]);
-    const points = await getPRTimeline(30);
-    expect(points.at(-1)!.cumulative).toBe(1);
-    expect(points.flatMap((p) => p.events).map((e) => e.type)).toEqual(['max_reps']);
+    expect(await getPRTimeline(30)).toEqual([]);
+    await db.personal_records.update('pr-dead', { deleted_at: null });
+    expect((await getPRTimeline(30)).at(-1)!.cumulative).toBe(1);
   });
 
   it('heatmap: μόνο ολοκληρωμένες, όχι διαγραμμένες· weekly category εξαιρεί διαγραμμένα σετ', async () => {
@@ -200,16 +210,17 @@ describe('getExerciseProgress — hold / maxReps / bodyweight', () => {
   });
 
   it('με σωματικό βάρος: topWeight = bw + πρόσθετο', async () => {
+    const pullUps = SEED_EXERCISES.find((e) => e.name === 'Pull-ups')!;
     const w = await startWorkout('strength');
     await addSet({
       workout_id: w.id,
-      exercise_id: pushup.id,
+      exercise_id: pullUps.id,
       weight_kg: 10,
       bodyweight_kg: 70,
       reps: 5,
       hold_seconds: null,
     });
-    const [p] = await getExerciseProgress(pushup.id, 30);
+    const [p] = await getExerciseProgress(pullUps.id, 30);
     expect(p!.topWeight).toBe(80);
   });
 });
@@ -235,7 +246,7 @@ describe('getExerciseProgress — fallback σωματικού βάρους', () 
     body_fat_pct: null, steps: null, created_at: date, updated_at: date, deleted_at: null,
   });
 
-  it('χρησιμοποιεί το πιο πρόσφατο βάρος ΜΕΧΡΙ τη μέρα (όχι μελλοντικό) και σημαίνει estimated', async () => {
+  it('χρησιμοποιεί το πιο πρόσφατο βάρος ΜΕΧΡΙ τη μέρα, όχι μελλοντικό', async () => {
     await db.body_metrics.bulkPut([body(dayStr(20), 70), body(dayStr(2), 90)] as never);
     const w = await startWorkout('strength', dayStr(10));
     await addSet({ workout_id: w.id, exercise_id: pushup.id, weight_kg: 10, bodyweight_kg: null, reps: 5, hold_seconds: null });
@@ -244,6 +255,13 @@ describe('getExerciseProgress — fallback σωματικού βάρους', () 
     await db.sets.update(sets[0]!.id, { bodyweight_kg: null });
     const [p] = await getExerciseProgress(pushup.id, 30);
     expect(p!.topWeight).toBe(80); // 10 + 70, όχι 10 + 90
+    expect(p!.bwEstimated).toBeFalsy(); // αυτό θα έγραφε και η φόρμα εκείνη τη μέρα
+  });
+
+  it('μόνο μεταγενέστερη ζύγιση: τη χρησιμοποιεί και το λέει εκτίμηση', async () => {
+    await db.body_metrics.delete(`bm-${dayStr(20)}`);
+    const [p] = await getExerciseProgress(pushup.id, 30);
+    expect(p!.topWeight).toBe(100);
     expect(p!.bwEstimated).toBe(true);
   });
 

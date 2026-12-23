@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getGamificationInput } from '@/lib/db/queries';
-import { levelProgress, hasActivity } from '@/lib/gamification';
+import { levelProgress, hasActivity, totalXp } from '@/lib/gamification';
 import { SectionTitle } from '@/components/ui/Section';
 import { formatNumber } from '@/lib/number';
 
@@ -18,9 +18,7 @@ export function AltitudeCard() {
   const data = useLiveQuery(() => getGamificationInput(), [], null);
   if (!data || !hasActivity(data)) return null;
 
-  const prog = levelProgress(
-    data.completedWorkouts * 100 + data.totalSets * 5 + data.prCount * 50 + data.masteredSteps * 40,
-  );
+  const prog = levelProgress(totalXp(data));
   const offset = RING_CIRC * (1 - prog.fraction);
 
   return (

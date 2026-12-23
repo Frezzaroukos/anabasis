@@ -46,7 +46,7 @@ describe('PR baseline — every reader agrees', () => {
     expect((await getWorkoutDetail(w.id))!.prs).toHaveLength(0);
     expect((await getCurrentProfileDataCounts()).prs).toBe(0);
     expect((await getProfileStats('pr-baseline-readers')).prs).toBe(0);
-    expect((await getTrainingInsights(30)).prsThisPeriod).toBe(0);
+    expect((await getTrainingInsights(30)).exercisesWithRecord).toBe(0);
     expect((await getGamificationInput()).prCount).toBe(0);
     expect((await getExerciseSummaries()).get(bench.id)?.hasPR).toBe(false);
   });
@@ -68,7 +68,9 @@ describe('PR baseline — every reader agrees', () => {
     expect((await getGamificationInput()).prCount).toBe(
       d2.filter((p) => !NON_XP_PR_TYPES.has(p.type)).length,
     );
-    expect((await getTrainingInsights(30)).prsThisPeriod).toBe(d2.length);
+    // Ένα σετ έσπασε πολλά ρεκόρ, σε μία άσκηση.
+    expect(d2.length).toBeGreaterThan(1);
+    expect((await getTrainingInsights(30)).exercisesWithRecord).toBe(1);
     expect((await getExerciseSummaries()).get(bench.id)?.hasPR).toBe(true);
   });
 });

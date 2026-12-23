@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
  */
 const EXERCISE_SCOPED: GoalMetric[] = ['sessions', 'volume_kg', 'sets', 'reps'];
 
-const LOAD_MODES: readonly GoalLoadMode[] = ['total', 'added'];
+const LOAD_MODES: readonly GoalLoadMode[] = ['added', 'total'];
 
 /**
  * Σύνθεση στόχου από τους τέσσερις άξονες.
@@ -63,7 +63,7 @@ export function GoalFormSheet({
   const [target, setTarget] = useState('4');
   const [targetWeight, setTargetWeight] = useState('');
   const [targetReps, setTargetReps] = useState('');
-  const [loadMode, setLoadMode] = useState<GoalLoadMode>('total');
+  const [loadMode, setLoadMode] = useState<GoalLoadMode>('added');
   const [skillId, setSkillId] = useState<string | null>(null);
   const [exerciseId, setExerciseId] = useState<string | null>(null);
   const [exerciseQuery, setExerciseQuery] = useState('');
@@ -93,7 +93,7 @@ export function GoalFormSheet({
       goal?.target_weight != null ? String(toDisplayWeight(goal.target_weight, weightUnit)) : '',
     );
     setTargetReps(goal?.target_reps != null ? String(goal.target_reps) : '');
-    setLoadMode(goal?.load_mode ?? 'total');
+    setLoadMode(goal?.load_mode ?? 'added');
     setSkillId(goal?.skill_id ?? null);
     setExerciseId(goal?.exercise_id ?? null);
     setExerciseQuery('');
@@ -138,6 +138,9 @@ export function GoalFormSheet({
   }, [metric, exerciseScoped, isSkillGoal, isMilestone, isCustom]);
 
   const selectedExercise = exercises.find((e) => e.id === exerciseId) ?? null;
+  // Σε άσκηση σωματικού βάρους τα «70 kg» σημαίνουν δύο πράγματα: στη ζώνη ή μαζί με το σώμα.
+  const asksLoadMode = (isStrength || isWeightTarget) && !!selectedExercise?.is_bodyweight;
+  const storedLoadMode = asksLoadMode ? loadMode : null;
   const exerciseMatches = searchExercises(exercises, exerciseQuery).slice(0, 8);
   const exerciseExact = findByName(exercises, exerciseQuery) !== undefined;
   // «Άσκηση που θα κάνεις»: αν δεν υπάρχει με αυτό το όνομα, φτιάξ' την επί τόπου
@@ -197,7 +200,7 @@ export function GoalFormSheet({
       exercise_id: exerciseId,
       target_weight: targetWeightKg,
       target_reps: targetRepsNum || null,
-      load_mode: loadMode,
+      load_mode: storedLoadMode,
     },
     {
       activity: null,
@@ -224,7 +227,7 @@ export function GoalFormSheet({
       custom_tracker_id: isCustom ? trackerId : null,
       target_weight: targetWeightKg,
       target_reps: isStrength ? targetRepsNum : null,
-      load_mode: isStrength ? loadMode : null,
+      load_mode: storedLoadMode,
       label: label.trim() || null,
     };
     try {
@@ -257,6 +260,46 @@ export function GoalFormSheet({
       text={(a) => t(`goals.anchor.${a}`)}
       onChange={setAnchor}
       hint={t(`goals.anchorHint.${anchor}.${period}`)}
+    />
+  );
+  const exercisePicker =
+    exerciseScoped &&
+    (selectedExercise ? (
+      <Picked
+        label={t('goals.exerciseLabel')}
+        name={selectedExercise.name}
+        clearLabel={isWeightTarget || isStrength ? t('common.change') : t('goals.all')}
+        onClear={() => {
+          setExerciseId(null);
+          setExerciseQuery('');
+        }}
+      />
+    ) : (
+      <SearchOrCreate
+        label={t('goals.exerciseLabel')}
+        query={exerciseQuery}
+        onQuery={setExerciseQuery}
+        placeholder={t('workout.searchExercises')}
+        matches={exerciseMatches}
+        onPick={(id) => {
+          setExerciseId(id);
+          setExerciseQuery('');
+        }}
+        createLabel={
+          exerciseExact ? null : t('goals.createNewExercise', { name: exerciseQuery.trim() })
+        }
+        onCreate={() => void createExerciseNow(exerciseQuery)}
+        hint={isWeightTarget || isStrength ? undefined : t('goals.exerciseAllHint')}
+      />
+    ));
+  const loadModeChoice = asksLoadMode && (
+    <Choice
+      label={t('goals.loadModeLabel')}
+      value={loadMode}
+      options={LOAD_MODES}
+      text={(mode) => t(`goals.loadMode.${mode}`)}
+      onChange={setLoadMode}
+      hint={t(`goals.loadModeHint.${loadMode}`)}
     />
   );
   const targetField = (fieldLabel: string) => (
@@ -313,13 +356,8 @@ export function GoalFormSheet({
           </>
         ) : isStrength ? (
           <>
-            <Choice
-              label={t('goals.loadModeLabel')}
-              value={loadMode}
-              options={LOAD_MODES}
-              text={(mode) => t(`goals.loadMode.${mode}`)}
-              onChange={setLoadMode}
-            />
+            {exercisePicker}
+            {loadModeChoice}
             <div className="grid grid-cols-3 gap-2">
               <NumberField label={t('goals.setsLabel')} value={target} onChange={setTarget} whole />
               <NumberField
@@ -339,8 +377,11 @@ export function GoalFormSheet({
             <p className="text-xs leading-snug text-muted-foreground">{t('goals.strengthHint')}</p>
           </>
         ) : isWeightTarget ? (
-          // Στόχος φορτίου («70kg weighted pull-up»): άσκηση (παρακάτω) και βάρος.
-          targetField(t('goals.loadTargetLabel', { unit: weightUnit }))
+          <>
+            {exercisePicker}
+            {loadModeChoice}
+            {targetField(t('goals.loadTargetLabel', { unit: weightUnit }))}
+          </>
         ) : isSkillGoal ? (
           // Skill και πόσα σκαλιά (προτείνεται το σύνολο). Η κατάκτηση δεν έχει προθεσμία.
           <>
@@ -374,38 +415,9 @@ export function GoalFormSheet({
             )}
             {periodChoice}
             {anchorChoice}
+            {exercisePicker}
           </>
         )}
-
-        {exerciseScoped &&
-          (selectedExercise ? (
-            <Picked
-              label={t('goals.exerciseLabel')}
-              name={selectedExercise.name}
-              clearLabel={isWeightTarget || isStrength ? t('common.change') : t('goals.all')}
-              onClear={() => {
-                setExerciseId(null);
-                setExerciseQuery('');
-              }}
-            />
-          ) : (
-            <SearchOrCreate
-              label={t('goals.exerciseLabel')}
-              query={exerciseQuery}
-              onQuery={setExerciseQuery}
-              placeholder={t('workout.searchExercises')}
-              matches={exerciseMatches}
-              onPick={(id) => {
-                setExerciseId(id);
-                setExerciseQuery('');
-              }}
-              createLabel={
-                exerciseExact ? null : t('goals.createNewExercise', { name: exerciseQuery.trim() })
-              }
-              onCreate={() => void createExerciseNow(exerciseQuery)}
-              hint={isWeightTarget || isStrength ? undefined : t('goals.exerciseAllHint')}
-            />
-          ))}
 
         <Field label={t('goals.nameLabel')}>
           <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={preview} />

@@ -134,3 +134,46 @@ describe('GoalFormSheet — weight unit (audit #11)', () => {
     unmount();
   });
 });
+
+describe('GoalFormSheet: ποιο βάρος μετράει', () => {
+  const open = async (exercise: string) => {
+    render(wrap(<GoalFormSheet open onClose={() => {}} goal={null} />));
+    fireEvent.click(screen.getByRole('button', { name: en.goals.metric.top_weight }));
+    fireEvent.change(screen.getByPlaceholderText(en.workout.searchExercises), {
+      target: { value: exercise },
+    });
+    fireEvent.click(await screen.findByText(exercise));
+    const target = (screen.getAllByRole('textbox') as HTMLInputElement[]).find(
+      (field) => field.value === '4',
+    )!;
+    fireEvent.change(target, { target: { value: '70' } });
+  };
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: en.common.save }));
+    await waitFor(async () => expect(await db.goals.count()).toBe(1));
+    return (await db.goals.toArray())[0]!;
+  };
+
+  it('άσκηση σωματικού βάρους: ρωτάει, με το πρόσθετο ως προεπιλογή', async () => {
+    await createExercise({ name: 'Weighted Pull-up', is_bodyweight: true });
+    await open('Weighted Pull-up');
+    const added = screen.getByRole('button', { name: en.goals.loadMode.added });
+    expect(added.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Reach +70 kg · Weighted Pull-up')).toBeTruthy();
+    expect((await save()).load_mode).toBe('added');
+  });
+
+  it('το συνολικό φορτίο είναι ρητή επιλογή', async () => {
+    await createExercise({ name: 'Weighted Pull-up', is_bodyweight: true });
+    await open('Weighted Pull-up');
+    fireEvent.click(screen.getByRole('button', { name: en.goals.loadMode.total }));
+    expect((await save()).load_mode).toBe('total');
+  });
+
+  it('άσκηση με μπάρα: δεν υπάρχει τέτοια ερώτηση', async () => {
+    await createExercise({ name: 'Zercher Squat', is_bodyweight: false });
+    await open('Zercher Squat');
+    expect(screen.queryByRole('button', { name: en.goals.loadMode.added })).toBeNull();
+    expect((await save()).load_mode).toBeNull();
+  });
+});

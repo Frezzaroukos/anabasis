@@ -33,22 +33,22 @@ describe('summarizeWorkout', () => {
     expect(s.exercises).toBe(2);
     expect(s.sets).toBe(3);
     expect(s.volumeKg).toBe(500 + 330 + 800);
-    expect(s.prs).toBe(0);
+    expect(s.withRecord.size).toBe(0);
   });
 
-  it('counts a PR only when it beat an earlier workout; first-ever baseline is not a PR', () => {
+  it('ρεκόρ ανά άσκηση: μόνο όσες ξεπέρασαν παλιότερη προπόνηση, μία φορά η καθεμία', () => {
     const row = (exercise_id: string, type: string, workout_id: string, deleted_at: string | null = null) =>
       ({ exercise_id, type, workout_id, deleted_at, activity_kind: null, achieved_at: workout_id === 'w0' ? '2026-11-01T10:00:00Z' : '2026-11-08T10:00:00Z' }) as never;
     const s = summarizeWorkout(
       [],
       [
-        // e1: παλιό ρεκόρ (w0) ξεπεράστηκε σήμερα σε 2 τύπους + διπλή γραμμή → 2 PRs
+        // e1: παλιό ρεκόρ (w0) ξεπεράστηκε σήμερα σε 2 τύπους + διπλή γραμμή → μία άσκηση
         row('e1', 'max_weight', 'w0'),
         row('e1', 'max_weight', 'w'),
         row('e1', 'max_weight', 'w'),
         row('e1', 'max_reps', 'w0'),
         row('e1', 'max_reps', 'w'),
-        // e2: πρώτη φορά (μόνο σημερινή γραμμή) → όχι PR
+        // e2: πρώτη φορά (μόνο σημερινή γραμμή) → όχι ρεκόρ
         row('e2', 'max_weight', 'w'),
         // e3: ρεκόρ που σβήστηκε (tombstone) δεν μετρά
         row('e3', 'max_weight', 'w0', '2026-11-22T00:00:00Z'),
@@ -56,17 +56,6 @@ describe('summarizeWorkout', () => {
       ],
       'w',
     );
-    expect(s.prs).toBe(2);
-  });
-
-  it('reps-ισοδύναμο στο ίδιο σετ με άλλο ρεκόρ δεν μετρά διπλό· μόνο του μετρά', () => {
-    const row = (type: string, workout_id: string, set_id: string | null) =>
-      ({ exercise_id: 'pull', type, workout_id, set_id, deleted_at: null, activity_kind: null,
-        achieved_at: workout_id === 'w0' ? '2026-11-01T10:00:00Z' : '2026-11-08T10:00:00Z' }) as never;
-    const base = [row('max_reps', 'w0', 'a'), row('rep_equivalent', 'w0', 'a')];
-    // 30 σκέτες: max_reps + reps-ισοδύναμο στο ίδιο σετ → 1
-    expect(summarizeWorkout([], [...base, row('max_reps', 'w', 'S'), row('rep_equivalent', 'w', 'S')], 'w').prs).toBe(1);
-    // 40 kg × 1: μόνο reps-ισοδύναμο → 1
-    expect(summarizeWorkout([], [...base, row('rep_equivalent', 'w', 'T')], 'w').prs).toBe(1);
+    expect([...s.withRecord]).toEqual(['e1']);
   });
 });

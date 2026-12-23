@@ -7,16 +7,23 @@ import { prTypeFor } from './ExerciseProgressChart';
  * συνολικό ρεκόρ, όχι το πρόσθετο (αλλιώς άλλη κλίμακα).
  */
 describe('prTypeFor', () => {
-  it('bodyweight: topWeight/e1rm → συνολικά ρεκόρ', () => {
-    expect(prTypeFor('topWeight', true)).toBe('max_total_load');
-    expect(prTypeFor('e1rm', true)).toBe('e1rm_total');
+  it('συνολικό φορτίο → συνολικά ρεκόρ', () => {
+    expect(prTypeFor('topWeight', 'total')).toBe('max_total_load');
+    expect(prTypeFor('e1rm', 'total')).toBe('e1rm_total');
   });
 
-  it('volume/reps και μη-bodyweight → τα κανονικά ρεκόρ', () => {
-    expect(prTypeFor('volume', true)).toBe('max_volume');
-    expect(prTypeFor('reps', true)).toBe('max_reps');
-    expect(prTypeFor('topWeight', false)).toBe('max_weight');
-    expect(prTypeFor('e1rm', false)).toBe('e1rm');
+  it('μόνο πρόσθετο → ρεκόρ πρόσθετου, και καμία γραμμή στον όγκο', () => {
+    expect(prTypeFor('topWeight', 'added')).toBe('max_weight');
+    expect(prTypeFor('e1rm', 'added')).toBe('e1rm');
+    expect(prTypeFor('volume', 'added')).toBeNull();
+  });
+
+  it('άσκηση με μπάρα, και ο όγκος με το ρεκόρ ολόκληρης προπόνησης', () => {
+    expect(prTypeFor('topWeight', 'plain')).toBe('max_weight');
+    expect(prTypeFor('e1rm', 'plain')).toBe('e1rm');
+    expect(prTypeFor('reps', 'total')).toBe('max_reps');
+    // Το σημείο είναι το άθροισμα της μέρας, άρα δεν συγκρίνεται με τον όγκο ενός σετ.
+    expect(prTypeFor('volume', 'plain')).toBe('session_volume');
   });
 });
 

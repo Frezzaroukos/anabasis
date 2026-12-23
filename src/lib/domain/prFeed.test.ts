@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recentPRFeed, RECENT_PR_DAYS } from './prFeed';
+import { recentPRFeed, recentRecords, RECENT_PR_DAYS } from './prFeed';
 import type { PersonalRecord } from '../db/types';
 
 const NOW = new Date('2026-11-24T12:00:00.000Z');
@@ -108,7 +108,7 @@ describe('recentPRFeed', () => {
     expect(recentPRFeed(rows, NOW).map((r) => r.value)).toEqual([25]);
   });
 
-  it('limit και soft-deleted', () => {
+  it('τα διαγραμμένα δεν φαίνονται', () => {
     const rows = [
       base('max_reps'),
       base('max_weight'),
@@ -118,6 +118,25 @@ describe('recentPRFeed', () => {
       pr({ type: 'e1rm', value: 30, workout_id: 'a', achieved_at: daysAgo(3), deleted_at: daysAgo(1) }),
     ];
     expect(recentPRFeed(rows, NOW)).toHaveLength(2);
-    expect(recentPRFeed(rows, NOW, { limit: 1 })).toHaveLength(1);
+  });
+
+  it('στην αρχική: μία γραμμή ανά άσκηση, με το ρεκόρ που λέει κάτι', () => {
+    const at = (type: string, value: number, over: object = {}) =>
+      pr({ type, value, workout_id: 'a', achieved_at: daysAgo(3), ...over });
+    const rows = [
+      ...['max_total_load', 'relative_strength', 'e1rm', 'max_weight'].map((type) => base(type)),
+      at('max_total_load', 112),
+      at('relative_strength', 1.6),
+      at('e1rm', 45),
+      at('max_weight', 30),
+      pr({ exercise_id: 'dips', type: 'max_reps', value: 5, workout_id: '0', achieved_at: daysAgo(90) }),
+      at('max_reps', 9, { exercise_id: 'dips', achieved_at: daysAgo(1) }),
+    ];
+    expect(
+      recentRecords(rows, NOW).map(({ record, more }) => [record.exercise_id, record.type, more]),
+    ).toEqual([
+      ['dips', 'max_reps', 0],
+      [rows[0]!.exercise_id, 'max_weight', 3],
+    ]);
   });
 });

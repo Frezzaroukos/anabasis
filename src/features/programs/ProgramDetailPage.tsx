@@ -677,7 +677,7 @@ export function ProgramDetailPage() {
 
       <ConfirmDialog
         open={deleteDayId != null}
-        title={t('programs.deleteDayConfirmTitle')}
+        title={t('common.deleteNamed', { name: days.find((d) => d.id === deleteDayId)?.name })}
         description={t('programs.deleteDayConfirmDesc')}
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}

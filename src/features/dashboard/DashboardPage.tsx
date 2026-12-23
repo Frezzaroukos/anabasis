@@ -158,7 +158,7 @@ export function DashboardPage() {
   return (
     /* Κινητό: στοίβα. ≥md: δύο στήλες — αλλιώς το φαρδύ παράθυρο απλώς
        μακραίνει τη σελίδα αντί να τη γεμίζει. */
-    <div className="stagger space-y-6 md:grid md:grid-cols-2 md:items-start md:gap-5 md:space-y-0">
+    <div className="stagger space-y-6 md:grid md:grid-cols-2 md:gap-5 md:space-y-0">
       {/*
         WHOOP-style hero: ΕΝΑ μεγάλο νούμερο διαβάζεται από απόσταση, πάνω
         από τα tiles — αντί για «κουτί-σε-κουτί» (γνωστό feedback). Σερί →
@@ -246,7 +246,7 @@ export function DashboardPage() {
                wrapper θα κρατούσε κενό κελί στο grid. */
             <div
               key={key}
-              className={cn('empty:hidden', full && 'md:col-span-2')}
+              className={cn('empty:hidden *:h-full', full && 'md:col-span-2')}
             >
               <Comp />
             </div>

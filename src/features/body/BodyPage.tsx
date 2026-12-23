@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDown, ArrowUp, Check, Info, Pencil, Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { getBodyMetric, getBodyTrend, getBodyweightLoads, getLatestBodyweight, localDay, saveBodyMetric } from '@/lib/db/queries';
 import { clearBodyMetric, listRecentBodyMetrics } from '@/lib/db/workoutHelpers';
 import { useAppSettings } from '@/hooks/useAppSettings';
@@ -40,7 +40,12 @@ export function BodyPage() {
   const unit = settings?.weight_unit ?? 'kg';
   const days = TREND_DAYS;
   const today = localDay();
-  const [selectedDate, setSelectedDate] = useState(today);
+  // «Γράψε πόσο ζύγιζες τότε» από το γράφημα μιας άσκησης ανοίγει κατευθείαν στη σωστή μέρα.
+  const [params] = useSearchParams();
+  const asked = params.get('date') ?? '';
+  const [selectedDate, setSelectedDate] = useState(
+    /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today ? asked : today,
+  );
   const [justSaved, setJustSaved] = useState(false);
   const [deleteDate, setDeleteDate] = useState<string | null>(null);
 
@@ -169,36 +174,6 @@ export function BodyPage() {
         )}
       </header>
 
-      {/* Bodyweight importance callout */}
-      <div className="flex items-start gap-2 rounded-lg border-l-4 border-primary bg-primary/5 p-3">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-        <p className="text-xs font-medium leading-relaxed text-foreground">
-          {t('body.weightImportantTip')}
-        </p>
-      </div>
-
-      {bodyweightLoads.length > 0 && (
-        <section className="rounded-xl border border-border/60 bg-card p-4">
-          <h2 className="text-sm font-medium">{t('body.bodyweightLoad')}</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t('body.bodyweightLoadHint')}</p>
-          <ul className="mt-3 divide-y divide-border/60">
-            {bodyweightLoads.map((row) => (
-              <li key={row.exerciseId}>
-                <Link
-                  to={`/progress?exerciseId=${row.exerciseId}`}
-                  className="flex items-center justify-between gap-3 py-2 text-sm tap:min-h-11 transition-colors hover:text-primary"
-                >
-                  <span className="min-w-0 flex-1 truncate">{row.name}</span>
-                  <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                    {formatWeight(row.loadKg, unit, { granularity: 'computed' })}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
       {/* Καταγραφή για σήμερα ή οποιαδήποτε παλαιότερη ημερομηνία */}
       <section className="rounded-xl bg-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -286,10 +261,29 @@ export function BodyPage() {
             </span>
           )}
         </div>
-        <p className="mt-3 text-xs leading-snug text-muted-foreground">
-          {t('body.weightFeedsLoad')}
-        </p>
       </section>
+
+      {bodyweightLoads.length > 0 && (
+        <section className="rounded-xl border border-border/60 bg-card p-4">
+          <h2 className="text-sm font-medium">{t('body.bodyweightLoad')}</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t('body.bodyweightLoadHint')}</p>
+          <ul className="mt-3 divide-y divide-border/60">
+            {bodyweightLoads.map((row) => (
+              <li key={row.exerciseId}>
+                <Link
+                  to={`/progress?exerciseId=${row.exerciseId}`}
+                  className="flex items-center justify-between gap-3 py-2 text-sm tap:min-h-11 transition-colors hover:text-primary"
+                >
+                  <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                  <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                    {formatWeight(row.loadKg, unit)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Πρόσφατες καταχωρίσεις — tap για άμεση διόρθωση, κάδος για καθαρισμό */}
       {recentEntries.length > 0 && (

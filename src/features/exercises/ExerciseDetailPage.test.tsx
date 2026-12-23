@@ -66,7 +66,7 @@ describe('ExerciseDetailPage', () => {
       { timeout: 6000 },
     );
     // «last performed» δείχνει το ΤΕΛΕΥΤΑΙΟ σετ (70kg), διαφορετικό από το best
-    expect(screen.getByText(/Last performed/)).toBeTruthy();
+    expect(await screen.findByText(/Last performed/)).toBeTruthy();
     expect(screen.getByText(/70 kg/)).toBeTruthy();
   });
 

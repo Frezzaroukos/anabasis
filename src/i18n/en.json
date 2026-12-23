@@ -139,10 +139,8 @@
     "amrapPlaceholder": "max (optional)",
     "sessionDate": "Session date",
     "summary": {
-      "prs_one": "{{count}} new PR",
-      "prs_other": "{{count}} new PRs",
-      "sessionPrs_one": "{{count}} workout record",
-      "sessionPrs_other": "{{count}} workout records",
+      "records": "New record in {{count}} exercise",
+      "records_other": "New records in {{count}} exercises",
       "exercises_one": "{{count}} exercise",
       "exercises_other": "{{count}} exercises",
       "sets_one": "{{count}} set",
@@ -198,7 +196,6 @@
     "addDay": "Add day",
     "renameDay": "Rename day",
     "deleteDay": "Delete day",
-    "deleteDayConfirmTitle": "Delete this day?",
     "deleteDayConfirmDesc": "This removes the day and all its exercises. This can't be undone.",
     "startDay": "Start day",
     "addDays": "Add days",
@@ -225,6 +222,8 @@
       "body": "body {{delta}}",
       "estimated": "estimated body weight"
     },
+    "moreRecords": "and {{count}} more record",
+    "moreRecords_other": "and {{count}} more records",
     "recentPRs": "Recent PRs",
     "pr": {
       "max_weight": "Max weight",
@@ -614,8 +613,6 @@
     "increaseWeight": "Increase weight",
     "prefilledFromLast": "Last entry — adjust it or save it",
     "emptyHint": "Log your weight once. Next time it is already filled in, and pull-ups use it as load.",
-    "weightFeedsLoad": "Your bodyweight here counts as load in bodyweight exercises (bodyweight + added).",
-    "weightImportantTip": "Your weight counts as load in pull-ups, dips, and bodyweight exercises.",
     "save": "Save",
     "weightTrend": "Weight trend",
     "bodyFat": "Body fat",
@@ -623,8 +620,8 @@
     "steps": "Steps",
     "stepsTrend": "Steps",
     "stepsAvg": "avg",
-    "bodyweightLoad": "Bodyweight load",
-    "bodyweightLoadHint": "Total load = bodyweight + added weight. Tap an exercise for its full chart.",
+    "bodyweightLoad": "Body weight as load",
+    "bodyweightLoadHint": "Body weight and added weight together. Tap an exercise for its chart.",
     "logForDate": "Log for {{date}}",
     "date": "Date",
     "recentEntries": "Recent entries",
@@ -684,7 +681,7 @@
       "categories": "Sets per category",
       "categoriesHint": "Working sets in this period.",
       "prTimeline": "PR timeline",
-      "prTimelineHint": "Cumulative personal records in this period.",
+      "prTimelineHint": "Every time an exercise beat its previous best, added up.",
       "volume": "Volume",
       "sessions": "sessions",
       "sets": "sets",
@@ -713,7 +710,9 @@
       "feelHint": "Your own rating after each workout, from 1 to 5."
     },
     "hold": "Hold",
-    "bwEstimated": "≈ estimated from latest body weight",
+    "bwEstimated": "≈ estimated body weight",
+    "addedOnly": "Only the added weight counts here, because the body weight is missing for some workouts.",
+    "addedOnlyAction": "Add what you weighed then",
     "notTrainedSection": "Not trained yet",
     "bodyVsStrength": {
       "title": "Body weight vs strength",
@@ -727,8 +726,7 @@
     "consistency": "Consistency",
     "last7days": "Last 7 days",
     "last30days": "Last 30 days",
-    "weeklyVolume": "Last 7 days",
-    "thisWeek": "last 7 days",
+    "weeklyVolume": "7-day volume",
     "vsLastWeek": "previous 7 days",
     "skillsProgress": "Skills progress",
     "latestWeight": "Latest weight",
@@ -741,7 +739,6 @@
     "skillLadder": "Skill ladder",
     "viewAll": "View all",
     "ladderProgress": "{{done}} of {{total}} steps cleared",
-    "ofLastWeek": "of previous 7",
     "welcomeBack": "Welcome back, {{name}}.",
     "next": {
       "title": "Next steps",
@@ -935,14 +932,13 @@
   },
   "insights": {
     "title": "Insights",
-    "volumeUp": "Training volume up {{pct}}% vs last month.",
-    "volumeDown": "Training volume down {{pct}}% vs last month.",
+    "volumeUp": "Volume over the last 30 days: {{pct}}% more than the 30 before.",
+    "volumeDown": "Volume over the last 30 days: {{pct}}% less than the 30 before.",
     "gaining": "up",
     "losing": "down",
-    "prs": "{{count}} new PRs this month.",
-    "weightRateUnit": "Weight {{dir}} ~{{rate}} {{unit}}/week.",
-    "prs_one": "{{count}} new PR this month.",
-    "prs_other": "{{count}} new PRs this month."
+    "records": "New record in {{count}} exercise over the last 30 days.",
+    "records_other": "New records in {{count}} exercises over the last 30 days.",
+    "weightRateUnit": "Weight {{dir}} ~{{rate}} {{unit}}/week."
   },
   "import": {
     "title": "Import data",
@@ -997,7 +993,7 @@
     "stepsTargetLabel": "Steps",
     "noSkills": "No skills yet.",
     "skillGoalTitle": "Master {{skill}} · {{count}} steps",
-    "loadTargetLabel": "Target load ({{unit}})",
+    "loadTargetLabel": "Target weight ({{unit}})",
     "trackerLabel": "Tracker",
     "createTracker": "+ Create \"{{name}}\"",
     "customTargetLabel": "Target",
@@ -1005,6 +1001,7 @@
     "increment": "Increase",
     "decrement": "Decrease",
     "loadGoalTitle": "Reach {{load}} {{unit}} · {{exercise}}",
+    "loadGoalTitleAdded": "Reach +{{load}} {{unit}} · {{exercise}}",
     "nameLabel": "Name (optional)",
     "daysLeft": "{{count}} day left in this period",
     "daysLeft_other": "{{count}} days left in this period",
@@ -1032,6 +1029,11 @@
       "calendar": "Date-based reset",
       "rolling": "Moving window"
     },
+    "anchorSpan": {
+      "day": "today",
+      "week": "the last 7 days",
+      "month": "the last 30 days"
+    },
     "anchorHint": {
       "calendar": {
         "week": "Monday to Sunday. Resets every Monday.",
@@ -1044,7 +1046,6 @@
         "day": "Today so far."
       }
     },
-    "noDeadline": "rolling window",
     "viewProgress": "View progress",
     "viewSkill": "View skill ladder",
     "achieved": "Achieved",
@@ -1052,11 +1053,15 @@
     "skillGoalTitle_other": "Master {{skill}} · {{count}} steps",
     "strengthTitle": "{{sets}}×{{reps}} @ {{weight}} {{unit}} · {{exercise}}",
     "strengthTitleAdded": "{{sets}}×{{reps}} @ +{{weight}} {{unit}} · {{exercise}}",
-    "strengthHint": "Counts completed sets that reach both the weight and the reps. “Added” measures only the extra load on bodyweight exercises.",
-    "loadModeLabel": "Load measured as",
+    "strengthHint": "Counts completed sets that reach both the weight and the reps.",
+    "loadModeLabel": "What counts as weight",
     "setsLabel": "Sets",
     "repsLabel": "Reps",
     "weightLabel": "Weight ({{unit}})",
+    "loadModeHint": {
+      "added": "The kilos on the belt or in your hands.",
+      "total": "Your body weight and the added weight together."
+    },
     "loadMode": {
       "total": "Total load",
       "added": "Added weight"
@@ -1087,6 +1092,7 @@
     "resetPassword": "Reset password",
     "grantPro": "Grant Pro",
     "grantDays": "Access duration",
+    "days": "{{count}} days",
     "forever": "Until revoked",
     "revokePro": "Revoke Pro",
     "planError": "Couldn't update the plan.",
@@ -1250,7 +1256,7 @@
     "short": "See where your friends are on the climb.",
     "subtitle": "Climb with friends — compare progress and keep each other's streak alive.",
     "cardTitle": "Your circle",
-    "cardEmpty": "No friends yet — invite someone and start together.",
+    "cardEmpty": "No friends here yet. Invite someone and start together.",
     "cardCta": "Open Community"
   },
   "social": {

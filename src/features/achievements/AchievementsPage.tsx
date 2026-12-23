@@ -11,6 +11,7 @@ import {
   badgeStates,
   xpBreakdown,
   hasActivity,
+  totalXp,
   type GamificationInput,
 } from '@/lib/gamification';
 import { BADGE_VISUALS, FALLBACK_BADGE_VISUAL } from './badgeIcons';
@@ -96,9 +97,7 @@ function CommunityLink() {
 
 function XpHero({ data }: { data: GamificationInput }) {
   const { t } = useTranslation();
-  const prog = levelProgress(
-    data.completedWorkouts * 100 + data.totalSets * 5 + data.prCount * 50 + data.masteredSteps * 40,
-  );
+  const prog = levelProgress(totalXp(data));
   const animatedXp = useCountUp(prog.xp);
   const offset = RING_CIRC * (1 - prog.fraction);
 

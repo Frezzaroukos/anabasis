@@ -37,6 +37,7 @@ import { ActivityLogForm } from './ActivityLogForm';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { formatWeight, parseWeightToKg, toDisplayWeight } from '@/lib/units';
+import { subjectsWithRecord } from '@/lib/domain/prBaseline';
 
 
 function pendingKey(workoutId: string): string {
@@ -316,6 +317,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
     () => summarizeWorkout(sets, workoutPRs, workout.id),
     [sets, workoutPRs, workout.id],
   );
+  const withRecord = new Set([...summary.withRecord, ...subjectsWithRecord(sessionPreview)]);
 
   const ready = setsQuery !== undefined && persistedQuery !== undefined && exercisesQuery !== undefined;
   // Βλ. isEmptyDraftWorkout σχόλιο — άδειο draft απορρίπτεται, δεν «τελειώνει».
@@ -619,12 +621,9 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
                   t('workout.summary.sets', { count: summary.sets }),
                   formatWeight(summary.volumeKg, unit, { granularity: 'computed' }),
                 ].join(' · ')}
-                {summary.prs > 0 && (
-                  <span className="ml-2 text-gold-strong">🏆 {t('workout.summary.prs', { count: summary.prs })}</span>
-                )}
-                {sessionPreview.length > 0 && (
-                  <span className="ml-2 text-gold-strong" data-testid="end-session-prs">
-                    🏆 {t('workout.summary.sessionPrs', { count: sessionPreview.length })}
+                {withRecord.size > 0 && (
+                  <span className="mt-1 block text-gold-strong">
+                    🏆 {t('workout.summary.records', { count: withRecord.size })}
                   </span>
                 )}
               </span>

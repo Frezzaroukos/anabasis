@@ -5,7 +5,7 @@ import { setCurrentUserId } from './session';
 import {
   addSet,
   endWorkout,
-  getRecentPRFeed,
+  getRecentRecords,
   recomputePRsForExercise,
   softDeleteSet,
   startWorkout,
@@ -168,24 +168,24 @@ describe('reps-ισοδύναμο (μόνο ασκήσεις σώματος)', (
   });
 });
 
-describe('getRecentPRFeed — «Πρόσφατα ρεκόρ»', () => {
+describe('getRecentRecords — «Πρόσφατα ρεκόρ»', () => {
   it('παλιά ρεκόρ (>30 ημέρες, π.χ. από migration) δεν πλημμυρίζουν τη ροή', async () => {
     await session(pull.id, 120, [{ reps: 10 }]);
     for (const [ago, reps] of [[100, 12], [80, 14], [60, 16], [45, 18]] as const) {
       await session(pull.id, ago, [{ reps }]);
     }
-    expect(await getRecentPRFeed()).toHaveLength(0);
+    expect(await getRecentRecords()).toHaveLength(0);
     await session(pull.id, 3, [{ reps: 20 }]);
-    const feed = await getRecentPRFeed();
-    expect(feed.filter((r) => r.type === 'max_reps').map((r) => r.value)).toEqual([20]);
+    const [row] = await getRecentRecords();
+    expect(row!.record).toMatchObject({ type: 'max_reps', value: 20 });
   });
 
-  it('ένα ανά άσκηση+τύπο, το καλύτερο', async () => {
+  it('ένα ανά άσκηση, το καλύτερο', async () => {
     await session(pull.id, 40, [{ reps: 10 }]);
     await session(pull.id, 10, [{ reps: 14 }]);
     await session(pull.id, 4, [{ reps: 16 }]);
     await session(pull.id, 2, [{ reps: 18 }]);
-    const maxReps = (await getRecentPRFeed()).filter((r) => r.type === 'max_reps');
-    expect(maxReps.map((r) => r.value)).toEqual([18]);
+    const rows = await getRecentRecords();
+    expect(rows.map((r) => [r.record.type, r.record.value])).toEqual([['max_reps', 18]]);
   });
 });

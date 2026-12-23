@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import type { ExercisePoint } from '@/lib/db/queries';
 import type { PersonalRecord, PRType, WeightUnit } from '@/lib/db/types';
 import { useCountUp } from '@/hooks/useCountUp';
@@ -33,24 +34,26 @@ export const METRIC_OPTIONS: Record<ChartMetric, MetricOption> = {
   reps: { key: 'reps', labelKey: 'exercises.detail.reps', prType: 'max_reps', unitless: true, field: 'maxReps' },
   topWeight: { key: 'topWeight', labelKey: 'progress.topWeight', prType: 'max_weight', field: 'topWeight' },
   e1rm: { key: 'e1rm', labelKey: 'progress.e1rm', prType: 'e1rm', field: 'e1rm' },
-  volume: { key: 'volume', labelKey: 'progress.volume', prType: 'max_volume', field: 'volume' },
+  volume: { key: 'volume', labelKey: 'progress.volume', prType: 'session_volume', field: 'volume' },
   hold: { key: 'hold', labelKey: 'progress.hold', prType: 'max_hold', unitless: true, suffix: 's', field: 'hold' },
 };
 
 /** exposed για fetch-side χρήση (πόσες μέρες να ζητήσει ο caller). */
 export { CHART_RANGE_DAYS };
 
+/** Τι μετράει η σειρά σε άσκηση σωματικού βάρους· `plain` σε όλες τις άλλες. */
+export type ChartLoad = 'plain' | 'total' | 'added';
+
 /**
- * Ποιο αποθηκευμένο PR αντιστοιχεί στη σειρά του chart. Στις ασκήσεις
- * σωματικού βάρους το chart δείχνει ΣΥΝΟΛΙΚΟ φορτίο (σώμα + πρόσθετο) για
- * topWeight/e1rm — άρα η γραμμή PR πρέπει να είναι το συνολικό ρεκόρ
- * (max_total_load / e1rm_total), όχι το πρόσθετο (max_weight / e1rm), αλλιώς
- * θα καθόταν σε άλλη κλίμακα. Volume/reps είναι ήδη στην ίδια βάση.
+ * Ποιο αποθηκευμένο ρεκόρ συγκρίνεται με τη σειρά, στην ίδια κλίμακα: το συνολικό φορτίο με το
+ * συνολικό ρεκόρ, το πρόσθετο με το πρόσθετο. Ο όγκος στα ρεκόρ μετράει πάντα και το σώμα, άρα σε
+ * σειρά «μόνο πρόσθετο» δεν έχει γραμμή.
  */
 // eslint-disable-next-line react-refresh/only-export-components
-export function prTypeFor(metric: ChartMetric, isBodyweight: boolean): PRType {
-  if (isBodyweight && metric === 'topWeight') return 'max_total_load';
-  if (isBodyweight && metric === 'e1rm') return 'e1rm_total';
+export function prTypeFor(metric: ChartMetric, load: ChartLoad): PRType | null {
+  if (load === 'total' && metric === 'topWeight') return 'max_total_load';
+  if (load === 'total' && metric === 'e1rm') return 'e1rm_total';
+  if (load === 'added' && metric === 'volume') return null;
   return METRIC_OPTIONS[metric].prType;
 }
 
@@ -88,7 +91,7 @@ interface ExerciseProgressChartProps {
   range: ChartRangeKey;
   /** undefined = χωρίς selector (fixed range, καθορισμένο απ' έξω). */
   onRangeChange?: (r: ChartRangeKey) => void;
-  /** true = το chart δείχνει συνολικό φορτίο· κρύβει τη γραμμή PR όπου δεν συγκρίνεται. */
+  /** Άσκηση σωματικού βάρους: το φορτίο είναι σώμα + πρόσθετο, όπου ξέρουμε το σώμα. */
   isBodyweight?: boolean;
   className?: string;
 }
@@ -113,7 +116,17 @@ export function ExerciseProgressChart({
   className,
 }: ExerciseProgressChartProps) {
   const { t } = useTranslation();
-  const { tabs, active: metric } = resolveMetrics(metrics, requestedMetric, rawPoints);
+  const load: ChartLoad = !isBodyweight
+    ? 'plain'
+    : rawPoints.some((p) => p.addedOnly)
+      ? 'added'
+      : 'total';
+  // Χωρίς πρόσθετο, το «καλύτερο σετ» είναι το σωματικό βάρος: μια ίσια γραμμή που δεν λέει τίποτα.
+  const offered =
+    load === 'total' && !rawPoints.some((p) => p.topAdded)
+      ? metrics.filter((m) => m !== 'topWeight')
+      : metrics;
+  const { tabs, active: metric } = resolveMetrics(offered, requestedMetric, rawPoints);
   const option = METRIC_OPTIONS[metric];
 
   // Τα σημεία έρχονται σε kg (storage) — μετατρέπονται στη μονάδα του χρήστη
@@ -123,6 +136,7 @@ export function ExerciseProgressChart({
       rawPoints.map((p) => ({
         ...p,
         topWeight: p.topWeight != null ? toDisplayWeight(p.topWeight, unit) : null,
+        topAdded: p.topAdded != null ? toDisplayWeight(p.topAdded, unit) : null,
         e1rm: p.e1rm != null ? toDisplayWeight(p.e1rm, unit, 'computed') : null,
         volume: toDisplayWeight(p.volume, unit, 'computed'),
         maxReps: p.maxReps,
@@ -139,7 +153,7 @@ export function ExerciseProgressChart({
 
   // Μπορεί να υπάρχουν πολλές live εγγραφές ίδιου τύπου (sync/import) — το
   // ρεκόρ είναι η μέγιστη, όχι η πρώτη που επιστρέφει η βάση.
-  const prType = prTypeFor(metric, isBodyweight);
+  const prType = prTypeFor(metric, load);
   const sameType = prs.filter((r) => r.type === prType && r.deleted_at == null);
   const prRaw = sameType.length ? Math.max(...sameType.map((r) => r.value)) : null;
   const prValue =
@@ -148,6 +162,13 @@ export function ExerciseProgressChart({
       : option.unitless
         ? prRaw
         : toDisplayWeight(prRaw, unit, metric === 'topWeight' ? 'load' : 'computed');
+
+  // «127 kg» μόνο του δεν λέει πόσα ήταν στη ζώνη.
+  const bestAdded =
+    load === 'total' && metric === 'topWeight'
+      ? withData.find((p) => p.topWeight === best)?.topAdded
+      : null;
+  const bodyPart = bestAdded ? Math.round((best - bestAdded) * 10) / 10 : null;
 
   return (
     <div className={className}>
@@ -188,7 +209,10 @@ export function ExerciseProgressChart({
               className="font-mono text-base font-semibold tabular-nums text-foreground"
             >
               {bestTicker}
-              <span className="ml-1 text-xs font-normal text-muted-foreground">{unitSuffix}</span>
+              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                {unitSuffix}
+                {bodyPart != null && ` (${bodyPart} + ${bestAdded})`}
+              </span>
             </span>
           </div>
           <div className="h-52 w-full">
@@ -204,6 +228,17 @@ export function ExerciseProgressChart({
               />
             </Suspense>
           </div>
+          {load === 'added' && !option.unitless && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {t('progress.addedOnly')}{' '}
+              <Link
+                to={`/body?date=${rawPoints[0]!.date}`}
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                {t('progress.addedOnlyAction')}
+              </Link>
+            </p>
+          )}
         </div>
       )}
     </div>

@@ -411,7 +411,7 @@ export const BUILTIN_GOAL_METRICS = [
   'distance_km',
   'duration_min',
   'skill_steps', // σκαλιά ενός skill που έχεις κατακτήσει (milestone, χωρίς παράθυρο)
-  'top_weight', // φτάσε X φορτίο (bw+πρόσθετο) σε μια άσκηση — π.χ. «70kg weighted pull-up» (milestone)
+  'top_weight', // φτάσε X κιλά σε μια άσκηση, π.χ. «70 kg weighted pull-up» (milestone, βλ. load_mode)
   'custom', // δικός σου μετρητής: όνομα + χειροκίνητο progress που ανεβάζεις μόνος σου
 ] as const;
 export type GoalMetric = (typeof BUILTIN_GOAL_METRICS)[number];
@@ -463,7 +463,10 @@ export interface Goal {
   exercise_id: UUID | null;
   /** Το skill-στόχος (μόνο σε metric `skill_steps`)· null αλλιώς. */
   skill_id?: UUID | null;
-  /** Strength goal: κιλά, επαναλήψεις και load mode (total/added). */
+  /**
+   * Strength goal: κιλά και επαναλήψεις. Το load_mode αφορά ασκήσεις σωματικού βάρους:
+   * `total` = σώμα + πρόσθετο, οτιδήποτε άλλο = μόνο το πρόσθετο.
+   */
   target_weight?: number | null;
   target_reps?: number | null;
   load_mode?: GoalLoadMode | null;

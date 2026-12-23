@@ -337,7 +337,7 @@ export function ExerciseCard({
                   role="status"
                   aria-live="polite"
                 >
-                  🏆 {prCount > 1 ? `${prCount} ${t('workout.prs')}` : t('workout.pr')}
+                  🏆 {t('workout.pr')}
                 </span>
               )}
             </div>

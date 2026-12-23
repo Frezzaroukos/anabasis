@@ -408,14 +408,14 @@ describe('strength goals (sets × reps @ weight)', () => {
 });
 
 describe('weight-target goals (top_weight — «70kg weighted pull-up»)', () => {
-  it('current = καλύτερο φορτίο (σωματικό+πρόσθετο) της άσκησης, all-time', async () => {
+  it('συνολικό φορτίο: το καλύτερο σώμα + πρόσθετο της άσκησης, όποτε κι αν έγινε', async () => {
     const w = await startWorkout('strength');
     // weighted pull-up: σωματικό 72 + πρόσθετο 20 = 92· και ένα ελαφρύτερο
     await addSet({ workout_id: w.id, exercise_id: bench.id, weight_kg: 20, bodyweight_kg: 72, reps: 3, hold_seconds: null });
     await addSet({ workout_id: w.id, exercise_id: bench.id, weight_kg: 10, bodyweight_kg: 72, reps: 5, hold_seconds: null });
     await endWorkout(w.id);
 
-    const goal = await createGoal({ metric: 'top_weight', target: 90, period: 'week', exercise_id: bench.id });
+    const goal = await createGoal({ metric: 'top_weight', target: 90, period: 'week', exercise_id: bench.id, load_mode: 'total' });
     const p = await getGoalProgress(goal);
     expect(p.current).toBe(92); // 72+20, όχι μόνο 20
     expect(p.ratio).toBe(1); // 92 >= 90 → πιάστηκε

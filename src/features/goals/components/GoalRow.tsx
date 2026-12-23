@@ -133,15 +133,16 @@ export function GoalRow({
             </span>
           )}
         </div>
-        {/* Κυλιόμενο παράθυρο δεν έχει προθεσμία — «μένουν 0 μέρες»
-            θα ήταν ψέμα, όχι πληροφορία. */}
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {p.daysLeft == null
-            ? t('goals.noDeadline')
-            : p.daysLeft > 1
-              ? t('goals.daysLeft', { count: p.daysLeft })
-              : t('goals.lastDay')}
-        </p>
+        {/* Ορόσημο («φτάσε 70 kg») δεν έχει διάστημα· οι «τελευταίες 7 μέρες» δεν έχουν προθεσμία. */}
+        {p.goal.period !== 'all' && (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {p.daysLeft == null
+              ? t(`goals.anchorSpan.${p.goal.period}`)
+              : p.daysLeft > 1
+                ? t('goals.daysLeft', { count: p.daysLeft })
+                : t('goals.lastDay')}
+          </p>
+        )}
         {/* Στόχος πάνω σε άσκηση ή skill: όλη η κάρτα οδηγεί στην πρόοδό του. */}
         {p.goal.exercise_id != null ? (
           <GoalLink to={`/progress?exerciseId=${p.goal.exercise_id}`}>{t('goals.viewProgress')}</GoalLink>

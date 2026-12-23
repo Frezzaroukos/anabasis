@@ -53,10 +53,11 @@ export function goalTitle(
     });
   }
 
-  // Milestone φορτίου: «Φτάσε 70 kg · Weighted Pull-up» — χωρίς περίοδο.
+  // Milestone φορτίου: «Φτάσε +70 kg · Weighted Pull-up» — χωρίς περίοδο.
   if (goal.metric === 'top_weight') {
     const exercise = names.exercise ?? t('goals.metric.top_weight');
-    return t('goals.loadGoalTitle', { load: dispWeight(goal.target), unit: weightUnit, exercise });
+    const key = goal.load_mode === 'added' ? 'goals.loadGoalTitleAdded' : 'goals.loadGoalTitle';
+    return t(key, { load: dispWeight(goal.target), unit: weightUnit, exercise });
   }
 
   // Custom tracker: «Κρύα ντους · 30 / εβδομάδα» — το όνομα του tracker + στόχος

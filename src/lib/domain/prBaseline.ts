@@ -45,6 +45,16 @@ export function realPRs<T extends PRLike>(rows: ReadonlyArray<T>): T[] {
   return rows.filter((r) => real.has(r));
 }
 
+/**
+ * Σε ποιες ασκήσεις (ή δραστηριότητες) έσπασε ρεκόρ. Ένα καλό σετ σπάει τέσσερα-πέντε μαζί (βάρος,
+ * 1RM, όγκο, συνολικό φορτίο)· μετρημένα ένα ένα έβγαζαν «74 νέα ρεκόρ» σε επτά προπονήσεις.
+ */
+export function subjectsWithRecord(
+  rows: ReadonlyArray<Pick<PersonalRecord, 'exercise_id' | 'activity_kind'>>,
+): Set<string> {
+  return new Set(rows.map((r) => r.exercise_id ?? `act:${r.activity_kind ?? ''}`));
+}
+
 /** true όταν το row είναι baseline (πρώτο ρεκόρ του τύπου) — το αντίστροφο του realPRs. */
 export function isBaselinePR<T extends PRLike>(row: T, all: ReadonlyArray<T>): boolean {
   return !realPRs(all).includes(row);

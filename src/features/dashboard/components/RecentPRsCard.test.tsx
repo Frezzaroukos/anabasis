@@ -57,7 +57,7 @@ function renderCard() {
 }
 
 describe('RecentPRsCard', () => {
-  it('μόνο 30 ημέρες, ένα (το καλύτερο) ανά άσκηση+τύπο, reps-ισοδύναμο ως «≈», «όλα» → Πρόοδος', async () => {
+  it('μόνο 30 ημέρες, μία γραμμή ανά άσκηση με το πλήθος των υπόλοιπων, «όλα» → Πρόοδος', async () => {
     await db.personal_records.bulkAdd([
       row({ type: 'max_reps', value: 10, workout_id: 'base', achieved_at: ago(200) }),
       row({ type: 'rep_equivalent', value: 10, workout_id: 'base', achieved_at: ago(200) }),
@@ -69,15 +69,21 @@ describe('RecentPRsCard', () => {
     renderCard();
 
     const list = await screen.findByRole('list');
-    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
     expect(within(list).getByText('18')).toBeTruthy();
-    expect(within(list).queryByText('17')).toBeNull();
-    expect(within(list).queryByText('15')).toBeNull();
-    expect(within(list).getByText('≈ 25')).toBeTruthy();
-    expect(within(list).getByText('Rep-equivalent')).toBeTruthy();
-    expect(within(list).queryByText(/40 kg/)).toBeNull(); // ποτέ ως βάρος
+    expect(within(list).getByText('Max reps · and 1 more record')).toBeTruthy();
 
     expect(screen.getByRole('link', { name: /View all/i }).getAttribute('href')).toBe('/progress');
+  });
+
+  it('το reps-ισοδύναμο γράφεται «≈ 25», ποτέ ως βάρος', async () => {
+    await db.personal_records.bulkAdd([
+      row({ type: 'rep_equivalent', value: 10, workout_id: 'base', achieved_at: ago(200) }),
+      row({ type: 'rep_equivalent', value: 25, reps: 1, weight_kg: 40, workout_id: 'c', achieved_at: ago(3) }),
+    ]);
+    renderCard();
+    expect(await screen.findByText('≈ 25')).toBeTruthy();
+    expect(screen.queryByText(/40 kg/)).toBeNull();
   });
 
   it('μόνο παλιά ρεκόρ → η κάρτα δεν εμφανίζεται', async () => {

@@ -58,10 +58,10 @@ export function InsightsCard() {
     });
   }
 
-  if (ins.prsThisPeriod > 0) {
+  if (ins.exercisesWithRecord > 0) {
     lines.push({
       icon: <Trophy className="h-4 w-4 text-[hsl(var(--gold))]" />,
-      text: t('insights.prs', { count: ins.prsThisPeriod }),
+      text: t('insights.records', { count: ins.exercisesWithRecord }),
     });
   }
 

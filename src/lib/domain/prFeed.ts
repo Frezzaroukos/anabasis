@@ -64,21 +64,48 @@ function bestPerType<T extends FeedRow>(rows: ReadonlyArray<T>): T[] {
   );
 }
 
-export interface RecentPRFeedOptions {
-  days?: number;
-  limit?: number;
-}
-
-export function recentPRFeed<T extends FeedRow>(
-  rows: ReadonlyArray<T>,
-  now: Date,
-  opts: RecentPRFeedOptions = {},
-): T[] {
-  const since = new Date(now.getTime() - (opts.days ?? RECENT_PR_DAYS) * 86_400_000).toISOString();
+export function recentPRFeed<T extends FeedRow>(rows: ReadonlyArray<T>, now: Date): T[] {
+  const since = new Date(now.getTime() - RECENT_PR_DAYS * 86_400_000).toISOString();
   // realPRs πάνω σε ΟΛΑ τα rows: το baseline κρίνεται από το πλήρες ιστορικό.
   const recent = realPRs(rows).filter((r) => r.achieved_at >= since);
-  const out = bestPerType(recent).sort((a, b) => b.achieved_at.localeCompare(a.achieved_at));
-  return opts.limit != null ? out.slice(0, opts.limit) : out;
+  return bestPerType(recent).sort((a, b) => b.achieved_at.localeCompare(a.achieved_at));
+}
+
+/** Αυτά που θα έλεγες σε έναν φίλο, πριν από όσα βγαίνουν με υπολογισμό. */
+const TELLING: readonly string[] = [
+  'max_weight',
+  'max_hold',
+  'max_reps',
+  'reps_at_load',
+  'longest_distance',
+  'fastest_pace',
+  'longest_duration',
+];
+
+export interface RecentRecord<T> {
+  record: T;
+  /** Πόσα ακόμη ρεκόρ έσπασε η ίδια άσκηση στο διάστημα. */
+  more: number;
+}
+
+/**
+ * Μία γραμμή ανά άσκηση. Το ίδιο σετ σπάει βάρος, 1RM, σχετική δύναμη και συνολικό φορτίο μαζί,
+ * και τέσσερις θέσεις στην αρχική γέμιζαν με μία άσκηση.
+ */
+export function recentRecords<T extends FeedRow>(rows: ReadonlyArray<T>, now: Date): RecentRecord<T>[] {
+  const bySubject = new Map<string, T[]>();
+  for (const row of recentPRFeed(rows, now)) {
+    const subject = subjectOf(row);
+    bySubject.set(subject, [...(bySubject.get(subject) ?? []), row]);
+  }
+  const rank = (row: T) => {
+    const place = TELLING.indexOf(row.type);
+    return place === -1 ? TELLING.length : place;
+  };
+  return [...bySubject.values()].map((broken) => ({
+    record: broken.reduce((best, row) => (rank(row) < rank(best) ? row : best)),
+    more: broken.length - 1,
+  }));
 }
 
 export interface RecordGroup<T> {

@@ -15,6 +15,7 @@ import { getCurrentUserId } from './session';
 import { localDay } from './queries';
 import { setVolume } from '../domain/volume';
 import type { Exercise } from './types';
+import { bodyweightLookup } from './bodyweightLoad';
 
 const BOM = '\uFEFF';
 
@@ -68,10 +69,11 @@ export async function exportWorkoutsCsv(userId: string = getCurrentUserId()): Pr
 }
 
 export async function exportSetsCsv(userId: string = getCurrentUserId()): Promise<string> {
-  const [workouts, allSets, names] = await Promise.all([
+  const [workouts, allSets, names, withBodyweight] = await Promise.all([
     db.workouts.where('user_id').equals(userId).toArray(),
     db.sets.toArray(),
     exerciseNames(),
+    bodyweightLookup(userId),
   ]);
   const workoutById = new Map(
     workouts.filter((w) => w.deleted_at == null).map((w) => [w.id, w]),
@@ -90,8 +92,9 @@ export async function exportSetsCsv(userId: string = getCurrentUserId()): Promis
     })
     .map((s) => {
       const w = workoutById.get(s.workout_id)!;
+      const day = localDay(new Date(w.started_at));
       return line([
-        localDay(new Date(w.started_at)),
+        day,
         w.workout_type ?? w.activity_kind,
         names.get(s.exercise_id) ?? s.exercise_id,
         s.set_number,
@@ -101,7 +104,7 @@ export async function exportSetsCsv(userId: string = getCurrentUserId()): Promis
         s.rpe,
         s.rir,
         s.set_type,
-        Math.round(setVolume(s) * 10) / 10,
+        Math.round(setVolume(withBodyweight(s, day).set) * 10) / 10,
         s.notes,
       ]);
     });
