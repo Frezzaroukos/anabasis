@@ -3,6 +3,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, Mail } from 'lucide-react';
+import { landingPath } from '@/i18n';
 import { api, googleSignInUrl, IS_DESKTOP_APP } from '@/lib/api/client';
 import type { SignInMethods, SignInResponse } from '@/lib/api/types';
 import { isLoggedIn, useAccount } from '@/lib/api/session';
@@ -16,11 +17,11 @@ import { AscentPanel } from '@/components/AscentPanel';
 import { Wordmark } from '@/components/Logo';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { useAppBootReady } from '@/app/BootContext';
 import { codeText, errorText } from './errorText';
-import { Field, FormError, PasswordField } from './fields';
+import { FormError, PasswordField } from './fields';
 import { GoogleMark } from './GoogleMark';
 import { readPendingEmail, rememberNext, savePendingEmail, takeNext } from './signInFlow';
 import { useBillingConfig } from './useBillingConfig';
@@ -59,7 +60,7 @@ export function LoginPage() {
       navigate(takeNext(), { replace: true });
     } catch (err) {
       // Η είσοδος έγινε αλλά κόπηκε στη μέση: η εκκίνηση ξέρει να τη συνεχίσει.
-      if (isLoggedIn()) window.location.assign(import.meta.env.BASE_URL);
+      if (isLoggedIn()) window.location.assign('/');
       setError(errorText(t, err));
       setEntering(false);
     }
@@ -83,7 +84,7 @@ export function LoginPage() {
       <div className="mx-auto flex w-full max-w-[26rem] flex-col gap-10 px-5 py-6 sm:px-8 lg:py-10">
         <header className="flex items-center justify-between">
           <a
-            href={`${import.meta.env.BASE_URL}landing.html`}
+            href={landingPath()}
             className="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Wordmark />
@@ -398,7 +399,7 @@ function CodeStep({
           value={code}
           onChange={(e) => change(e.target.value)}
           aria-invalid={error != null}
-          className="h-16 text-center font-mono text-3xl tracking-[0.4em] sm:text-3xl"
+          className="h-16 text-center font-mono text-3xl tracking-[0.4em] tap:text-3xl"
         />
       </Field>
       <FormError>{error}</FormError>

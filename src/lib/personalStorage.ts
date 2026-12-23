@@ -7,7 +7,6 @@ const DEVICE_KEYS = new Set([
   'anabasis.theme',
   'anabasis.accent',
   'anabasis.accent.custom',
-  'anabasis.landing.lang',
   'anabasis.activeProfile',
   'anabasis.accountProfiles',
 ]);

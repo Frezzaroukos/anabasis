@@ -87,5 +87,8 @@ export async function initI18n(): Promise<void> {
   else window.setTimeout(prefetch, 200);
 }
 
+/** Το landing είναι σελίδα του server, έξω από τον router. */
+export const landingPath = () => `/${i18n.resolvedLanguage === 'el' ? 'el' : 'en'}/`;
+
 export { i18n };
 export default i18n;

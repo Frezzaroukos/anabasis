@@ -56,7 +56,7 @@ const expired = () =>
 describe('επισκέπτης', () => {
   it('στη ρίζα βλέπει το landing', () => {
     open('/');
-    expect(window.location.replace).toHaveBeenCalledWith('/landing.html');
+    expect(window.location.replace).toHaveBeenCalledWith('/en/');
   });
 
   it('στην εγκατεστημένη εφαρμογή βλέπει τη σύνδεση, όχι διαφήμιση', () => {

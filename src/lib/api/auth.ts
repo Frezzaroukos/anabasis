@@ -149,7 +149,7 @@ async function leaveDevice(): Promise<void> {
   resetCursors();
   clearPersonalStorage();
   clearStoredAuth();
-  window.location.assign(`${import.meta.env.BASE_URL}login`);
+  window.location.assign('/login');
 }
 
 /** Ξαναδιαβάζει τον λογαριασμό: πρόσβαση, συνδρομή, ρόλος, κωδικός. */

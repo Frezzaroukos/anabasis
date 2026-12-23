@@ -1,0 +1,706 @@
+@import '@fontsource/fira-sans-condensed/600.css';
+@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/jetbrains-mono';
+
+/* Ίδια χρώματα με το styles/globals.css: βιολετί = δράση και πρόοδος, πορτοκαλί = κορυφή. */
+:root {
+  --primary: 264 85% 58%;
+  --bg: hsl(0 0% 99%);
+  --band: hsl(240 8% 96%);
+  --ink: hsl(240 7% 12%);
+  --soft: hsl(240 5% 38%);
+  --line: hsl(240 6% 86%);
+  --violet: hsl(var(--primary));
+  --night: #17102b;
+  --lilac: #c4adff;
+  --summit: #ff9d5c;
+  --display: 'Fira Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --gap: clamp(88px, 11vw, 150px);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+html {
+  background: var(--night);
+  scroll-padding-top: 88px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 1.0625rem/1.6 'Manrope Variable', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+ul,
+ol {
+  list-style: none;
+  padding: 0;
+}
+a {
+  color: inherit;
+}
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 3px solid var(--violet);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.night :focus-visible {
+  outline-color: #fff;
+}
+
+h1,
+h2,
+h3,
+.end-title,
+.price strong,
+summary {
+  font-family: var(--display);
+  font-weight: 600;
+}
+h1,
+h2,
+.end-title {
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+h2,
+.end-title {
+  font-size: clamp(2.3rem, 1.6rem + 3vw, 4rem);
+  line-height: 1;
+}
+.lead {
+  color: var(--soft);
+  font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+  max-width: 36em;
+  text-wrap: pretty;
+}
+.wrap {
+  width: min(100% - 2 * clamp(20px, 5vw, 56px), 1200px);
+  margin-inline: auto;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 0.5rem 1.75rem;
+  border-radius: 12px;
+  background: var(--violet);
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 0.15s;
+}
+.button:hover {
+  background: hsl(264 78% 48%);
+}
+.button.small {
+  min-height: 44px;
+  padding-inline: 1.1rem;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+.button.quiet {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  color: var(--ink);
+}
+.button.quiet:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.night {
+  background: var(--night);
+  color: #fff;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+  z-index: 3;
+  padding: 0.75rem 1.25rem;
+  background: var(--ink);
+  color: #fff;
+}
+.skip:focus {
+  left: 12px;
+  top: 12px;
+}
+
+/* ── Κεφαλίδα ── */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-top: env(safe-area-inset-top);
+  background: hsl(0 0% 99% / 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.top .wrap,
+.top nav {
+  display: flex;
+  align-items: center;
+}
+.top .wrap {
+  justify-content: space-between;
+  height: 72px;
+}
+.top nav {
+  gap: clamp(0.1rem, 1.4vw, 1.1rem);
+}
+.top nav a:not(.button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.top nav a:not(.button):hover {
+  color: var(--violet);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  text-decoration: none;
+}
+.brand svg {
+  width: 30px;
+  height: 30px;
+}
+.brand span {
+  font: 600 1.1rem var(--display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* ── Αρχή: η διαδρομή έρχεται από το έδαφος και ανεβαίνει τα μονόζυγα ── */
+.hero {
+  overflow-x: clip;
+  padding-top: clamp(28px, 5vw, 64px);
+}
+.hero .wrap {
+  display: grid;
+  gap: clamp(40px, 6vw, 72px);
+}
+h1 {
+  font-size: clamp(3.2rem, 1.3rem + 8vw, 6.2rem);
+  line-height: 1;
+}
+h1 em {
+  display: block;
+  color: var(--violet);
+  font-style: normal;
+}
+.hero .lead {
+  margin-block: 1.4rem 2rem;
+}
+.note {
+  color: var(--soft);
+  font-size: 0.95rem;
+}
+.hero .note {
+  margin-top: 1rem;
+}
+
+.ladder {
+  --s: 0.7;
+  /* Χώρος για το όνομα του πρώτου σκαλιού, αριστερά από τη διαδρομή. */
+  --lead: 5.2rem;
+  --route: 4px;
+  container-type: inline-size;
+}
+.ladder ol {
+  --step-x: calc((100cqi - var(--lead) - 196px * var(--s)) / 4);
+  --step-y: calc(112px * var(--s));
+  position: relative;
+  height: calc(5 * var(--step-y) + var(--route));
+}
+.ladder li {
+  --path: var(--violet);
+  position: absolute;
+  left: calc(var(--lead) + var(--i) * var(--step-x));
+  bottom: calc(var(--i) * var(--step-y));
+  width: calc(var(--step-x) + var(--route));
+  height: calc(var(--step-y) + var(--route));
+  color: var(--ink);
+}
+.ladder li.here {
+  color: var(--violet);
+}
+.ladder li.ahead {
+  --path: var(--line);
+  color: hsl(240 6% 70%);
+}
+/* Κάθε σκαλί: η διαδρομή ανεβαίνει, πατά στο μονόζυγο, και αυτό συνεχίζει ως την άκρη. */
+.ladder li::before,
+.ladder li::after,
+.ladder ol::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: var(--route);
+}
+.ladder li::before {
+  top: 0;
+  width: var(--route);
+  height: 100%;
+  background: var(--path);
+  transform-origin: bottom;
+}
+.ladder li::after {
+  top: 0;
+  width: 100vw;
+  background:
+    linear-gradient(var(--path) 0 0) 0 0 / calc(var(--step-x) + var(--route)) 100% no-repeat,
+    linear-gradient(var(--line) 0 0) 0 0 / 100% 2px no-repeat;
+  transform-origin: left;
+}
+/* Η κορυφή: από εδώ και πέρα δεν υπάρχει άλλο σκαλί. */
+.ladder li:last-child::after {
+  background: linear-gradient(var(--line) 0 0) 0 0 / 100% 2px no-repeat;
+}
+.ladder ol::before {
+  left: calc(var(--lead) - 100vw);
+  bottom: 0;
+  width: calc(100vw + var(--route));
+  background: var(--violet);
+  transform-origin: left;
+}
+.ladder .lever {
+  position: absolute;
+  top: 2px;
+  left: calc(6px * var(--s) + var(--route));
+  width: calc(188px * var(--s));
+}
+.ladder li p {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 0.7rem);
+  width: max-content;
+  color: var(--ink);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-align: right;
+  translate: 0 -50%;
+}
+.ladder li.ahead p {
+  color: var(--soft);
+}
+.ladder em,
+.ladder strong {
+  display: block;
+}
+.ladder em {
+  color: var(--violet);
+  font: 700 0.9rem/1.3 'Manrope Variable', sans-serif;
+}
+.ladder strong {
+  font: 600 1.1rem/1.15 var(--display);
+}
+.ladder p span {
+  font-family: 'JetBrains Mono Variable', monospace;
+  word-spacing: -0.35em;
+}
+
+@media (max-width: 22em) {
+  .ladder {
+    --s: 0.62;
+  }
+  .ladder strong {
+    font-size: 1rem;
+  }
+}
+@media (min-width: 640px) {
+  .ladder {
+    --s: 1;
+  }
+  .ladder strong {
+    font-size: 1.25rem;
+  }
+  .ladder li p {
+    font-size: 0.9rem;
+  }
+}
+@media (min-width: 1000px) {
+  .hero .wrap {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    align-items: end;
+  }
+  .hero-text {
+    align-self: center;
+    padding-bottom: 4rem;
+  }
+  h1 {
+    font-size: clamp(4rem, 8vw, 6.2rem);
+  }
+  .ladder {
+    --lead: 0px;
+  }
+}
+@media (min-width: 1400px) and (min-height: 960px) {
+  .ladder {
+    --s: 1.18;
+  }
+}
+
+/* ── Σημειώσεις ── */
+.band {
+  padding-block: var(--gap);
+  background: var(--band);
+}
+.band h2 {
+  max-width: 17em;
+}
+.band .lead {
+  margin-block: 1.25rem 2.5rem;
+}
+.notes {
+  display: grid;
+  gap: 2rem;
+}
+.notes-label {
+  display: block;
+  margin-bottom: 0.75rem;
+  font: 700 1rem 'Manrope Variable', sans-serif;
+}
+.notes textarea {
+  display: block;
+  width: 100%;
+  min-height: 14rem;
+  padding: 1.25rem;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: 400 1rem/1.9 'JetBrains Mono Variable', monospace;
+  resize: vertical;
+}
+.notes textarea:focus-visible {
+  border-color: var(--violet);
+  outline-offset: 0;
+  border-radius: 12px;
+}
+.notes-out li {
+  padding-block: 0.8rem;
+  border-top: 1.5px solid var(--line);
+}
+.notes-name {
+  font: 600 1.35rem/1.2 var(--display);
+}
+.notes-name small {
+  margin-left: 0.6rem;
+  color: var(--violet);
+  font: 700 0.85rem 'Manrope Variable', sans-serif;
+}
+.notes-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.25rem;
+  color: var(--soft);
+  font: 500 1rem 'JetBrains Mono Variable', monospace;
+}
+.notes-empty {
+  color: var(--soft);
+}
+@media (min-width: 860px) {
+  .notes {
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(2rem, 5vw, 5rem);
+  }
+}
+
+/* ── Οθόνες ── */
+.screens {
+  padding-block: var(--gap);
+}
+.screens ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(28px, 5vw, 72px);
+}
+.screens img {
+  margin-block: 1.5rem;
+  border-radius: 26px;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 30px 60px -36px rgb(23 16 43 / 0.45);
+}
+.screens h2 {
+  font-size: clamp(2rem, 1.4rem + 1.5vw, 2.6rem);
+}
+.screens p {
+  color: var(--soft);
+}
+.screens > .note {
+  margin-top: 2rem;
+}
+@media (max-width: 859px) {
+  .screens ul {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: min(76vw, 330px);
+    width: 100%;
+    padding-inline: clamp(20px, 5vw, 56px);
+    padding-bottom: 0.5rem;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: clamp(20px, 5vw, 56px);
+  }
+  .screens li {
+    scroll-snap-align: start;
+  }
+}
+
+/* ── Τι ισχύει ── */
+.facts {
+  display: grid;
+  gap: 3rem;
+  padding-block: var(--gap);
+}
+.facts dl {
+  display: grid;
+  gap: 2.25rem clamp(2rem, 5vw, 5rem);
+}
+.facts dt {
+  font: 600 1.6rem/1.15 var(--display);
+}
+.facts dd {
+  margin-top: 0.4rem;
+  color: rgb(255 255 255 / 0.76);
+}
+@media (min-width: 640px) {
+  .facts dl {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (min-width: 1000px) {
+  .facts {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr);
+  }
+}
+
+/* ── Τιμές ── */
+.pricing {
+  padding-top: var(--gap);
+}
+.pricing .lead {
+  margin-block: 1.1rem 2.5rem;
+}
+.pricing ul {
+  display: grid;
+  gap: 1.25rem;
+}
+.pricing li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: clamp(1.5rem, 3vw, 2.25rem);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+.pricing li[data-plan='lifetime'] {
+  box-shadow: inset 0 0 0 3px var(--violet);
+}
+.pricing h3 {
+  font-size: 1.5rem;
+}
+.price strong {
+  font-size: clamp(3rem, 2.4rem + 2.2vw, 4.25rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.pricing li p:not(.price, .left) {
+  flex: 1;
+  color: var(--soft);
+}
+.left {
+  color: var(--violet);
+  font-weight: 700;
+}
+.pricing li .button {
+  margin-top: 0.75rem;
+}
+.terms {
+  margin-top: 1.25rem;
+  color: var(--soft);
+  font-size: 0.95rem;
+}
+@media (min-width: 760px) {
+  .pricing ul {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ── Ερωτήσεις ── */
+.questions {
+  display: grid;
+  gap: 2rem;
+  padding-block: var(--gap);
+}
+.questions details {
+  border-top: 1.5px solid var(--line);
+}
+.questions details:last-child {
+  border-bottom: 1.5px solid var(--line);
+}
+.questions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 64px;
+  padding-block: 0.9rem;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  list-style: none;
+  cursor: pointer;
+}
+.questions summary::-webkit-details-marker {
+  display: none;
+}
+.questions summary::after {
+  content: '';
+  flex: none;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.3rem;
+  border: solid var(--violet);
+  border-width: 0 3px 3px 0;
+  rotate: 45deg;
+  translate: 0 -0.2rem;
+  transition: rotate 0.2s;
+}
+.questions details[open] summary::after {
+  rotate: 225deg;
+  translate: 0 0.15rem;
+}
+.questions details p {
+  max-width: 40em;
+  padding-bottom: 1.4rem;
+  color: var(--soft);
+}
+@media (min-width: 1000px) {
+  .questions {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr);
+  }
+}
+
+/* ── Τέλος: η φιγούρα κρέμεται από την άκρη της ενότητας ── */
+.end .wrap {
+  display: grid;
+  justify-items: start;
+  padding-bottom: calc(2rem + env(safe-area-inset-bottom));
+}
+.end .lever {
+  width: clamp(230px, 38vw, 440px);
+  margin-left: clamp(-24px, -2vw, -8px);
+  color: var(--summit);
+}
+.end-title {
+  margin-block: 1rem 2rem;
+}
+.end .button {
+  background: #fff;
+  color: var(--night);
+}
+.end .button:hover {
+  background: var(--lilac);
+}
+.end nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.75rem;
+  width: 100%;
+  margin-top: clamp(56px, 8vw, 110px);
+  padding-top: 1rem;
+  border-top: 1px solid rgb(255 255 255 / 0.18);
+}
+.end nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: rgb(255 255 255 / 0.82);
+  font-size: 0.95rem;
+  text-underline-offset: 3px;
+}
+.maker {
+  margin-top: 0.75rem;
+  color: rgb(255 255 255 / 0.65);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 859px) {
+  .top nav a.wide {
+    display: none;
+  }
+}
+/* Σε em, ώστε να ισχύει και για μεγάλα γράμματα: το ίδιο κουμπί είναι λίγο πιο κάτω. */
+@media (max-width: 22em) {
+  .top .button {
+    display: none;
+  }
+}
+@media (max-width: 479px) {
+  .top .wrap {
+    height: 60px;
+  }
+  .brand span {
+    display: none;
+  }
+}
+
+/* ── Κίνηση: η ανάβαση γίνεται μία φορά, στο άνοιγμα ── */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  .ladder ol::before {
+    animation: run 0.5s ease-in backwards;
+  }
+  .ladder li::before {
+    animation: rise 0.12s linear calc(0.5s + var(--i) * 0.24s) backwards;
+  }
+  .ladder li::after {
+    animation: run 0.12s linear calc(0.62s + var(--i) * 0.24s) backwards;
+  }
+  .ladder .lever,
+  .ladder li p {
+    animation: arrive 0.45s ease-out calc(0.55s + var(--i) * 0.24s) backwards;
+  }
+}
+@keyframes run {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}

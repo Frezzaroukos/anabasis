@@ -2,85 +2,70 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
+import { landing } from './vite.landing';
 
-const basePath = process.env.BASE_PATH ?? '/';
+/** Μέσα στο Tauri τα αρχεία είναι ήδη τοπικά: ούτε service worker, ούτε landing. */
+const desktop = Boolean(process.env.TAURI_ENV_PLATFORM);
+const page = (name: string) => path.resolve(__dirname, name);
 
 export default defineConfig({
-  /*
-   * Σερβίρεται από δύο σημεία:
-   *  · anabasis.axonos.dev (root) — Cloudflare tunnel από το PC
-   *  · frezzaroukos.github.io/anabasis/ — GitHub Pages, πάντα ζωντανό
-   * Το BASE_PATH το θέτει το CI· τοπικά μένει '/'.
-   */
-  base: basePath,
-  // Μέσα στο Tauri (desktop app) δεν έχει νόημα service worker: τα assets
-  // είναι ήδη τοπικά, κι ένας stale SW θα σέρβιρε παλιά έκδοση μετά από update.
-  // Το tauri-cli θέτει TAURI_ENV_PLATFORM στα before*Command — εκεί κόβεται το PWA.
   plugins: [
     react(),
-    !process.env.TAURI_ENV_PLATFORM &&
-    VitePWA({
-      registerType: 'autoUpdate',
-      // Ο κώδικας εγγραφής του service worker δεν χρειάζεται να μπλοκάρει το
-      // πρώτο paint — defer ώστε το FCP/LCP να μη χρεώνονται ~300ms.
-      injectRegister: 'script-defer',
-      includeAssets: [
-        'favicon.svg',
-        'favicon-16.png',
-        'favicon-32.png',
-        'apple-touch-icon.png',
-        'og.png',
-        'robots.txt',
-      ],
-      manifest: {
-        name: 'Anabasis — weighted calisthenics & skill progression',
-        short_name: 'Anabasis',
-        description:
-          'Κάθε skill είναι μια σκάλα. Offline-first tracker για weighted calisthenics και skill progressions.',
-        theme_color: '#FCFCFD',
-        background_color: '#FCFCFD',
-        display: 'standalone',
-        orientation: 'portrait',
-        start_url: basePath,
-        categories: ['health', 'fitness', 'sports'],
-        icons: [
-          { src: `${basePath}pwa-192x192.png?v=3`, sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: `${basePath}pwa-512x512.png?v=3`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-          // Ξεχωριστό maskable: το Android κόβει κύκλο — το σήμα είναι μικρότερο εκεί.
-          { src: `${basePath}pwa-maskable-512.png?v=3`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-        shortcuts: [
-          { name: 'Νέα προπόνηση', short_name: 'Προπόνηση', url: `${basePath}workout` },
-          { name: 'Ημερολόγιο', short_name: 'Ημερολόγιο', url: `${basePath}calendar` },
-          { name: 'Πρόοδος', short_name: 'Πρόοδος', url: `${basePath}progress` },
-        ],
-        // Screenshots → το Chrome/Android δείχνει το πλούσιο install prompt
-        // (προεπισκόπηση app) αντί για το μίνιμαλ. Χρειάζεται ≥1 narrow + ≥1 wide.
-        screenshots: [
-          { src: `${basePath}screenshots/mobile-dashboard.png`, sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Πίνακας — η πρόοδός σου με μια ματιά' },
-          { src: `${basePath}screenshots/mobile-calendar.png`, sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Ημερολόγιο — το σπίτι του logging' },
-          { src: `${basePath}screenshots/mobile-skills.png`, sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Skills — κάθε skill μια σκάλα' },
-          { src: `${basePath}screenshots/desktop-dashboard.png`, sizes: '1920x1200', type: 'image/png', form_factor: 'wide', label: 'Anabasis στον υπολογιστή' },
-          { src: `${basePath}screenshots/desktop-calendar.png`, sizes: '1920x1200', type: 'image/png', form_factor: 'wide', label: 'Ημερολόγιο σε πλήρη οθόνη' },
-        ],
-      },
-      workbox: {
-        // `injectRegister: 'script-defer'` emits a register script that never
-        // posts SKIP_WAITING, and the plugin only sets these when injectRegister
-        // is `auto`. Without them the new worker stays waiting and the precache
-        // keeps serving the previous build for as long as a tab is open.
-        skipWaiting: true,
-        clientsClaim: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        // Το landing είναι static marketing page, όχι SPA route· μην την
-        // κλέβει το navigation fallback του service worker.
-        navigateFallbackDenylist: [/\/landing\.html/],
-        // Τα press assets είναι για ανθρώπους (README/δελτίο τύπου) και τα
-        // screenshots για το install-prompt του browser — κανένα δεν το χρειάζεται
-        // η εφαρμογή offline, οπότε έξω από το precache.
-        globIgnores: ['press/**', 'screenshots/**', 'landing/**', 'landing.html'],
-      },
-    }),
+    !desktop && landing(),
+    !desktop &&
+      VitePWA({
+        // Την εγγραφή και τη στιγμή της αλλαγής τις κρατά το src/lib/pwa.ts.
+        injectRegister: false,
+        manifest: {
+          id: '/',
+          start_url: '/',
+          name: 'Anabasis: weighted calisthenics log',
+          short_name: 'Anabasis',
+          description:
+            'Every skill is a ladder. A training log for weighted calisthenics that works offline and on every device.',
+          lang: 'en',
+          theme_color: '#FCFCFD',
+          background_color: '#FCFCFD',
+          display: 'standalone',
+          categories: ['health', 'fitness', 'sports'],
+          icons: [
+            { src: '/pwa-192x192.png?v=3', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/pwa-512x512.png?v=3', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            // Ξεχωριστό maskable: το Android κόβει κύκλο — το σήμα είναι μικρότερο εκεί.
+            { src: '/pwa-maskable-512.png?v=3', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+          shortcuts: [
+            { name: 'Calendar', url: '/calendar' },
+            { name: 'Progress', url: '/progress' },
+            { name: 'Skills', url: '/skills' },
+          ],
+          // Με αυτά το Chrome δείχνει προεπισκόπηση πριν από την εγκατάσταση.
+          screenshots: [
+            { src: '/screenshots/mobile-dashboard.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Your progress at a glance' },
+            { src: '/screenshots/mobile-calendar.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Every workout on the calendar' },
+            { src: '/screenshots/mobile-skills.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'Every skill is a ladder' },
+            { src: '/screenshots/desktop-dashboard.png', sizes: '1920x1200', type: 'image/png', form_factor: 'wide', label: 'Anabasis on a computer' },
+            { src: '/screenshots/desktop-calendar.png', sizes: '1920x1200', type: 'image/png', form_factor: 'wide', label: 'The calendar on a large screen' },
+          ],
+        },
+        workbox: {
+          clientsClaim: true,
+          importScripts: ['/sw-takeover.js'],
+          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          // Ό,τι δεν χρειάζεται η εφαρμογή χωρίς σύνδεση.
+          globIgnores: [
+            'en/**',
+            'el/**',
+            'landing-init.js',
+            'press/**',
+            'screenshots/**',
+            'og.*',
+            'sw-takeover.js',
+            '**/*-{cyrillic,cyrillic-ext,vietnamese}-*.woff2',
+          ],
+          navigateFallbackDenylist: [/^\/api\//, /^\/(en|el)(\/|$)/, /^\/landing\.html/],
+        },
+      }),
   ].filter(Boolean),
   resolve: {
     alias: {
@@ -92,6 +77,9 @@ export default defineConfig({
     // otherwise fail silently (including Greek glyph subsets).
     assetsInlineLimit: 0,
     rollupOptions: {
+      input: desktop
+        ? page('index.html')
+        : { app: page('index.html'), en: page('en/index.html'), el: page('el/index.html') },
       output: {
         // Το recharts + d3 είναι το βαρύτερο dependency· δικό του chunk ώστε
         // να cache-άρεται ξεχωριστά και να μη φουσκώνει το κύριο bundle.
@@ -126,17 +114,14 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
-    // Ώστε το dev server να είναι κι αυτό same-origin σαν το production
-    // tunnel — χωρίς αυτό, τα fetch() του src/lib/api/client.ts θα έβρισκαν
-    // 404 σε `npm run dev` (η ρύθμιση Tauri μιλάει κατευθείαν στο :8121, δεν
-    // την αφορά αυτό).
-    proxy: {
-      '/api': 'http://localhost:8121',
-    },
+    // Same-origin όπως στην παραγωγή. Προσοχή: χωρίς ANABASIS_API το dev server
+    // μιλά με τη ΖΩΝΤΑΝΗ βάση· για δοκιμές δώσε έναν δικό σου server.
+    proxy: { '/api': process.env.ANABASIS_API ?? 'http://localhost:8121' },
   },
   test: {
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    testTimeout: 15_000,
   },
 });

@@ -5,6 +5,7 @@ import { PageFallback } from '@/app/PageFallback';
 import { isInstalledApp, isPublicPath, opensWithoutPlan } from '@/app/routeAccess';
 import { useSessionServices } from '@/app/useSessionServices';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
+import { landingPath } from '@/i18n';
 import { hasAccess, useAccount } from '@/lib/api/session';
 import { AppShell } from './AppShell';
 import { PublicShell } from './PublicShell';
@@ -53,7 +54,7 @@ export function RootLayout() {
 
 function ToLanding() {
   useEffect(() => {
-    window.location.replace(`${import.meta.env.BASE_URL}landing.html`);
+    window.location.replace(landingPath());
   }, []);
   return <PageFallback />;
 }

@@ -14,7 +14,8 @@ import '@fontsource-variable/jetbrains-mono';
 import '@/styles/globals.css';
 import { initI18n } from '@/i18n';
 import { applyTheme, getStoredTheme } from '@/lib/theme';
-import { reloadOnServiceWorkerUpdate, showVersionRefreshToast } from '@/lib/pwa';
+import { IS_DESKTOP_APP } from '@/lib/api/client';
+import { keepUpdated } from '@/lib/pwa';
 import { initSession } from '@/lib/db/session';
 
 const root = document.getElementById('root');
@@ -25,28 +26,15 @@ applyTheme(getStoredTheme());
 initSession();
 
 
-/*
- * Χωρίς backend, το IndexedDB είναι το ΜΟΝΑΔΙΚΟ αντίγραφο των δεδομένων —
- * και χωρίς persist() ο browser δικαιούται να το πετάξει υπό πίεση χώρου.
- * Best-effort: όπου δεν υποστηρίζεται/απορρίπτεται, απλώς δεν αλλάζει κάτι.
- */
-navigator.storage?.persist?.().catch(() => {});
-
-/*
- * PWA auto-refresh: το workbox skipWaiting/clientsClaim (vite.config) αναλαμβάνει
- * αμέσως. Χωρίς reload η ανοιχτή σελίδα κρατάει τα παλιά JS στη μνήμη.
- * Ένα reload είναι ασφαλές όταν δεν υπάρχει ανοιχτή προπόνηση — τα σετ είναι
- * ήδη στο IndexedDB. Με ανοιχτή προπόνηση δεν κόβουμε τη φόρμα· μένει ένα
- * κουμπί ανανέωσης.
- */
-if ('serviceWorker' in navigator) {
-  const reload = () => globalThis.location.reload();
-  reloadOnServiceWorkerUpdate(navigator.serviceWorker, reload, {
-    shouldReload: async () => {
+if (import.meta.env.PROD && !IS_DESKTOP_APP && 'serviceWorker' in navigator) {
+  // Μετά το load, για να μη μοιράζεται το δίκτυο με το πρώτο άνοιγμα.
+  window.addEventListener('load', () => {
+    void keepUpdated(async () => {
       const { getActiveWorkout } = await import('@/lib/db/queries');
-      return (await getActiveWorkout()) == null;
-    },
-    onDefer: () => showVersionRefreshToast(reload),
+      return (await getActiveWorkout()) != null;
+    }).catch(() => {
+      /* ιδιωτική περιήγηση: δουλεύει, απλώς όχι χωρίς σύνδεση */
+    });
   });
 }
 

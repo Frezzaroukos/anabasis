@@ -38,7 +38,7 @@ export function LeverFigure({ pose, className }: { pose: LeverPose; className?: 
   const shoulder = step([0, 0], ARM, -90 - lean);
   const hip = step(shoulder, TORSO, 0);
   return (
-    <svg viewBox="-76 -26 178 100" className={className} aria-hidden="true">
+    <svg viewBox="-76 -26 188 100" className={className} aria-hidden="true">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
         <path d="M0 -26V-6" strokeWidth="1.5" opacity=".45" />
         <circle r="5.5" strokeWidth="2.5" />

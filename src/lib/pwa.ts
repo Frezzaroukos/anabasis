@@ -1,58 +1,38 @@
-/**
- * Reload once when an already-controlled page receives an updated service
- * worker. The first install also emits `controllerchange`; reloading there
- * wastes the whole first-load path and can trap slow devices in a double boot.
- *
- * `shouldReload` runs at most once. When it returns false (an open workout
- * still has unsaved input in memory), `onDefer` runs instead of `reload` so
- * the page is not torn down. A second `controllerchange` does not ask again.
- */
-export function reloadOnServiceWorkerUpdate(
-  serviceWorker: Pick<ServiceWorkerContainer, 'controller' | 'addEventListener'>,
-  reload: () => void,
-  options?: {
-    shouldReload?: () => boolean | Promise<boolean>;
-    onDefer?: () => void;
-  },
-): void {
-  const wasControlled = serviceWorker.controller !== null;
-  let decided = false;
-  serviceWorker.addEventListener('controllerchange', () => {
-    if (!wasControlled || decided) return;
-    const gate = options?.shouldReload;
-    if (!gate) {
-      decided = true;
-      reload();
-      return;
-    }
-    decided = true;
-    void Promise.resolve()
-      .then(gate)
-      .then((ok) => {
-        if (ok) reload();
-        else options?.onDefer?.();
-      })
-      .catch(() => {
-        // A failed check must not reload over an unknown workout, and must
-        // not leave the listener able to fire the reload again.
-      });
-  });
+/** Κάτι μισογραμμένο που θα χανόταν με ένα reload. */
+function hasDraft(): boolean {
+  if (document.querySelector('[role="dialog"]')) return true;
+  const fields = document.querySelectorAll<HTMLInputElement>('input, textarea');
+  return [...fields].some((field) => field.value !== '');
 }
 
-const UPDATE_TOAST_ID = 'anabasis-sw-update';
+/**
+ * Μια νέα έκδοση περιμένει ώσπου να μη διακόψει κανέναν. Την παίρνουμε στο άνοιγμα
+ * της εφαρμογής ή τη στιγμή που ο χρήστης φεύγει από αυτήν, και ποτέ με ανοιχτή
+ * προπόνηση ή μισογραμμένη φόρμα. Όσο περιμένει, ο παλιός worker κρατά τα αρχεία
+ * της έκδοσης που τρέχει, άρα δουλεύουν όλες οι σελίδες της και χωρίς σήμα.
+ */
+export async function keepUpdated(
+  isWorkoutOpen: () => Promise<boolean>,
+  reload: () => void = () => window.location.reload(),
+): Promise<void> {
+  const { serviceWorker } = navigator;
+  const isFree = async () => !hasDraft() && !(await isWorkoutOpen());
 
-/** One explicit refresh control. Clicking it is the only reload. */
-export function showVersionRefreshToast(reload: () => void): void {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById(UPDATE_TOAST_ID)) return;
-  const button = document.createElement('button');
-  button.id = UPDATE_TOAST_ID;
-  button.type = 'button';
-  button.textContent = 'Νέα έκδοση — Ανανέωση';
-  button.style.position = 'fixed';
-  button.style.right = '1rem';
-  button.style.bottom = '1rem';
-  button.style.zIndex = '9999';
-  button.addEventListener('click', () => reload());
-  document.body.append(button);
+  // Ο πρώτος worker αναλαμβάνει μια σελίδα που είναι ήδη φρέσκια.
+  let controlled = serviceWorker.controller !== null;
+  serviceWorker.addEventListener('controllerchange', () => {
+    const updated = controlled;
+    controlled = true;
+    if (updated) void isFree().then((free) => free && reload());
+  });
+
+  const registration = await serviceWorker.register('/sw.js');
+  const takeOver = () => registration.waiting?.postMessage({ type: 'SKIP_WAITING' });
+  takeOver();
+  document.addEventListener('visibilitychange', () => {
+    // Ο browser ψάχνει νέα έκδοση μόνο σε πλήρη φόρτωση, και μια εγκατεστημένη
+    // εφαρμογή μπορεί να μην κάνει καμία για μέρες.
+    if (document.visibilityState === 'visible') void registration.update().catch(() => {});
+    else void isFree().then((free) => free && takeOver());
+  });
 }

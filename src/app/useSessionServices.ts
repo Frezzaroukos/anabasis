@@ -8,6 +8,9 @@ import { useEffect } from 'react';
 export function useSessionServices(accountId: string | undefined, ready: boolean): void {
   useEffect(() => {
     if (!accountId || !ready) return;
+    // Στη συσκευή ζουν σετ που ίσως δεν ανέβηκαν ακόμα: ο browser να μην τα σβήσει
+    // όταν στενέψει ο χώρος.
+    void navigator.storage?.persist?.().catch(() => {});
     let stopped = false;
     const stops: (() => void)[] = [];
     void Promise.all([

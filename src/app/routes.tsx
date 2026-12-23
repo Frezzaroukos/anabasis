@@ -50,16 +50,7 @@ const GuidePage = lazyPage(() => import('@/features/guide/GuidePage'), 'GuidePag
 const ChangelogPage = lazyPage(() => import('@/features/support/ChangelogPage'), 'ChangelogPage');
 const FeedbackPage = lazyPage(() => import('@/features/support/FeedbackPage'), 'FeedbackPage');
 
-/*
- * Το app σερβίρεται και από υποφάκελο (GitHub Pages: /anabasis/). Χωρίς
- * basename ο router θα έψαχνε το «/skills» στη ρίζα του domain και κάθε deep
- * link θα έσπαγε. Το `import.meta.env.BASE_URL` το γεμίζει το Vite από το
- * `base`, οπότε η μία ρύθμιση καλύπτει build + routing.
- */
-const basename = import.meta.env.BASE_URL.replace(/\/$/, '');
-
-export const router = createBrowserRouter(
-  [
+export const router = createBrowserRouter([
   {
     path: '/',
     element: <RootLayout />,
@@ -118,6 +109,4 @@ export const router = createBrowserRouter(
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
-  ],
-  { basename: basename || undefined },
-);
+]);
