@@ -9,6 +9,7 @@ import {
   listCompletedWorkouts,
   localDay,
 } from './queries';
+import { recordKey } from './recordDedupe';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 
@@ -43,10 +44,10 @@ export async function getAscent(): Promise<Ascent> {
   const sets = (await db.sets.where('workout_id').anyOf([...dayOf.keys()]).toArray()).filter(
     isWorkingSet,
   );
-  const prs = xpPRs(
-    records.filter((r) => r.deleted_at == null),
-    LATE_PR_TYPES,
-  );
+  // Ώσπου δύο συσκευές να συμφωνήσουν ποια γραμμή μένει (recordDedupe), το ίδιο ρεκόρ
+  // υπάρχει δύο φορές· το βουνό δεν ανεβοκατεβαίνει γι' αυτό.
+  const live = records.filter((r) => r.deleted_at == null);
+  const prs = xpPRs([...new Map(live.map((r) => [recordKey(r), r])).values()], LATE_PR_TYPES);
 
   const activity: Activity = {
     completedWorkouts: workouts.length,

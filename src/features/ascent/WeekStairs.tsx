@@ -9,7 +9,6 @@ import { cn } from '@/lib/utils';
 import { weekOf } from './week';
 
 const W = 350;
-const H = 64;
 const STEP = W / 7;
 
 /** Η εβδομάδα ως σκάλα: μέρα με προπόνηση ανεβαίνει, μέρα ξεκούρασης μένει επίπεδη. */
@@ -18,6 +17,8 @@ export function WeekStairs({ days }: { days: readonly ClimbDay[] | undefined }) 
   const today = localDay();
   const week = useMemo(() => weekOf(new Date(), days ?? []), [days]);
   const total = week.reduce((sum, d) => sum + d.points, 0);
+  // Χωρίς προπόνηση δεν υπάρχει σκάλα, άρα ούτε ο χώρος της.
+  const H = total > 0 ? 64 : 20;
 
   let y = H - 4;
   let climbed = `M1.5 ${y}`;

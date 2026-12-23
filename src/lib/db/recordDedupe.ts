@@ -14,7 +14,7 @@ import type { PersonalRecord } from './types';
 import { recomputeActivityPRs, recomputePRsForExercise } from './queries';
 
 /** Ένα σετ (ή μια προπόνηση) δίνει το πολύ μία γραμμή ανά τύπο ρεκόρ. */
-function recordKey(r: PersonalRecord): string {
+export function recordKey(r: PersonalRecord): string {
   const source = r.set_id ?? `${r.workout_id}.${r.exercise_id ?? r.activity_kind ?? ''}`;
   return `${r.type}|${source}`;
 }

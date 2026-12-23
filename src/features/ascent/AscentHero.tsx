@@ -59,6 +59,8 @@ export function AscentHero({
           seenM={seen ?? undefined}
           altitudes={ascent && altitudesOf(ascent.points, ascent.days)}
           marker={marker}
+          // Σε μεγάλη οθόνη η σκηνή δεν φτάνει στις άκρες του παραθύρου: σβήνει πριν από αυτές.
+          ridgesClass="md:[mask-image:linear-gradient(90deg,transparent,#000_9%,#000_91%,transparent)]"
           className="h-[17rem] md:h-[22rem]"
         />
       </div>

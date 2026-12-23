@@ -52,6 +52,15 @@ describe('η ανάβαση από τα δεδομένα της συσκευής
     expect(ascent.weekPoints).toBe(ascent.days[1]!.points);
   });
 
+  it('τα ίδια ρεκόρ από δεύτερη συσκευή δεν ανεβάζουν το υψόμετρο', async () => {
+    await workout(daysAgo(20), [80]);
+    await workout(daysAgo(2), [90]);
+    const alone = await getAscent();
+    const records = await db.personal_records.toArray();
+    await db.personal_records.bulkAdd(records.map((r) => ({ ...r, id: crypto.randomUUID() })));
+    expect(await getAscent()).toEqual(alone);
+  });
+
   it('η ανοιχτή προπόνηση μετρά όταν τελειώσει, και η σβησμένη παύει να μετρά', async () => {
     const id = await workout(daysAgo(1), [80]);
     await startWorkout('strength');

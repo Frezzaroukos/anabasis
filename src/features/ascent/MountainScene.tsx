@@ -16,6 +16,7 @@ export function MountainScene({
   seenM = altitudeM,
   marker,
   children,
+  ridgesClass,
   className,
 }: {
   mountain: Mountain;
@@ -27,6 +28,8 @@ export function MountainScene({
   marker?: ReactNode;
   /** Άλλοι στο ίδιο βουνό. */
   children?: ReactNode;
+  /** Για τις ράχες μόνο: η σκάλα και το σημείο μένουν ολόκληρα. */
+  ridgesClass?: string;
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -50,7 +53,7 @@ export function MountainScene({
       })}
       className={cn('relative', className)}
     >
-      <Ridges mountain={mountain} />
+      <Ridges mountain={mountain} className={ridgesClass} />
       {altitudes && (
         <svg
           aria-hidden
@@ -86,7 +89,7 @@ export function MountainScene({
 }
 
 /** Οι ράχες, από μακριά προς κοντά, με το τελευταίο φως στην κορυφή. */
-export function Ridges({ mountain }: { mountain: Mountain }) {
+export function Ridges({ mountain, className }: { mountain: Mountain; className?: string }) {
   const id = useId();
   const layers = layersOf(mountain.key);
   return (
@@ -94,7 +97,7 @@ export function Ridges({ mountain }: { mountain: Mountain }) {
       aria-hidden
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       preserveAspectRatio="none"
-      className="absolute inset-0 h-full w-full"
+      className={cn('absolute inset-0 h-full w-full', className)}
     >
       <defs>
         <linearGradient id={`${id}glow`} x1="0" y1="0" x2="0" y2="1">
