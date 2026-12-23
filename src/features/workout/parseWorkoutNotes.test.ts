@@ -135,10 +135,10 @@ Rows machine για sat(καλησθενικη άσκηση ):18kg 4xmax)`;
   });
 
   it('parses date headers with year-typo and weekday-mismatch detection', () => {
-    const ok = parseDateHeader('Παρασκευή 27-11-2026', 2026);
-    expect(ok).toEqual({ rawHeader: 'Παρασκευή 27-11-2026', date: '2026-11-27', warnings: [] });
+    const ok = parseDateHeader('Παρασκευή 27-11-2026', '2026-12-09');
+    expect(ok).toEqual({ rawHeader: 'Παρασκευή 27-11-2026', date: '2026-11-27', title: null, warnings: [] });
 
-    const typo = parseDateHeader('Τρίτη  02-12-2926', 2026);
+    const typo = parseDateHeader('Τρίτη  02-12-2926', '2026-12-09');
     expect(typo?.date).toBe('2026-12-02');
     expect(typo?.warnings).toEqual([
       { kind: 'year_typo', rawYear: 2926, fixedYear: 2026 },
@@ -181,7 +181,7 @@ Back extension:80kg 2+2+1 + 40kg (d.set 6) + 5
 Leg raises : 9+5+5+3
 Εκεί που ακουμπάς χέρια και πλάτη l sit raised + 10kg 8+8+6`;
 
-    const sessions = parseWorkoutNoteSessions(raw, fullLib, 'kg', {}, '2026-12-09', 2026);
+    const sessions = parseWorkoutNoteSessions(raw, fullLib, 'kg', {}, undefined, '2026-12-09');
     expect(sessions).toHaveLength(3);
     expect(sessions[0]!.date).toBe('2026-11-27');
     expect(sessions[0]!.dateHeader?.warnings).toEqual([]);

@@ -16,47 +16,11 @@ import {
   localDay,
   saveBodyMetric,
   startWorkout,
-  type ExerciseInput,
 } from './queries';
-import type { BodyMetric, Exercise, ExerciseCategory, PRType, SetEntry } from './types';
+import type { BodyMetric, Exercise, PRType, SetEntry } from './types';
+import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
+import { nameKey } from '@/lib/domain/exerciseNames';
 import type { QuickSet } from '@/features/workout/quickLog';
-
-/**
- * Έξυπνες προεπιλογές για νέα άσκηση που δημιουργείται επί τόπου (create-on-miss):
- * μια calisthenics άσκηση όπως «Muscle Up» ή «Front Lever» παίρνει αμέσως
- * `is_bodyweight: true` ώστε να μη σε κλειδώνει σε υποχρεωτικά κιλά.
- */
-export function inferExerciseDefaults(name: string): ExerciseInput {
-  const n = name
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-  const isHold = /\b(hold|plank|l[\s-]?sit|v[\s-]?sit|handstand|lean|dead\s*hang|flag|maltese|victorian|iron\s*cross)\b/.test(n);
-  const isBodyweight =
-    isHold ||
-    /\b(bw|bodyweight|muscle[\s-]?up|pull[\s-]?up|chin[\s-]?up|dip|push[\s-]?up|planche|lever|hspu|pistol|inverted\s*row|nordic|ab\s*wheel|dragon\s*flag|skin\s*the\s*cat|μονοζυγο|ελξεις|βυθισεις|καμψεις)\b/.test(n);
-
-  let category: ExerciseCategory = 'other';
-  if (/\b(bench|press|dip|push[\s-]?up|planche|tricep|chest|fly|hspu|handstand|shoulder|lateral|παγκος|βυθισεις|καμψεις|τρικεφαλ)\b/.test(n)) {
-    category = 'push';
-  } else if (/\b(pull|chin|row|muscle[\s-]?up|bicep|curl|lat|lever|deadlift|rdl|shrug|face\s*pull|rear\s*delt|μονοζυγο|ελξεις|κωπηλατικ|δικεφαλ)\b/.test(n)) {
-    category = 'pull';
-  } else if (/\b(squat|lunge|leg|calf|calves|nordic|pistol|hip|glute|hamstring|quad|καθισμα|ποδια|γαμπ)\b/.test(n)) {
-    category = 'legs';
-  } else if (/\b(abs|core|plank|l[\s-]?sit|v[\s-]?sit|hollow|oblique|dragon\s*flag|ab\s*wheel|hanging\s*leg|κοιλιακ)\b/.test(n)) {
-    category = 'core';
-  }
-
-  return {
-    name: name.trim(),
-    category,
-    movement_type: isHold ? 'skill' : 'compound',
-    is_bodyweight: isBodyweight,
-    is_weighted: !isHold,
-    default_unit: isHold ? 'sec' : isBodyweight ? 'reps' : 'kg',
-  };
-}
 
 /**
  * Καταγράφει ένα σύνολο QuickSets για μία άσκηση σε ένα workout, διατηρώντας
@@ -135,6 +99,8 @@ export interface SavePastedLineInput {
   /** Υπάρχουσα άσκηση από τη βιβλιοθήκη — αν null, δημιουργείται νέα με `newExerciseName`. */
   exerciseId: string | null;
   newExerciseName: string;
+  /** Η νέα άσκηση μετριέται σε δευτερόλεπτα (τα «reps» των σετ είναι χρόνος). */
+  hold?: boolean;
   sets: QuickSet[];
   noteHint?: string | null;
 }
@@ -178,7 +144,7 @@ export async function savePastedWorkout(opts: {
   const bodyweightKg = await getLatestBodyweight(targetDay);
   const allExercises = await db.exercises.toArray();
   const byId = new Map(allExercises.map((e) => [e.id, e]));
-  const createdByNorm = new Map<string, Exercise>();
+  const createdByName = new Map<string, Exercise>();
 
   let setsAdded = 0;
   let exercisesCreated = 0;
@@ -187,12 +153,12 @@ export async function savePastedWorkout(opts: {
     let ex: Exercise | undefined = line.exerciseId ? byId.get(line.exerciseId) : undefined;
     if (!ex) {
       const cleanName = line.newExerciseName.trim();
-      const normKey = cleanName.toLowerCase();
-      ex = createdByNorm.get(normKey);
+      const key = nameKey(cleanName);
+      ex = createdByName.get(key);
       if (!ex) {
-        ex = await createExercise(inferExerciseDefaults(cleanName));
+        ex = await createExercise(inferExerciseDefaults(cleanName, line.hold));
         byId.set(ex.id, ex);
-        createdByNorm.set(normKey, ex);
+        createdByName.set(key, ex);
         exercisesCreated += 1;
       }
     }

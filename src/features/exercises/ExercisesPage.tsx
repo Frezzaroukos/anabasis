@@ -16,6 +16,7 @@ import {
 import type { Exercise } from '@/lib/db/types';
 import { BUILTIN_SKILL_CATEGORIES } from '@/lib/db/types';
 import { getCurrentUserId } from '@/lib/db/session';
+import { nameMatches } from '@/lib/domain/exerciseNames';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingState } from '@/components/ui/loading-state';
@@ -72,7 +73,7 @@ export function ExercisesPage() {
   const [savedExerciseId, setSavedExerciseId] = useState<string | null>(null);
 
   const currentUserId = getCurrentUserId();
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
 
   const filteredExercises = useMemo(() => {
     const matched = allExercises.filter(
@@ -83,7 +84,7 @@ export function ExercisesPage() {
           usage: usageFilter,
           setCountOf: (id) => summaries.get(id)?.setCount ?? 0,
         }, currentUserId) &&
-        (q === '' || ex.name.toLowerCase().includes(q)),
+        nameMatches(ex.name, q),
     );
     return sortExercises(matched, sort, (id) => summaries.get(id));
   }, [allExercises, filter, categoryFilter, usageFilter, sort, summaries, q, currentUserId]);
@@ -92,7 +93,7 @@ export function ExercisesPage() {
       skills.filter(
         (s) =>
           matchesLibraryFilter(s, filter, currentUserId) &&
-          (q === '' || s.name.toLowerCase().includes(q)),
+          nameMatches(s.name, q),
       ),
     [skills, filter, q, currentUserId],
   );

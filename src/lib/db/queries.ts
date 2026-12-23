@@ -27,6 +27,9 @@ import { realPRs, xpPRs } from '../domain/prBaseline';
 import { setVolume } from '../domain/volume';
 import { isWorkingSet } from '../domain/setFilters';
 import { e1rm } from '../domain/e1rm';
+import { inferExerciseDefaults } from '../domain/exerciseDefaults';
+import { findByName } from '../domain/exerciseNames';
+import { hideCoveredBuiltins } from './coveredBuiltins';
 import { BUILTIN_EXERCISE_CATEGORIES } from './types';
 import {
   markScheduledDoneForWorkout,
@@ -1645,10 +1648,7 @@ export async function softDeleteSet(setId: string): Promise<void> {
 /* ─────────── Exercises ─────────── */
 
 export async function listExercises(): Promise<Exercise[]> {
-  const all = await db.exercises.toArray();
-  return all
-    .filter((e) => isVisibleToMe(e) && e.deleted_at == null && !e.is_archived)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return (await listAllExercises()).filter((e) => !e.is_archived);
 }
 
 /* ─────────── Skills (the progression tree) ─────────── */
@@ -2570,21 +2570,17 @@ export async function createProgramFromTemplate(
 ): Promise<Program> {
   const program = await createProgram(template.name, 'strength');
 
-  // Χάρτης ονόματος→id από τις ΔΙΚΕΣ σου ασκήσεις (scoped, όχι db.exercises.toArray()).
-  const byName = new Map(
-    (await listAllExercises()).map((e) => [e.name.trim().toLowerCase(), e.id]),
-  );
-
+  const library = await listAllExercises();
   for (const te of template.exercises) {
-    const key = te.name.trim().toLowerCase();
-    let exerciseId = byName.get(key);
-    if (!exerciseId) {
-      const created = await createExercise({ name: te.name });
-      exerciseId = created.id;
-      byName.set(key, exerciseId);
+    let exercise = findByName(library, te.name);
+    if (!exercise) {
+      exercise = await createExercise(
+        inferExerciseDefaults(te.name, te.target_hold_seconds != null),
+      );
+      library.push(exercise);
     }
     await addProgramExercise(program.id, {
-      exercise_id: exerciseId,
+      exercise_id: exercise.id,
       target_sets: te.target_sets,
       target_reps: te.target_reps,
       target_hold_seconds: te.target_hold_seconds ?? null,
@@ -3190,9 +3186,8 @@ export async function getExercise(id: string): Promise<Exercise | undefined> {
 
 export async function listAllExercises(): Promise<Exercise[]> {
   const all = await db.exercises.toArray();
-  return all
-    .filter((e) => isVisibleToMe(e) && e.deleted_at == null)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const mine = all.filter((e) => isVisibleToMe(e) && e.deleted_at == null);
+  return (await hideCoveredBuiltins(mine)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Οι κατηγορίες που ΥΠΑΡΧΟΥΝ πραγματικά, builtin + δικές σου. */

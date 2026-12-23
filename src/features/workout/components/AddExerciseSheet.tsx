@@ -7,8 +7,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useExercises } from '@/hooks/useExercises';
 import { getRecentExerciseIds } from '../recentExercises';
 import { queries } from '@/lib/db';
-import { inferExerciseDefaults } from '@/lib/db/workoutHelpers';
-import type { Exercise, ExerciseCategory } from '@/lib/db/types';
+import { groupForPicker, searchExercises } from '@/features/exercises/pickExercises';
+import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
+import { findByName } from '@/lib/domain/exerciseNames';
+import type { Exercise } from '@/lib/db/types';
 
 interface AddExerciseSheetProps {
   open: boolean;
@@ -18,8 +20,6 @@ interface AddExerciseSheetProps {
   /** Προσαρμοσμένος τίτλος (π.χ. «Μετακίνηση σετ σε…»). Default: «Add exercise». */
   title?: string;
 }
-
-const CATEGORY_ORDER: ExerciseCategory[] = ['push', 'pull', 'legs', 'core', 'other'];
 
 export function AddExerciseSheet({ open, onClose, onPick, excludeIds = [], title }: AddExerciseSheetProps) {
   const { t } = useTranslation();
@@ -44,20 +44,10 @@ export function AddExerciseSheet({ open, onClose, onPick, excludeIds = [], title
     if (!open) setQ('');
   }, [open]);
 
-  const grouped = useMemo(() => {
-    const filtered = all.filter((e) => {
-      if (excludeIds.includes(e.id)) return false;
-      if (!q.trim()) return true;
-      return e.name.toLowerCase().includes(q.trim().toLowerCase());
-    });
-    const buckets = new Map<ExerciseCategory, Exercise[]>();
-    for (const ex of filtered) {
-      const arr = buckets.get(ex.category) ?? [];
-      arr.push(ex);
-      buckets.set(ex.category, arr);
-    }
-    return CATEGORY_ORDER.map((cat) => ({ cat, items: buckets.get(cat) ?? [] }));
-  }, [all, q, excludeIds]);
+  const grouped = useMemo(
+    () => groupForPicker(searchExercises(all, q).filter((e) => !excludeIds.includes(e.id))),
+    [all, q, excludeIds],
+  );
 
   const totalShown = grouped.reduce((acc, g) => acc + g.items.length, 0);
 
@@ -65,9 +55,7 @@ export function AddExerciseSheet({ open, onClose, onPick, excludeIds = [], title
   // create-on-miss, όχι διπλότυπα. Ελέγχει σε ΟΛΕΣ τις ασκήσεις (όχι μόνο
   // τις φιλτραρισμένες), γιατί μπορεί να είναι ήδη στο workout (excluded).
   const trimmedQuery = q.trim();
-  const hasExactMatch = all.some(
-    (e) => e.name.toLowerCase() === trimmedQuery.toLowerCase(),
-  );
+  const hasExactMatch = findByName(all, trimmedQuery) !== undefined;
   const canCreate = trimmedQuery !== '' && !hasExactMatch;
 
   const onCreate = async () => {
@@ -158,11 +146,11 @@ export function AddExerciseSheet({ open, onClose, onPick, excludeIds = [], title
               </div>
             </section>
           )}
-          {grouped.map(({ cat, items }) =>
+          {grouped.map(({ category, items }) =>
             items.length === 0 ? null : (
-              <section key={cat} className="mb-2">
+              <section key={category} className="mb-2">
                 <h3 className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {t(`workout.category.${cat}`)}
+                  {t(`workout.category.${category}`, { defaultValue: category })}
                 </h3>
                 <ul>
                   {items.map((ex) => (

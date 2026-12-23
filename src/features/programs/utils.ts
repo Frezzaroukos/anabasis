@@ -1,13 +1,4 @@
-import type { ExerciseCategory, ProgramExercise } from '@/lib/db/types';
-
-/** Ίδιο pattern με τα άλλα features (SkillsPage/workout/utils) — dot ανά κατηγορία. */
-export const CATEGORY_DOT: Record<ExerciseCategory, string> = {
-  push: 'bg-category-push',
-  pull: 'bg-category-pull',
-  legs: 'bg-category-legs',
-  core: 'bg-category-core',
-  other: 'bg-category-mixed',
-};
+import type { ProgramExercise } from '@/lib/db/types';
 
 export type ProgramGroupKind = 'single' | 'superset' | 'dropset';
 

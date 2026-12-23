@@ -10,13 +10,17 @@
  *   «60kg 9 + 70kg 8(50kg 9)»        → σύντομο παρενθετικό drop set
  *   «26kg 2,5+1(drop set 18kg 10)»   → μισές επαναλήψεις (2.5) + drop set
  *   «18kg 4xmax» / «80kg 3x5»        → πολλαπλασιαστής σετ (AMRAP / reps)
- *   «80x5»                           → ένα σετ 80 × 5
+ *   «80x5» / «80x8, 80x8, 75x10»     → βάρος × επαναλήψεις ανά σετ
+ *   «100x3x2» / «3x5x100»            → βάρος × επαναλήψεις × σετ, ή ανάποδα
  *   «5,4,3» / «2+1+1+1» / «bw 5+4»   → bodyweight σετ χωρίς πρόσθετο βάρος
  *   «84,4 5»                         → δεκαδικό βάρος 84.4 × 5
+ * Όσα γράφονται αλλιώς («3 σετ των 8», «8-8-8», «@80», «1:30») τα φέρνει σε αυτή
+ * τη μορφή το setNotation.
  */
 
 import type { SetType, WeightUnit } from '@/lib/db/types';
 import { parseWeightToKg } from '@/lib/units';
+import { canonicalSets } from './setNotation';
 
 export interface QuickSet {
   weightKg: number | null;
@@ -48,7 +52,10 @@ function unitToKg(value: number, explicitUnit: string | null, defaultUnit: Weigh
 }
 
 const FAIL_TOKEN_RE = /^(?:fail|failure|αποτυχία|αποτυχια)$/i;
-const CUE_WORD_RE = /^(?:fake|half|partial|paused|strict|assisted|slow|negative)$/i;
+const CUE_WORD_RE =
+  /^(?:fake|half|partial|paused|strict|assisted|slow|negative|to-failure|(?:rpe|rir)\d+(?:[.,]\d+)?)$/i;
+/** Πάνω από τόσα σετ στη σειρά δεν γίνονται: το «15x3» είναι 3 σετ των 15. */
+const MANY_SETS = 12;
 
 function appendNote(existing: string | null | undefined, extra: string): string {
   const clean = extra.trim();
@@ -69,7 +76,7 @@ function parseRepTokens(raw: string): ParsedRepToken[] {
   s = s.replace(/(\d+(?:[.,]\d+)?)\s*(?:reps?|επ(?:αναλ[ηή]ψεις|\.)?)(?![\p{L}\d])/giu, '$1');
 
   // Normalize "4 x max" / "3 × 8" into compact "4xmax" / "3x8" tokens.
-  s = s.replace(/\b(\d+)\s*[×x]\s*(\d+(?:[.,]\d+)?|max|amrap)\b/g, '$1x$2');
+  s = s.replace(/\b(\d+)\s*[×x]\s*(\d+(?:[.,]\d+)?s?|max|amrap)\b/g, '$1x$2');
 
   // Leading "0,5" is ALWAYS a decimal half-rep (0 is never a valid set count).
   s = s.replace(/(^|[\s+,])0,(\d)/g, '$10.$2');
@@ -83,7 +90,8 @@ function parseRepTokens(raw: string): ParsedRepToken[] {
   const tokens = s
     .replace(/\+/g, ' ')
     .split(plusMode ? /\s+/ : /[\s,]+/)
-    .map((t) => t.trim())
+    // «x8» = άλλες 8 με το ίδιο βάρος· «10s» = 10 δευτερόλεπτα.
+    .map((t) => t.replace(/^[x@](?=\d)/, '').replace(/(\d)s$/, '$1'))
     .filter(Boolean);
 
   const out: ParsedRepToken[] = [];
@@ -111,8 +119,12 @@ function parseRepTokens(raw: string): ParsedRepToken[] {
     const multNum = tok.match(/^(\d+)x(\d+(?:[.,]\d+)?)$/);
     if (multNum) {
       flushCuesToLast();
-      const count = Math.min(MAX_MULTIPLIER_SETS, Number(multNum[1]));
-      const reps = round2(Number(multNum[2]!.replace(',', '.')));
+      const written = [Number(multNum[1]), round2(Number(multNum[2]!.replace(',', '.')))] as const;
+      const [sets, reps] =
+        written[0] > MANY_SETS && written[1] <= MANY_SETS && Number.isInteger(written[1])
+          ? [written[1], written[0]]
+          : written;
+      const count = Math.min(MAX_MULTIPLIER_SETS, sets);
       if (Number.isFinite(reps) && reps > 0) {
         for (let i = 0; i < count; i++) out.push({ reps });
       }
@@ -172,6 +184,64 @@ interface ChunkParseResult {
   lastWeightKg: number | null;
 }
 
+const PAIR_RE =
+  /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:\.\d+)?|max|amrap)(?:\s*x\s*(\d+(?:[.,]\d+)?))?(?![\p{L}\d])/giu;
+/** Ακέραιος ως εδώ, μπροστά από το «x», είναι αριθμός σετ: ποιος σηκώνει 4 κιλά; */
+const SMALL_SET_COUNT = 6;
+const HEAVIER_THAN_REPS = 12;
+
+/**
+ * «80x8, 80x8, 75x10» = βάρος × επαναλήψεις ανά σετ. «100x3x2» = βάρος ×
+ * επαναλήψεις × σετ, «3x5x100» = το ανάποδο. «3x8» = σετ × επαναλήψεις, και το
+ * βάρος μπορεί να ακολουθεί: «3x8 80». `null` = η γραμμή δεν είναι τέτοια.
+ */
+function readPairs(chunk: string, unit: WeightUnit): ChunkParseResult | null {
+  const pairs = [...chunk.matchAll(PAIR_RE)];
+  if (pairs.length === 0) return null;
+  const rest = chunk.replace(PAIR_RE, ' ').replace(/[\s,;+&-]+/g, ' ').trim();
+  const number = (text: string) => Number(text.replace(',', '.'));
+  const first = pairs[0]!;
+
+  // «80x8+6+5»: ένα βάρος και μετά σκέτες επαναλήψεις.
+  if (rest) {
+    const weightAfter = pairs.length === 1 && !first[3] && /^\d+(?:[.,]\d+)?$/.test(rest);
+    if (weightAfter && number(first[1]!) <= HEAVIER_THAN_REPS && chunk.trim().endsWith(rest)) {
+      const wKg = parseWeightToKg(number(rest), unit);
+      const sets = parseRepTokens(first[0]).map((tok) => makeSet(wKg, tok));
+      return { sets, pendingWeightKg: null, lastWeightKg: wKg };
+    }
+    const lead = chunk.match(/^\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d.*)$/);
+    if (!lead || pairs.length > 1 || number(lead[1]!) <= SMALL_SET_COUNT) return null;
+    const wKg = parseWeightToKg(number(lead[1]!), unit);
+    const sets = parseRepTokens(lead[2]!).map((tok) => makeSet(wKg, tok));
+    return { sets, pendingWeightKg: null, lastWeightKg: wKg };
+  }
+
+  const out: QuickSet[] = [];
+  let lastWeightKg: number | null = null;
+  for (const [, a, b, c] of pairs) {
+    const lead = number(a!);
+    const isCount = Number.isInteger(lead) && lead > 0;
+    let weight: number | null = lead;
+    let count = 1;
+    if (c != null && isCount && lead <= HEAVIER_THAN_REPS && number(c) > HEAVIER_THAN_REPS) {
+      weight = number(c);
+      count = lead;
+    } else if (c != null) {
+      count = Math.round(number(c));
+    } else if (isCount && lead <= SMALL_SET_COUNT) {
+      weight = null;
+      count = lead;
+    }
+    const wKg = weight == null || weight === 0 ? null : parseWeightToKg(weight, unit);
+    if (wKg != null) lastWeightKg = wKg;
+    for (let i = 0; i < Math.min(MAX_MULTIPLIER_SETS, count); i++) {
+      for (const tok of parseRepTokens(b!)) out.push(makeSet(wKg, tok));
+    }
+  }
+  return { sets: out, pendingWeightKg: null, lastWeightKg };
+}
+
 function parsePlainChunkWithState(
   chunk: string,
   weighted: boolean,
@@ -193,16 +263,17 @@ function parsePlainChunkWithState(
 
   // Detect explicit weight markers like "80kg 1 + 90kg 1 + 100kg 1 + 80kg 6", "18kg 4xmax", "12,5 dumbell 3+2+2".
   const matches = [...raw.matchAll(EXPLICIT_WEIGHT_RE)];
-  // «3x15 20kg»: τα reps γράφτηκαν ΠΡΙΝ το βάρος (ένα βάρος, τίποτα μετά).
-  if (matches.length === 1) {
-    const m = matches[0]!;
-    const before = raw.slice(0, m.index ?? 0).trim();
-    const after = raw.slice((m.index ?? 0) + m[0].length).trim();
-    if (before && !after) {
-      const weightVal = Number(m[1]!.replace(',', '.'));
-      const reps = parseRepTokens(before);
-      if (Number.isFinite(weightVal) && weightVal >= 0 && reps.length > 0) {
-        const wKg = unitToKg(weightVal, normalizeExplicitUnit(m[2]!), unit);
+  if (matches.length > 0) {
+    const out: QuickSet[] = [];
+    const before = raw.slice(0, matches[0]!.index).replace(/[\sx@,;+-]+$/i, '');
+    const last = matches[matches.length - 1]!;
+    const after = raw.slice(last.index + last[0].length);
+
+    // «3x15 20kg»: τα reps γράφτηκαν ΠΡΙΝ το βάρος (ένα βάρος, το πολύ σχόλια μετά).
+    if (matches.length === 1 && before && parseRepTokens(after).length === 0) {
+      const wKg = unitToKg(Number(last[1]!.replace(',', '.')), normalizeExplicitUnit(last[2]!), unit);
+      const reps = parseRepTokens(`${before} ${after}`);
+      if (reps.length > 0) {
         return {
           sets: reps.map((tok) => makeSet(wKg, tok)),
           pendingWeightKg: null,
@@ -210,9 +281,14 @@ function parsePlainChunkWithState(
         };
       }
     }
-  }
-  if (matches.length > 0) {
-    const out: QuickSet[] = [];
+
+    // «10, 20kg 8»: ό,τι προηγείται του πρώτου βάρους έγινε χωρίς πρόσθετο βάρος, ή με
+    // το βάρος που ίσχυε πριν από την παρένθεση.
+    if (/^[\d\s.,+;x]+$/i.test(before)) {
+      const carried = /^[+,;]/.test(before) ? carryWeightKg : null;
+      for (const tok of parseRepTokens(before.replace(/^[+,;\s]+/, ''))) out.push(makeSet(carried, tok));
+    }
+
     let pendingWeightKg: number | null = null;
     let lastWeightKg: number | null = null;
     for (let i = 0; i < matches.length; i++) {
@@ -221,11 +297,13 @@ function parsePlainChunkWithState(
       if (!Number.isFinite(weightVal) || weightVal < 0) continue;
       const wKg = unitToKg(weightVal, normalizeExplicitUnit(m[2]!), unit);
       lastWeightKg = wKg;
-      const start = (m.index ?? 0) + m[0].length;
-      const end = i + 1 < matches.length ? (matches[i + 1]!.index ?? raw.length) : raw.length;
+      const start = m.index + m[0].length;
+      const end = matches[i + 1]?.index ?? raw.length;
       // Strip trailing connectors between segments (e.g. "1 + " before "90kg").
       const repSlice = raw.slice(start, end).replace(/[\s+,;]+$/, '');
-      const reps = parseRepTokens(repSlice);
+      // «80kg x 8 x 3» = 3 σετ των 8, όπως και το «80x8x3».
+      const chain = repSlice.match(/^\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+)$/i);
+      const reps = parseRepTokens(chain ? `${chain[2]}x${chain[1]}` : repSlice);
       if (reps.length === 0 && i === matches.length - 1) {
         pendingWeightKg = wKg;
       } else {
@@ -250,51 +328,9 @@ function parsePlainChunkWithState(
   // No explicit kg/lb unit written.
   const lower = raw.toLowerCase();
 
-  // «100x3x2» = βάρος × reps × σετ.
-  const wxrxs = lower.match(/^(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)\s*[×x]\s*(\d+)$/);
-  if (wxrxs && weighted) {
-    const wVal = Number(wxrxs[1]!.replace(',', '.'));
-    const reps = round2(Number(wxrxs[2]));
-    const count = Math.min(MAX_MULTIPLIER_SETS, Number(wxrxs[3]));
-    if (wVal > 0 && reps > 0 && count > 0) {
-      const wKg = parseWeightToKg(wVal, unit);
-      return {
-        sets: Array.from({ length: count }, () => makeSet(wKg, { reps })),
-        pendingWeightKg: null,
-        lastWeightKg: wKg,
-      };
-    }
-  }
-
-  // Single-token "80x5" in weighted mode → 80(unit) × 5 (backward-compatible).
-  const compactWeightReps = lower.match(/^(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?|max|amrap)$/);
-  // «3x8»/«4x10» χωρίς μονάδα: ακέραιο ≤6 μπροστά από το «x» είναι ο ΑΡΙΘΜΟΣ ΣΕΤ
-  // (ποιος σηκώνει 4kg;), όχι βάρος — πέφτει παρακάτω στον πολλαπλασιαστή σετ.
-  const aSmallSetCount =
-    compactWeightReps != null && /^[1-6]$/.test(compactWeightReps[1]!) && compactWeightReps[2] !== undefined;
-  if (compactWeightReps && weighted && !aSmallSetCount) {
-    const wVal = Number(compactWeightReps[1]!.replace(',', '.'));
-    if (Number.isFinite(wVal) && wVal > 0) {
-      const wKg = parseWeightToKg(wVal, unit);
-      const repToks = parseRepTokens(compactWeightReps[2]!);
-      return {
-        sets: repToks.map((tok) => makeSet(wKg, tok)),
-        pendingWeightKg: null,
-        lastWeightKg: wKg,
-      };
-    }
-  }
-
-  // «3x8» σε weighted mode: πολλαπλασιαστής σετ χωρίς βάρος (bodyweight σετ).
-  if (aSmallSetCount) {
-    const reps = parseRepTokens(lower);
-    if (reps.length > 0) {
-      return {
-        sets: reps.map((tok) => makeSet(null, tok)),
-        pendingWeightKg: null,
-        lastWeightKg: null,
-      };
-    }
+  if (weighted) {
+    const pairs = readPairs(lower, unit);
+    if (pairs) return pairs;
   }
 
   // Whitespace separates weight from reps when weighted (e.g. "80 5,4,3,2", "84,4 5", "80 3x5").
@@ -338,6 +374,7 @@ function parsePlainChunkWithState(
   };
 }
 
+const ONLY_WEIGHT_RE = /^[@+]?\s*(\d+(?:[.,]\d+)?)\s*(kgs?|lbs?)$/i;
 const DROP_MARKER_RE = /(?:^|[\s,;+-])(?:drop\s*sets?|dropsets?|d\.?\s*sets?|drop|ds)(?![\p{L}\d])[:\s-]*/giu;
 
 export function parseQuickSets(
@@ -345,7 +382,7 @@ export function parseQuickSets(
   weighted: boolean,
   unit: WeightUnit = 'kg',
 ): QuickSet[] {
-  const trimmed = input.trim();
+  const trimmed = canonicalSets(input, unit);
   if (!trimmed) return [];
 
   // Split into normal chunks and parenthetical drop-set / note chunks: e.g.
@@ -381,6 +418,15 @@ export function parseQuickSets(
 
     const rawParen = part.text.trim();
     if (!rawParen) continue;
+
+    // «3x8 (80kg)»: το βάρος των σετ που μόλις γράφτηκαν, όχι νέο σετ.
+    const onlyWeight = rawParen.match(ONLY_WEIGHT_RE);
+    if (onlyWeight && out.length > 0 && out.every((set) => set.weightKg == null)) {
+      const wKg = unitToKg(Number(onlyWeight[1]!.replace(',', '.')), normalizeExplicitUnit(onlyWeight[2]!), unit);
+      for (const set of out) set.weightKg = wKg;
+      carryWeightKg = wKg;
+      continue;
+    }
 
     // Strip optional "drop set" / "dropset" / "d.set" / "d set" / "drop" / "ds" anywhere inside parens.
     const inner = rawParen.replace(DROP_MARKER_RE, ' ').replace(/\s+/g, ' ').trim();

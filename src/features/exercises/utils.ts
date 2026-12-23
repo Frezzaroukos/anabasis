@@ -1,4 +1,5 @@
 import type { Exercise, Skill } from '@/lib/db/types';
+import { nameKey } from '@/lib/domain/exerciseNames';
 
 /**
  * Χρώμα κουκκίδας ανά κατηγορία. Οι builtin κατηγορίες έχουν δικό τους tone·
@@ -21,32 +22,6 @@ export function categoryDotClass(category: string): string {
 /* ─────────── Ανίχνευση διπλότυπων ασκήσεων ─────────── */
 
 /**
- * Κανονικοποιεί ένα όνομα άσκησης για σύγκριση «μοιάζουν;»:
- *  - πεζά, χωρίς τόνους (NFD + strip diacritics),
- *  - παύλες/κάτω-παύλες/στίξη → κενό,
- *  - ενικό πληθυντικού: drop trailing «s» σε κάθε λέξη («pull-ups»→«pull up»,
- *    «squats»→«squat»).
- * Δεν είναι ταυτότητα (δεν αντικαθιστά το id) — είναι μόνο πρόταση ένωσης.
- */
-export function normalizeExerciseName(name: string): string {
-  const base = name
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '') // τόνοι/διαλυτικά
-    .toLowerCase()
-    .replace(/[^a-z0-9α-ω]+/g, ' ') // στίξη/παύλες → κενό (κρατά ελληνικά)
-    .trim();
-  const words = base.split(/\s+/).filter(Boolean);
-  if (words.length === 0) return '';
-  // Πληθυντικός: μόνο η ΤΕΛΕΥΤΑΙΑ λέξη — «pull ups»→«pull up», «squats»→«squat»,
-  // αλλά «abs» (μονή, 3 γράμματα) μένει «abs». Πολυ-λέξεις: πάντα, εφόσον >2.
-  const last = words[words.length - 1]!;
-  const singularizable =
-    last.length >= 3 && last.endsWith('s') && (words.length > 1 || last.length > 3);
-  if (singularizable) words[words.length - 1] = last.slice(0, -1);
-  return words.join(' ');
-}
-
-/**
  * Ομαδοποιεί ασκήσεις που έχουν το ίδιο κανονικοποιημένο όνομα (≥2 μέλη).
  * Επιστρέφει μόνο τα groups με πραγματικό διπλότυπο — οι μοναδικές μένουν έξω.
  * Κρατά σταθερή σειρά: τα groups ταξινομημένα κατά όνομα.
@@ -56,7 +31,7 @@ export function groupLikelyDuplicates<T extends { id: string; name: string }>(
 ): T[][] {
   const buckets = new Map<string, T[]>();
   for (const ex of exercises) {
-    const key = normalizeExerciseName(ex.name);
+    const key = nameKey(ex.name);
     if (!key) continue;
     const arr = buckets.get(key) ?? [];
     arr.push(ex);

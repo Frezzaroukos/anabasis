@@ -8,28 +8,47 @@
  * Καθαρό module (χωρίς DB calls) — εύκολο στον έλεγχο και στο live preview.
  */
 
+import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
+import { findByName, nameKey, normalizeExerciseText } from '@/lib/domain/exerciseNames';
 import type { Exercise, WeightUnit } from '@/lib/db/types';
+import {
+  matchExerciseName,
+  type ExerciseMatch,
+  type ExerciseMemory,
+  type MatchConfidence,
+} from './matchExercise';
 import { parseQuickSets, type QuickSet } from './quickLog';
+import { canonicalSets, canonicalTimes, hasSeconds, takeRemarks } from './setNotation';
 
-export type MatchConfidence = 'exact' | 'alias' | 'fuzzy' | 'memory' | 'none';
+/** Τα σετ μιας γραμμής, διαβασμένα για συγκεκριμένη άσκηση. */
+export interface SetsReading {
+  sets: QuickSet[];
+  /** Η άσκηση είναι hold (τα «reps» είναι δευτερόλεπτα). */
+  isHold: boolean;
+  /** Ασυνήθιστη τιμή (π.χ. 1100kg από χαμένο «+») — σημαδεύεται στο preview για έλεγχο. */
+  hasSuspectValues: boolean;
+  /** Γράφτηκαν δευτερόλεπτα σε άσκηση που μετρά επαναλήψεις: το «3x30s» δεν είναι 30 επαναλήψεις. */
+  secondsAsReps: boolean;
+  /** Βρέθηκαν αριθμοί αλλά κανένα έγκυρο σετ (π.χ. «80kg 0») — δείχνεται για διόρθωση, δεν αποθηκεύεται. */
+  unreadable: boolean;
+}
 
-export interface ParsedWorkoutLine {
+export interface ParsedWorkoutLine extends SetsReading {
   id: string;
   rawLine: string;
   rawName: string;
   setsText: string;
+  /** «Me d.set Lateral raises»: η γραμμή συνεχίζει ως drop set. */
+  startsAsDrop: boolean;
   matchedExerciseId: string | null;
   suggestedName: string;
+  /** Το όνομα όπως γράφτηκε, για όποιον προτιμά νέα άσκηση από την αντιστοίχιση. */
+  writtenName: string;
   confidence: MatchConfidence;
-  sets: QuickSet[];
   /** Προαιρετική σημείωση από το κείμενο (π.χ. «Standing tall arms») αν η άσκηση ταίριαξε σε γενικότερη. */
   noteHint: string | null;
-  /** Ασυνήθιστη τιμή (π.χ. 1100kg από χαμένο «+») — σημαδεύεται στο preview για έλεγχο. */
-  hasSuspectValues: boolean;
-  /** Βρέθηκαν αριθμοί αλλά κανένα έγκυρο σετ (π.χ. «80kg 0») — δείχνεται για διόρθωση, δεν αποθηκεύεται. */
-  unreadable: boolean;
-  /** Η άσκηση είναι hold (τα «reps» είναι δευτερόλεπτα). */
-  isHold: boolean;
+  /** Ό,τι είχε αριθμούς χωρίς να είναι σετ: «rest 90s», «tempo 3-1-1». Μένει ως σημείωση. */
+  remarks: string | null;
 }
 
 export interface DateHeaderWarning {
@@ -42,6 +61,8 @@ export interface ParsedDateHeader {
   rawHeader: string;
   /** YYYY-MM-DD (με διόρθωση προφανούς τυπογραφικού έτους π.χ. 2926 → τρέχον έτος). */
   date: string;
+  /** Ό,τι γράφτηκε δίπλα στην ημερομηνία: «27/11 Push day» → «Push day». */
+  title: string | null;
   warnings: DateHeaderWarning[];
 }
 
@@ -52,25 +73,9 @@ export interface ParsedWorkoutSession {
   lines: ParsedWorkoutLine[];
 }
 
-/** Μνήμη αντιστοιχίσεων: normalized όνομα σημείωσης → exercise id (από παλιότερες διορθώσεις). */
-export type ExerciseMemory = Record<string, string>;
-
 const SUSPECT_WEIGHT_KG = 350;
 const SUSPECT_REPS = 100;
 const SUSPECT_HOLD_SECONDS = 600;
-
-/** Κανονικοποίηση για σύγκριση: πεζά, χωρίς τόνους (Ελληνικά/Λατινικά), χωρίς σημεία στίξης. */
-export function normalizeExerciseText(input: string): string {
-  return input
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/ς/g, 'σ')
-    .replace(/[._/\\–—-]+/g, ' ')
-    .replace(/[^a-z0-9\u0370-\u03ff\u1f00-\u1fff\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 const WEEKDAY_TO_JS: Record<string, number> = {
   κυριακη: 0, κυρ: 0, sun: 0, sunday: 0,
@@ -82,67 +87,114 @@ const WEEKDAY_TO_JS: Record<string, number> = {
   σαββατο: 6, σαβ: 6, sat: 6, saturday: 6,
 };
 
+const MONTHS = [
+  'jan|january|ιαν|ιανουαριου',
+  'feb|february|φεβ|φεβρουαριου',
+  'mar|march|μαρ|μαρτιου',
+  'apr|april|απρ|απριλιου',
+  'may|μαι|μαιου',
+  'jun|june|ιουν|ιουνιου',
+  'jul|july|ιουλ|ιουλιου',
+  'aug|august|αυγ|αυγουστου',
+  'sep|sept|september|σεπ|σεπτ|σεπτεμβριου',
+  'oct|october|οκτ|οκτωβριου',
+  'nov|november|νοε|νοεμβριου',
+  'dec|december|δεκ|δεκεμβριου',
+].map((names) => new Set(names.split('|')));
+
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+interface WrittenDate {
+  day: number;
+  month: number;
+  /** `null` = δεν γράφτηκε έτος. */
+  year: number | null;
+  rest: string;
+}
+
+/** «27-11-2026», «2026-11-27», «27/11», «5 October 2026», «Dec 23» — στην αρχή του κειμένου. */
+function readDate(text: string): WrittenDate | null {
+  const iso = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/);
+  if (iso) return { year: +iso[1]!, month: +iso[2]!, day: +iso[3]!, rest: text.slice(iso[0].length) };
+  const dmy = text.match(/^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{4}|\d{2}))?(?![\d/.-])/);
+  if (dmy) {
+    const year = dmy[3] ? (dmy[3].length === 2 ? 2000 + +dmy[3] : +dmy[3]) : null;
+    return { day: +dmy[1]!, month: +dmy[2]!, year, rest: text.slice(dmy[0].length) };
+  }
+  const named =
+    text.match(/^(?<day>\d{1,2})(?:st|nd|rd|th|η|ης)?\s+(?<month>\p{L}{3,})\.?,?(?:\s+(?<year>\d{4}))?(?!\d)/u) ??
+    text.match(/^(?<month>\p{L}{3,})\.?\s+(?<day>\d{1,2})(?:st|nd|rd|th)?(?![\dx.,]\d|\d|\p{L}),?(?:\s+(?<year>\d{4}))?(?!\d)/u);
+  if (!named?.groups) return null;
+  const month = MONTHS.findIndex((names) => names.has(normalizeExerciseText(named.groups!.month!)));
+  if (month < 0) return null;
+  return {
+    day: +named.groups.day!,
+    month: month + 1,
+    year: named.groups.year ? +named.groups.year : null,
+    rest: text.slice(named[0].length),
+  };
+}
+
 /**
- * Αναγνωρίζει γραμμή-επικεφαλίδα ημερομηνίας (π.χ. «Παρασκευή 27-11-2026»,
- * «Τρίτη 02-12-2926», «2026-11-27», «Fri 27/11/2026») ώστε να μην διαβάζεται
- * σαν άσκηση και να χωρίζει πολλαπλές προπονήσεις σε ένα paste.
+ * «… 36kg close grip Τρίτη 15-12-2026»: στην αντιγραφή χάθηκε η αλλαγή γραμμής και η
+ * επικεφαλίδα της επόμενης προπόνησης κόλλησε στην τελευταία άσκηση της προηγούμενης.
  */
-export function parseDateHeader(
-  rawLine: string,
-  referenceYear = new Date().getFullYear(),
-): ParsedDateHeader | null {
-  const s = rawLine.trim().replace(/^[\s(•*-]+/, '').replace(/[\s):;]+$/, '').trim();
-  if (!s || s.includes(':')) return null;
+function splitTrailingDate(line: string): string[] {
+  const m = line.match(/(\p{L}+)\.?,?\s+\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\s*[):.]*\s*$/u);
+  if (!m || !m.index || WEEKDAY_TO_JS[normalizeExerciseText(m[1]!)] === undefined) return [line];
+  return [line.slice(0, m.index), line.slice(m.index)];
+}
+
+/** Ημερομηνία μέσα σε γραμμή που δεν είναι επικεφαλίδα: ποτέ σετ. */
+const DATE_INSIDE_LINE =
+  /(?<!\d)(?:\d{4}-\d{2}-\d{2}(?:T[\d:.+Z-]*)?|\d{1,2}([-/.])\d{1,2}\1\d{4})(?!\d)/g;
+
+function localToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+/**
+ * Αναγνωρίζει γραμμή-επικεφαλίδα ημερομηνίας («Παρασκευή 27-11-2026», «Τρίτη
+ * 02-12-2926», «Fri 27/11/2026», «Monday, 5 October 2026 at 18:03», «27/11 Push
+ * day») ώστε να μην διαβάζεται σαν άσκηση και να χωρίζει πολλαπλές προπονήσεις.
+ */
+export function parseDateHeader(rawLine: string, today = localToday()): ParsedDateHeader | null {
+  const thisYear = Number(today.slice(0, 4));
+  let s = rawLine.trim().replace(/^[\s(•*#-]+/, '').trim();
+  if (!s) return null;
 
   // Προαιρετική μέρα της εβδομάδας στην αρχή (EL/EN).
-  const tokens = s.split(/\s+/);
   let expectedWeekday: number | null = null;
-  let datePart = s;
-  if (tokens.length === 2) {
-    const firstNorm = normalizeExerciseText(tokens[0]!);
-    if (firstNorm in WEEKDAY_TO_JS) {
-      expectedWeekday = WEEKDAY_TO_JS[firstNorm]!;
-      datePart = tokens[1]!;
-    }
-  } else if (tokens.length > 2) {
-    return null;
+  const firstWord = s.match(/^(\p{L}+)\.?,?\s+/u);
+  const weekday = firstWord ? WEEKDAY_TO_JS[normalizeExerciseText(firstWord[1]!)] : undefined;
+  if (firstWord && weekday !== undefined) {
+    expectedWeekday = weekday;
+    s = s.slice(firstWord[0].length);
   }
 
-  let day: number;
-  let month: number;
-  let year: number;
+  const written = readDate(s);
+  if (!written) return null;
+  // Μετά την ημερομηνία χωρούν ώρα και τίτλος («at 18:03», «- Push day»), όχι σετ: το
+  // «10/8 pull ups 5x5» δεν είναι ημερομηνία.
+  const rest = written.rest
+    .replace(/^[\s,]*(?:at|στις)?\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm|πμ|μμ))?/iu, '')
+    .replace(/^[\s):;,–—-]+/, '')
+    .replace(/[\s):;]+$/, '');
+  if (/\d/.test(rest)) return null;
 
-  const iso = datePart.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
-  const dmy = datePart.match(/^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?$/);
-  if (iso) {
-    year = Number(iso[1]);
-    month = Number(iso[2]);
-    day = Number(iso[3]);
-  } else if (dmy) {
-    day = Number(dmy[1]);
-    month = Number(dmy[2]);
-    const rawY = dmy[3];
-    if (!rawY) {
-      year = referenceYear;
-    } else if (rawY.length === 2) {
-      year = 2000 + Number(rawY);
-    } else {
-      year = Number(rawY);
-    }
-  } else {
-    return null;
-  }
-
+  const { day, month } = written;
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const monthDay = `${pad2(month)}-${pad2(day)}`;
+  // Χωρίς έτος εννοείς την τελευταία φορά: το «28/12» γραμμένο τον Ιανουάριο είναι πέρσι.
+  let year = written.year ?? (`${thisYear}-${monthDay}` > today ? thisYear - 1 : thisYear);
 
   const warnings: DateHeaderWarning[] = [];
-  if (year < 2000 || year > referenceYear + 1) {
-    warnings.push({ kind: 'year_typo', rawYear: year, fixedYear: referenceYear });
-    year = referenceYear;
+  if (year < 2000 || year > thisYear + 1) {
+    warnings.push({ kind: 'year_typo', rawYear: year, fixedYear: thisYear });
+    year = thisYear;
   }
 
   const check = new Date(year, month - 1, day);
@@ -156,226 +208,16 @@ export function parseDateHeader(
 
   return {
     rawHeader: rawLine.trim(),
-    date: `${year}-${pad2(month)}-${pad2(day)}`,
+    date: `${year}-${monthDay}`,
+    title: rest || null,
     warnings,
   };
 }
 
-/**
- * Γνωστές συντομογραφίες γυμναστηρίου & calisthenics → κανονικό όνομα αναζήτησης.
- * Τα κλειδιά είναι ήδη normalized. Το ταίριασμα ελέγχεται ενάντια στη βιβλιοθήκη
- * του χρήστη (seeded + custom) — ποτέ δεν «εφευρίσκει» ID που δεν υπάρχει.
- */
-const ALIAS_RULES_SRC: Array<{ patterns: RegExp[]; targets: string[] }> = [
-  {
-    patterns: [/\bmu\b/, /\bmuscle\s*ups?\b/, /\bμασλ\s*απ/],
-    targets: ['muscle up'],
-  },
-  {
-    patterns: [
-      /\bw\s*pull\s*ups?\b/,
-      /\bwpu\b/,
-      /\bweighted\s*pull\s*ups?\b/,
-      /\bελξεισ\s*με\s*βαροσ/,
-    ],
-    targets: ['weighted pull ups', 'pull ups'],
-  },
-  {
-    patterns: [/\bpull\s*ups?\b/, /\bμονοζυγο/, /\bελξεισ\b/],
-    targets: ['pull ups', 'weighted pull ups'],
-  },
-  {
-    patterns: [/\bchin\s*ups?\b/, /\bw\s*chin\s*ups?\b/],
-    targets: ['chin ups'],
-  },
-  {
-    patterns: [/\bw\s*dips?\b/, /\bweighted\s*dips?\b/],
-    targets: ['weighted dips', 'dips'],
-  },
-  {
-    patterns: [/\bring\s*dips?\b/],
-    targets: ['ring dips', 'dips'],
-  },
-  {
-    patterns: [/\bdips?\b/, /\bβυθισεις/],
-    targets: ['dips', 'weighted dips'],
-  },
-  // Πριν το «bench», ώστε «Shoulder press dumbell στο bench» να μην πιάνει Bench Press.
-  {
-    patterns: [/\b(?:ohp|overhead\s*press)\b/],
-    targets: ['overhead press', 'shoulder press'],
-  },
-  {
-    patterns: [/\bmachine\s*shoulder\s*press\b/, /\bshrouded\s*pres\b/],
-    targets: ['machine shoulder press', 'shoulder press', 'overhead press'],
-  },
-  {
-    patterns: [/\b(?:db|dumbbells?|dumbells?)\s*shoulder\s*press\b/],
-    targets: ['dumbbell shoulder press', 'shoulder press', 'overhead press'],
-  },
-  {
-    patterns: [/\bshoulder\s*press\b/, /\bπιεσεις\s*ωμων/],
-    targets: ['shoulder press', 'overhead press', 'dumbbell shoulder press'],
-  },
-  {
-    patterns: [/\bincline\s*(?:db|dumbbells?|dumbells?)\s*(?:bench|press)\b/],
-    targets: ['incline dumbbell press', 'incline bench press'],
-  },
-  {
-    patterns: [/\bincline\s*(?:bench|press)?\b/, /\bεπικλινης/],
-    targets: ['incline bench press'],
-  },
-  {
-    patterns: [/\b(?:db|dumbbells?|dumbells?)\s*bench(?:\s*press)?\b/],
-    targets: ['dumbbell bench press', 'bench press'],
-  },
-  {
-    patterns: [/\bbench(?:\s*press)?\b/, /\bbp\b/, /\bπαγκος/],
-    targets: ['bench press'],
-  },
-  {
-    patterns: [/\bhammer\s*curls?\b/, /\bhamer\s*curls?\b/],
-    targets: ['hammer curls', 'biceps curls'],
-  },
-  {
-    patterns: [/\breverse\s*curls?\b/],
-    targets: ['reverse curls'],
-  },
-  {
-    patterns: [/\bpreacher\s*curls?\b/],
-    targets: ['preacher curl', 'biceps curls'],
-  },
-  {
-    patterns: [/\bbiceps?(?:\s*curls?)?\b/, /\bδικεφαλ/],
-    targets: ['biceps curls'],
-  },
-  {
-    patterns: [/\btriceps?\s*(?:pushdown|pressdown)\b/, /\bpushdowns?\b/],
-    targets: ['triceps pushdown (cable)', 'triceps extension'],
-  },
-  {
-    patterns: [/\btriceps?\s*one\s*arm\b/, /\bone\s*arm\s*(?:overhead\s*)?triceps?\b/],
-    targets: ['overhead triceps extension (db, 1-arm)', 'triceps extension'],
-  },
-  {
-    patterns: [/\btriceps?\s*two\s*arms?\b/, /\btwo\s*arms?\s*(?:overhead\s*)?triceps?\b/],
-    targets: ['overhead triceps extension (db, 2-arm)', 'triceps extension'],
-  },
-  {
-    patterns: [/\btriceps?\b/, /\btri\b/, /\bτρικεφαλ/],
-    targets: ['triceps extension'],
-  },
-  {
-    patterns: [/\b(?:forearm|wrist)\s*curls?\b/, /\bπηχ/],
-    targets: ['forearm curls', 'cable wrist curl'],
-  },
-  {
-    patterns: [/\bshadow\s*boxing\b/],
-    targets: ['shadow boxing'],
-  },
-  {
-    patterns: [/\b(?:planche|blanche|πλανς)/],
-    targets: ['planche raise'],
-  },
-  {
-    patterns: [/\b(?:fl|front\s*lever|sat)\b/],
-    targets: ['front lever row'],
-  },
-  {
-    patterns: [/\bseated\s*rows?\b/],
-    targets: ['seated row', 'barbell row'],
-  },
-  {
-    patterns: [/\bbarbell\s*rows?\b/, /\bbb\s*rows?\b/],
-    targets: ['barbell row'],
-  },
-  {
-    patterns: [/\brows?\b/, /\bκωπηλατικ/],
-    targets: ['seated row', 'barbell row', 'front lever row'],
-  },
-  {
-    patterns: [/\blat\s*pull\s*downs?\b/, /\blat\s*pulldown\b/],
-    targets: ['lat pulldown'],
-  },
-  {
-    patterns: [/\blateral\s*raises?\b/, /\bπλαγιες\s*αρσεις/],
-    targets: ['lateral raise'],
-  },
-  {
-    patterns: [/\bhspu\b/, /\bhandstand\s*push\s*ups?\b/],
-    targets: ['handstand push ups'],
-  },
-  {
-    patterns: [/\bpush\s*ups?\b/, /\bκαμψεις/],
-    targets: ['push ups'],
-  },
-  // Ειδικές παραλλαγές squat ΠΡΙΝ το γενικό «squats» (αλλιώς Pistol/Front/Bulgarian/Sissy έπεφταν στο Back Squat).
-  {
-    patterns: [/\bpistol\s*squats?\b/],
-    targets: ['pistol squat', 'weighted pistol squat'],
-  },
-  {
-    patterns: [/\bfront\s*squats?\b/],
-    targets: ['front squat'],
-  },
-  {
-    patterns: [/\bbulgarian\s*(?:split\s*)?squats?\b/],
-    targets: ['bulgarian split squat'],
-  },
-  {
-    patterns: [/\bsissy\s*squats?\b/],
-    targets: ['sissy squat'],
-  },
-  {
-    patterns: [/\b(?:back\s*|weighted\s*)?squats?\b/, /\bκαθισματα/],
-    targets: ['back squat'],
-  },
-  {
-    patterns: [/\bback\s*extensions?\b/, /\bραχιαι/],
-    targets: ['back extension'],
-  },
-  {
-    patterns: [/\brdl\b/, /\bromanian\s*deadlift\b/],
-    targets: ['romanian deadlift'],
-  },
-  {
-    patterns: [/\b(?:dl|deadlifts?)\b/, /\bαρσεις\s*θανατου/],
-    targets: ['deadlift'],
-  },
-  // Πριν από γενικά L-sit/abs ώστε «l sit raised» να μην πέφτει στο hold L-Sit.
-  {
-    patterns: [/\bl\s*sit\s*raises?d?\b/],
-    targets: ['l sit raise'],
-  },
-  {
-    patterns: [/\b(?:hanging\s*)?leg\s*raises?\b/],
-    targets: ['hanging leg raise'],
-  },
-  {
-    patterns: [/\babs\b/, /\bκοιλιακ/],
-    targets: ['abs', 'hanging leg raise'],
-  },
-  {
-    patterns: [/\bcalves\b/, /\bcalf\b/, /\bγαμπ/],
-    targets: ['calf raise'],
-  },
-];
-
-/**
- * Το `\b` της JS θεωρεί «γράμματα» μόνο τα ASCII — στα ελληνικά δεν ταιριάζει
- * ποτέ (έτσι οι ελληνικοί κανόνες παραπάνω δεν δούλευαν). Το αντικαθιστούμε με
- * Unicode όριο λέξης (lookarounds πάνω σε \p{L}\p{N}).
- */
-const UNI_B = '(?:(?<![\\p{L}\\p{N}])(?=[\\p{L}\\p{N}])|(?<=[\\p{L}\\p{N}])(?![\\p{L}\\p{N}]))';
-const ALIAS_RULES = ALIAS_RULES_SRC.map((rule) => ({
-  targets: rule.targets,
-  patterns: rule.patterns.map((re) => new RegExp(re.source.replace(/\\b/g, UNI_B).replace(/ς/g, 'σ'), 'u')),
-}));
-
 function stripOuterWrapper(line: string): string {
   let s = line.trim();
-  // Strip bullet/numbering prefixes like "- ", "• ", "1. ", "(." from pasted notes.
-  s = s.replace(/^(?:[-•*]\s+|\d+[.)]\s+|\(\.\s*)/, '').trim();
+  // Strip bullet/numbering prefixes like "- ", "• ", "1. ", "A1) ", "(." from pasted notes.
+  s = s.replace(/^(?:[-•*]\s+|[A-Za-z]?\d{1,2}[.)]\s+|[A-Da-d][.)]\s+|\(\.\s*)/, '').trim();
   // Strip unmatched trailing ")" if the line had no matching "(" (e.g. from wrapping the whole paste in parens).
   const opens = (s.match(/\(/g) ?? []).length;
   const closes = (s.match(/\)/g) ?? []).length;
@@ -385,36 +227,19 @@ function stripOuterWrapper(line: string): string {
   return s;
 }
 
-/**
- * Προ-επεξεργασία γραμμής: φέρνει τις πολλές «ανθρώπινες» γραφές στη μορφή που
- * καταλαβαίνει ο quickLog parser. Δεν αγγίζει το όνομα της άσκησης.
- *   «15″ 12″ 10″» / «3x20s» → δευτερόλεπτα ως απλοί αριθμοί
- *   «80 κιλά» → 80kg · «4×8» → 4x8 · «5/5/4» → 5,5,4
- *   «3x5 @80» → 80kg 3x5 · «+20kg» → 20kg · «BW+10» → 10kg
- *   «3 sets of 8» / «3 σετ των 8» → 3x8 · «3x6 bw» → bw 3x6
- *   «… each / ανά πλευρά» → αφαιρείται
- */
-export function normalizeNoteLine(line: string): string {
-  let s = line;
-  s = s.replace(/[×✕✖]/g, 'x');
-  s = s.replace(/(\d)\s*(?:″|”|“|"|''|′′)/g, '$1');
-  s = s.replace(/(\d)\s*(?:secs?|sec\.|seconds?|δευτ(?:ερόλεπτα|\.)?|s)(?![\p{L}\d])/giu, '$1');
-  s = s.replace(/(\d+(?:[.,]\d+)?)\s*(?:κιλά|κιλα|κιλό|κιλο|κ\.)(?![\p{L}\d])/giu, '$1kg');
-  s = s.replace(/(\d)\s*kgs?\b/gi, '$1kg').replace(/(\d)\s*kilos?\b/gi, '$1kg');
-  // 3x5 @80  →  80kg 3x5
-  s = s.replace(/(\d+\s*x\s*\d+(?:[.,]\d+)?)\s*@\s*(\d+(?:[.,]\d+)?)(?:\s*(kg|lbs?))?/gi, (_m, sets: string, w: string, u?: string) => `${w}${u ?? 'kg'} ${sets}`);
-  // BW+10 / bw +10kg → 10kg ·  +20kg → 20kg
-  s = s.replace(/\b(?:bw|bodyweight)\s*\+\s*(\d+(?:[.,]\d+)?)(?:\s*(kg|lbs?))?/gi, (_m, w: string, u?: string) => `${w}${u ?? 'kg'}`);
-  s = s.replace(/(^|\s)\+\s*(\d+(?:[.,]\d+)?\s*(?:kg|lbs?))/gi, '$1$2');
-  // «3 sets of 8»
-  s = s.replace(/(\d+)\s*(?:sets?|σετ)\s*(?:of|x|των|με)\s*(\d+(?:[.,]\d+)?)/giu, '$1x$2');
-  // 5/5/4 → 5,5,4 (όχι ημερομηνίες/κλάσματα με κενά)
-  s = s.replace(/(?<![\d/])(\d+(?:\/\d+){1,})(?![\d/])/g, (m) => m.replace(/\//g, ','));
-  // each / per side
-  s = s.replace(/\s+(?:each|per\s+side|ανά\s+πλευρά|ανα\s+πλευρα|\/side)\s*$/giu, '');
-  // «… 3x6 bw» → «bw 3x6»
-  s = s.replace(/^(.*?)\s+((?:\d+x)?\d[\d.,+x\s]*?)\s+(bw|bodyweight)\s*$/i, '$1 $3 $2');
-  return s.replace(/\s+/g, ' ').trim();
+interface NameAndSets {
+  rawName: string;
+  setsText: string;
+}
+
+const WEIGHT_OR_SETS = '(?:\\d+(?:[.,]\\d+)?\\s*(?:kgs?|lbs?|κιλ(?:ά|α))|\\d+\\s*x\\s*\\d+)';
+/** «Bench 80kg» πριν από «: 5,5,5», ή «Bench (80kg)» πριν από «3x8»: μέρος των σετ. */
+const NUMBERS_IN_NAME = new RegExp(`^(.*?\\p{L}.*?)\\s+\\(?@?\\s*(${WEIGHT_OR_SETS})\\)?\\s*[-,]?$`, 'iu');
+
+function withNumbersInSets(split: NameAndSets): NameAndSets {
+  const inName = split.rawName.match(NUMBERS_IN_NAME);
+  if (!inName || /\d/.test(inName[1]!.replace(/\([^()]*\)/g, ''))) return split;
+  return { rawName: inName[1]!.trim(), setsText: `${inName[2]} ${split.setsText}` };
 }
 
 /**
@@ -424,7 +249,7 @@ export function normalizeNoteLine(line: string): string {
  * στο όνομα). Αλλιώς χωρίζει στον πρώτο «αριθμητικό» όρο που ξεκινά μετά από
  * κενό (π.χ. «Bench 80kg 5+5», «Squat 100 5,5,5», «Έλξεις 4x8»).
  */
-function splitNameAndSets(line: string): { rawName: string; setsText: string } | null {
+function splitNameAndSets(line: string): NameAndSets | null {
   let depth = 0;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]!;
@@ -433,98 +258,35 @@ function splitNameAndSets(line: string): { rawName: string; setsText: string } |
     else if (depth === 0 && (ch === ':' || ch === ';')) {
       const name = line.slice(0, i).trim();
       const rest = line.slice(i + 1).trim();
-      if (name && rest) return { rawName: name, setsText: rest };
+      if (name && rest) return withNumbersInSets({ rawName: name, setsText: rest });
     }
   }
 
-  const dashMatch = line.match(/^(.+?)\s+[–—]\s+(.+)$/);
-  if (dashMatch && dashMatch[1] && dashMatch[2]) {
-    return { rawName: dashMatch[1].trim(), setsText: dashMatch[2].trim() };
-  }
-
-  // Πρώτος αριθμός που ξεκινά token (μετά από κενό) έξω από παρένθεση.
+  // Πρώτος αριθμός (ή «x8», «+20», «bw 3x8») που ξεκινά token έξω από παρένθεση.
   depth = 0;
   for (let i = 1; i < line.length; i++) {
     const ch = line[i]!;
     if (ch === '(') depth++;
     else if (ch === ')' && depth > 0) depth--;
-    else if (depth === 0 && /\d/.test(ch) && /\s/.test(line[i - 1]!)) {
-      const name = line.slice(0, i).trim();
-      if (name.length > 1) return { rawName: name, setsText: line.slice(i).trim() };
+    else if (depth === 0 && /\s/.test(line[i - 1]!) && /^(?:(?:bw|bodyweight)\s*\+\s*|[+x@]\s*)?\d/i.test(line.slice(i))) {
+      const name = line.slice(0, i).replace(/[\s,–—-]+$/, '').trim();
+      if (name.length > 1) return withNumbersInSets({ rawName: name, setsText: line.slice(i).trim() });
     }
   }
   return null;
 }
 
-export function matchExerciseName(
-  rawName: string,
-  exercises: Exercise[],
-  memory: ExerciseMemory = {},
-): { exercise: Exercise | null; confidence: MatchConfidence; forceBodyweight: boolean } {
-  const norm = normalizeExerciseText(rawName);
-  const forceBodyweight = /\b(?:bw|bodyweight)\b/.test(norm);
-  if (!norm) return { exercise: null, confidence: 'none', forceBodyweight };
+const SETS_FIRST = /^(\d+\s*x\s*(?:\d+(?:[.,]\d+)?s?|max|amrap))\s+(?:of\s+)?(\p{L}.*)$/iu;
+const COUNT_FIRST = /^(\d+)\s+(\p{L}.*)$/u;
 
-  const active = exercises.filter((e) => !e.is_archived && e.deleted_at == null);
-  const indexed = active.map((ex) => ({
-    ex,
-    norm: normalizeExerciseText(ex.name),
-    tokens: normalizeExerciseText(ex.name).split(' ').filter(Boolean),
-  }));
-
-  // 0. Ό,τι έχει διορθώσει ο ίδιος ο χρήστης σε προηγούμενο paste.
-  const remembered = memory[norm];
-  if (remembered) {
-    const hit = indexed.find((item) => item.ex.id === remembered);
-    if (hit) return { exercise: hit.ex, confidence: 'memory', forceBodyweight };
-  }
-
-  // 1. Exact normalized match
-  const exact = indexed.find((item) => item.norm === norm);
-  if (exact) return { exercise: exact.ex, confidence: 'exact', forceBodyweight };
-
-  // 2. Alias rules (handles abbreviations, Greek names, typos like Blanche → Planche Raise)
-  // Προηγούνται τα exact matches σε όλα τα targets του κανόνα πριν από substring fallback
-  // (ώστε «Πιέσεις ώμων» να προτιμά exact «Overhead Press» αντί για substring «Dumbbell Shoulder Press»).
-  for (const rule of ALIAS_RULES) {
-    if (rule.patterns.some((re) => re.test(norm))) {
-      for (const target of rule.targets) {
-        const exactHit = indexed.find((item) => item.norm === target);
-        if (exactHit) return { exercise: exactHit.ex, confidence: 'alias', forceBodyweight };
-      }
-      for (const target of rule.targets) {
-        const subHit = indexed.find((item) => item.norm.includes(target));
-        if (subHit) return { exercise: subHit.ex, confidence: 'alias', forceBodyweight };
-      }
-    }
-  }
-
-  // 3. Substring / token overlap against user's exercise library
-  const queryTokens = norm
-    .split(' ')
-    .filter((tok) => tok.length >= 2 && tok !== 'bw' && tok !== 'reps' && tok !== 'για');
-  if (queryTokens.length === 0) return { exercise: null, confidence: 'none', forceBodyweight };
-
-  let best: { ex: Exercise; score: number } | null = null;
-  for (const item of indexed) {
-    if (item.norm.includes(norm) || norm.includes(item.norm)) {
-      const score = Math.min(item.norm.length, norm.length) / Math.max(item.norm.length, norm.length) + 0.5;
-      if (!best || score > best.score) best = { ex: item.ex, score };
-      continue;
-    }
-    const overlap = queryTokens.filter((qt) =>
-      item.tokens.some((et) => et === qt || (qt.length >= 4 && (et.startsWith(qt) || qt.startsWith(et)))),
-    ).length;
-    if (overlap > 0) {
-      const score = overlap / Math.max(item.tokens.length, 1);
-      if (score >= 0.5 && (!best || score > best.score)) {
-        best = { ex: item.ex, score };
-      }
-    }
-  }
-
-  if (best) return { exercise: best.ex, confidence: 'fuzzy', forceBodyweight };
-  return { exercise: null, confidence: 'none', forceBodyweight };
+/** «3x10 push ups», «3x8 bench press 80kg»: τα σετ πριν από το όνομα. */
+function splitSetsFirst(line: string): NameAndSets | null {
+  const m = canonicalSets(line).match(SETS_FIRST);
+  if (!m) return null;
+  const tail = splitNameAndSets(m[2]!);
+  return tail
+    ? { rawName: tail.rawName, setsText: `${m[1]} ${tail.setsText}` }
+    : { rawName: m[2]!.trim(), setsText: m[1]! };
 }
 
 const LEADING_DROP_RE = /^(?:(?:με|me)\s+)?(?:drop\s*sets?|dropsets?|d\.?\s*sets?)\b[:\s-]*/iu;
@@ -560,27 +322,20 @@ function expandCompositeLine(rawLine: string): string[] {
   return res;
 }
 
-/** Διαβάζει «σετ» για συγκεκριμένη άσκηση (ή null = άγνωστη) — κοινό για parse και inline διόρθωση. */
-export function parseSetsForExercise(
-  setsText: string,
-  exercise: Exercise | null,
-  unit: WeightUnit,
-  forceBodyweight = false,
-): QuickSet[] {
-  const isHold = exercise?.default_unit === 'sec';
-  // Αν τα σετ έχουν ρητό βάρος (π.χ. «Pistol squats me bw: 12,5 dumbell 3+2+2»),
-  // το «bw» στο όνομα περιγράφει την κίνηση, δεν σβήνει το βάρος.
-  const effectiveBw = forceBodyweight && !EXPLICIT_WEIGHT_HINT_RE.test(setsText);
-  const weighted = effectiveBw || isHold
-    ? false
-    : exercise
-      ? !exercise.is_bodyweight || exercise.is_weighted
-      : true;
-  return parseQuickSets(effectiveBw ? `bw ${setsText}` : setsText, weighted, unit);
+/** «10 8 6» με κενά μόνο: επαναλήψεις, εκτός αν ο πρώτος ξεχωρίζει τόσο που είναι βάρος. */
+function plainRepList(setsText: string): boolean {
+  if (/^(?:x\s*)?\d+$/i.test(setsText)) return true;
+  if (!/^\d+(?:\s*[\s,]\s*\d+)+$/.test(setsText)) return false;
+  // «30 5,4,3»: άλλο διαχωριστικό μετά τον πρώτο αριθμό σημαίνει βάρος.
+  if (/^\d+\s+\d+\s*,/.test(setsText)) return false;
+  const [first, second] = setsText.split(/[\s,]+/).map(Number);
+  return first! < 2 * second!;
 }
 
-/** Ύποπτα σετ: τεράστιο βάρος/reps/hold (χαμένο «+», κολλημένο ψηφίο) ή κανένα σετ. */
-export function hasSuspectSets(sets: QuickSet[], isHold: boolean): boolean {
+/** «12x3» σε άσκηση σωματικού βάρους: 12 σετ, όχι 12 κιλά. */
+const SETS_NOT_WEIGHT = /^(?:[1-9]|1[0-2])\s*x\s*\d+(?:[\s,]+(?:[1-9]|1[0-2])\s*x\s*\d+)*$/i;
+
+function hasSuspectSets(sets: QuickSet[], isHold: boolean): boolean {
   return (
     sets.length === 0 ||
     sets.some(
@@ -589,6 +344,49 @@ export function hasSuspectSets(sets: QuickSet[], isHold: boolean): boolean {
         (s.reps != null && s.reps > (isHold ? SUSPECT_HOLD_SECONDS : SUSPECT_REPS)),
     )
   );
+}
+
+/**
+ * Διαβάζει τα σετ μιας γραμμής για συγκεκριμένη άσκηση. `null` = νέα άσκηση, και
+ * τότε το όνομα και τα γραμμένα δευτερόλεπτα λένε τι είδους είναι.
+ */
+export function readSets(
+  setsText: string,
+  exercise: Exercise | null,
+  rawName: string,
+  unit: WeightUnit,
+  startsAsDrop = false,
+): SetsReading {
+  const seconds = hasSeconds(setsText);
+  const kind = exercise ?? inferExerciseDefaults(rawName, seconds);
+  const isHold = kind.default_unit === 'sec';
+  // Κάθε γραμμή «Set 1: …» κάτω από το όνομα είναι χωριστό κομμάτι.
+  const parts = canonicalSets(setsText, unit).split(';').map((part) => part.trim());
+  const text = parts.join('; ');
+  // Αν τα σετ έχουν ρητό βάρος (π.χ. «Pistol squats me bw: 12,5 dumbell 3+2+2»),
+  // το «bw» στο όνομα περιγράφει την κίνηση, δεν σβήνει το βάρος.
+  const namedBodyweight =
+    /(?<!\p{L})(?:bw|bodyweight)(?!\p{L})/iu.test(rawName) && !EXPLICIT_WEIGHT_HINT_RE.test(text);
+  const bodyweightReps =
+    kind.is_bodyweight &&
+    !/^weighted\b/i.test(kind.name) &&
+    parts.every((part) => plainRepList(part) || SETS_NOT_WEIGHT.test(part));
+  const weighted = !(
+    namedBodyweight ||
+    isHold ||
+    bodyweightReps ||
+    (kind.is_bodyweight && !kind.is_weighted)
+  );
+  const sets = parts.flatMap((part) =>
+    parseQuickSets(namedBodyweight ? `bw ${part}` : part, weighted, unit),
+  );
+  return {
+    sets: startsAsDrop ? applyLeadingDropSet(sets) : sets,
+    isHold,
+    unreadable: sets.length === 0,
+    hasSuspectValues: hasSuspectSets(sets, isHold),
+    secondsAsReps: seconds && !isHold,
+  };
 }
 
 function applyLeadingDropSet(sets: QuickSet[]): QuickSet[] {
@@ -609,75 +407,97 @@ function applyLeadingDropSet(sets: QuickSet[]): QuickSet[] {
   return sets.map((s) => ({ ...s, setType: s.setType ?? 'dropset' }));
 }
 
-function parseSingleExerciseLine(
-  rawLine: string,
-  lineId: string,
-  exercises: Exercise[],
-  unit: WeightUnit,
-  memory: ExerciseMemory,
-): ParsedWorkoutLine | null {
-  const line = normalizeNoteLine(rawLine);
-  const split = splitNameAndSets(line);
-  if (!split) return null;
+/** Με γραμμένο βάρος, η άσκηση με το «Weighted» μπροστά είναι η σωστή. */
+const WEIGHTED_TWIN: Record<string, string> = {
+  'pistol squat': 'weighted pistol squat',
+  'pull ups': 'weighted pull ups',
+};
 
-  const isDropLine = LEADING_DROP_RE.test(split.rawName);
-  const rawName = isDropLine ? split.rawName.replace(LEADING_DROP_RE, '').trim() : split.rawName;
-  const setsText = split.setsText;
+function preferWeighted(match: ExerciseMatch, setsText: string, exercises: Exercise[]): ExerciseMatch {
+  const twin = match.exercise && WEIGHTED_TWIN[normalizeExerciseText(match.exercise.name)];
+  if (!twin || !EXPLICIT_WEIGHT_HINT_RE.test(setsText)) return match;
+  const active = exercises.filter((e) => !e.is_archived && e.deleted_at == null);
+  return { ...match, exercise: findByName(active, twin) ?? match.exercise };
+}
+
+interface NoteContext {
+  exercises: Exercise[];
+  unit: WeightUnit;
+  memory: ExerciseMemory;
+}
+
+function buildLine(
+  rawLine: string,
+  id: string,
+  split: NameAndSets,
+  remarks: string[],
+  { exercises, unit, memory }: NoteContext,
+): ParsedWorkoutLine | null {
+  const startsAsDrop = LEADING_DROP_RE.test(split.rawName);
+  const rawName = split.rawName.replace(LEADING_DROP_RE, '').trim();
+  const { setsText } = split;
   if (!rawName) return null;
 
-  let match = matchExerciseName(rawName, exercises, memory);
-  // Αν η γραμμή είναι Pull-ups ή Pistol Squat με ρητό πρόσθετο βάρος (π.χ. 40kg ή 12,5 dumbell),
-  // προτίμησε τη weighted εκδοχή της αν υπάρχει στη βιβλιοθήκη του χρήστη.
-  if (match.exercise && EXPLICIT_WEIGHT_HINT_RE.test(setsText)) {
-    const matchedNorm = normalizeExerciseText(match.exercise.name);
-    const weightedTarget =
-      matchedNorm === 'pistol squat'
-        ? 'weighted pistol squat'
-        : matchedNorm === 'pull ups'
-          ? 'weighted pull ups'
-          : null;
-    if (weightedTarget) {
-      const weightedHit = exercises.find(
-        (e) => !e.is_archived && e.deleted_at == null && normalizeExerciseText(e.name) === weightedTarget,
-      );
-      if (weightedHit) {
-        match = { ...match, exercise: weightedHit };
-      }
-    }
-  }
+  const { exercise, confidence } = preferWeighted(
+    matchExerciseName(rawName, exercises, memory, hasSeconds(setsText)),
+    setsText,
+    exercises,
+  );
+  const reading = readSets(setsText, exercise, rawName, unit, startsAsDrop);
+  if (reading.unreadable && !/\d/.test(setsText)) return null;
 
-  const isHold = match.exercise?.default_unit === 'sec';
-
-  // Hold ασκήσεις μετρούν δευτερόλεπτα· «15 12 10» δεν είναι βάρος 15kg.
-  let sets = parseSetsForExercise(setsText, match.exercise, unit, match.forceBodyweight);
-  if (isDropLine) {
-    sets = applyLeadingDropSet(sets);
-  }
-  const looksNumeric = /\d/.test(setsText);
-  if (sets.length === 0 && !looksNumeric) return null;
-
-  const cleanedName = cleanSuggestedName(rawName);
+  const writtenName = cleanSuggestedName(rawName);
   const hasExtraContext =
-    match.exercise != null &&
-    normalizeExerciseText(cleanedName) !== normalizeExerciseText(match.exercise.name) &&
-    cleanedName.length >= 12;
-
-  const hasSuspectValues = hasSuspectSets(sets, isHold);
+    exercise != null &&
+    nameKey(writtenName) !== nameKey(exercise.name) &&
+    writtenName.length >= 12;
 
   return {
-    id: lineId,
+    ...reading,
+    id,
     rawLine,
     rawName,
     setsText,
-    matchedExerciseId: match.exercise?.id ?? null,
-    suggestedName: match.exercise?.name ?? cleanedName,
-    confidence: match.confidence,
-    sets,
-    noteHint: hasExtraContext ? cleanedName : null,
-    hasSuspectValues,
-    unreadable: sets.length === 0,
-    isHold,
+    startsAsDrop,
+    matchedExerciseId: exercise?.id ?? null,
+    suggestedName: exercise?.name ?? writtenName,
+    writtenName,
+    confidence,
+    noteHint: hasExtraContext ? writtenName : null,
+    remarks: remarks.join(' · ') || null,
   };
+}
+
+function parseSingleExerciseLine(
+  rawLine: string,
+  id: string,
+  context: NoteContext,
+): ParsedWorkoutLine | null {
+  const { line, remarks } = takeRemarks(canonicalTimes(rawLine.replace(DATE_INSIDE_LINE, ' ')));
+  const setsFirst = splitSetsFirst(line);
+  if (setsFirst) return buildLine(rawLine, id, setsFirst, remarks, context);
+
+  // «20 push ups»: μόνο αν η υπόλοιπη γραμμή είναι γνωστή άσκηση («1 arm row 30kg» δεν είναι).
+  const count = line.match(COUNT_FIRST);
+  if (count && matchExerciseName(count[2]!, context.exercises, context.memory).exercise) {
+    return buildLine(rawLine, id, { rawName: count[2]!, setsText: count[1]! }, remarks, context);
+  }
+
+  const split = splitNameAndSets(line);
+  return split ? buildLine(rawLine, id, split, remarks, context) : null;
+}
+
+const SET_LABEL = /^(?:sets?|σετ)\s*\d+\s*[:.)–-]?\s*|^\d{1,2}\s*:\s+(?=\d)/iu;
+const SET_WORDS =
+  /(?<!\p{L})(?:kgs?|lbs?|κιλ(?:ά|α)|s|x|bw|bodyweight|reps?|max|amrap|fail(?:ure)?|to-failure|(?:rpe|rir)[\d.,]+)(?!\p{L})/giu;
+
+/** Γραμμή με σκέτα σετ («80x8», «Set 2: 82.5 kg x 6»), χωρίς όνομα. `null` = δεν είναι. */
+function setsOnly(line: string, unit: WeightUnit): string | null {
+  const { line: times } = takeRemarks(canonicalTimes(line.replace(SET_LABEL, '')));
+  const text = canonicalSets(times, unit);
+  return /\d|max/i.test(text) && !/\p{L}/u.test(text.replace(SET_WORDS, ' ').replace(/\d+(?:kg|lb|s|x)+/gi, ' '))
+    ? text
+    : null;
 }
 
 /**
@@ -690,48 +510,60 @@ export function parseWorkoutNoteSessions(
   exercises: Exercise[],
   unit: WeightUnit = 'kg',
   memory: ExerciseMemory = {},
+  /** Η μέρα για ό,τι γράφτηκε χωρίς ημερομηνία. */
   fallbackDate?: string,
-  referenceYear?: number,
+  today = localToday(),
 ): ParsedWorkoutSession[] {
-  const defaultDate = fallbackDate ?? new Date().toISOString().slice(0, 10);
-  const refYear = referenceYear ?? (Number(defaultDate.slice(0, 4)) || new Date().getFullYear());
+  const defaultDate = fallbackDate ?? today;
+  const context: NoteContext = { exercises, unit, memory };
   const rawLines = text
     .split(/\r?\n/)
+    .flatMap(splitTrailingDate)
     .map(stripOuterWrapper)
     .filter(Boolean);
 
   const sessions: ParsedWorkoutSession[] = [];
-  let current: ParsedWorkoutSession | null = null;
   let lineCounter = 0;
+  const open = (date: string, dateHeader: ParsedDateHeader | null) => {
+    const session = { id: `session-${sessions.length}`, date, dateHeader, lines: [] };
+    sessions.push(session);
+    return session;
+  };
+  const add = (line: ParsedWorkoutLine | null) => {
+    lineCounter += 1;
+    if (line) (sessions[sessions.length - 1] ?? open(defaultDate, null)).lines.push(line);
+  };
 
-  for (const rawLine of rawLines) {
-    const header = parseDateHeader(rawLine, refYear);
+  for (let i = 0; i < rawLines.length; i++) {
+    const rawLine = rawLines[i]!;
+    const header = parseDateHeader(rawLine, today);
     if (header) {
-      current = {
-        id: `session-${sessions.length}`,
-        date: header.date,
-        dateHeader: header,
-        lines: [],
-      };
-      sessions.push(current);
+      open(header.date, header);
       continue;
     }
 
-    const expanded = expandCompositeLine(rawLine);
-    for (const part of expanded) {
-      const parsed = parseSingleExerciseLine(part, `line-${lineCounter}`, exercises, unit, memory);
-      lineCounter += 1;
-      if (!parsed) continue;
-      if (!current) {
-        current = {
-          id: `session-${sessions.length}`,
-          date: defaultDate,
-          dateHeader: null,
-          lines: [],
-        };
-        sessions.push(current);
+    // Όνομα μόνο του, και τα σετ από κάτω του.
+    if (!/\d/.test(rawLine)) {
+      const under: string[] = [];
+      while (i + 1 < rawLines.length) {
+        const next = rawLines[i + 1]!;
+        // Ημερομηνία με έτος είναι πάντα ημερομηνία· το «10/8» κάτω από όνομα είναι σετ.
+        if (/\d{4}/.test(next) && parseDateHeader(next, today)) break;
+        const sets = setsOnly(next, unit);
+        if (sets == null) break;
+        under.push(sets);
+        i += 1;
       }
-      current.lines.push(parsed);
+      if (under.length > 0) {
+        const rawName = rawLine.replace(/[\s:–—-]+$/, '');
+        const block = [rawLine, ...rawLines.slice(i + 1 - under.length, i + 1)].join('\n');
+        add(buildLine(block, `line-${lineCounter}`, { rawName, setsText: under.join('; ') }, [], context));
+        continue;
+      }
+    }
+
+    for (const part of expandCompositeLine(rawLine)) {
+      add(parseSingleExerciseLine(part, `line-${lineCounter}`, context));
     }
   }
 

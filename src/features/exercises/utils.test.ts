@@ -6,7 +6,6 @@ import {
   groupLikelyDuplicates,
   matchesExerciseFilters,
   matchesLibraryFilter,
-  normalizeExerciseName,
   normalizeSkillCategory,
   sortExercises,
 } from './utils';
@@ -121,22 +120,6 @@ describe('categoryDotClass', () => {
   it('παραμένει ίδιο για τα builtin exercise categories (δεν έσπασε από το merge)', () => {
     expect(categoryDotClass('legs')).toBe('bg-category-legs');
     expect(categoryDotClass('unknown')).toBe('bg-category-mixed');
-  });
-});
-
-describe('normalizeExerciseName', () => {
-  it('πεζά, χωρίς παύλες και πληθυντικό: «Pull up» ≡ «Pull-ups»', () => {
-    expect(normalizeExerciseName('Pull up')).toBe(normalizeExerciseName('Pull-ups'));
-    expect(normalizeExerciseName('Pull-ups')).toBe('pull up');
-  });
-
-  it('αγνοεί τόνους/στίξη και περιττά κενά', () => {
-    expect(normalizeExerciseName('  Barbell  Squat ')).toBe('barbell squat');
-    expect(normalizeExerciseName('Κάμψεις')).toBe(normalizeExerciseName('καμψεις'));
-  });
-
-  it('δεν ενώνει λέξεις ≤3 γραμμάτων με «s» (π.χ. «abs» μένει «abs»)', () => {
-    expect(normalizeExerciseName('Abs')).toBe('abs');
   });
 });
 

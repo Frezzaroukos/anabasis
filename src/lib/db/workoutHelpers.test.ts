@@ -6,7 +6,6 @@ import { addSet, endWorkout, getExerciseSummaries, getWorkoutDetail, localDay, s
 import {
   clearBodyMetric,
   duplicateSet,
-  inferExerciseDefaults,
   listRecentBodyMetrics,
   savePastedWorkout,
 } from './workoutHelpers';
@@ -52,22 +51,6 @@ describe('getExerciseSummaries', () => {
     setCurrentUserId('summary-a');
     const summary = await getExerciseSummaries();
     expect(summary.get(squat.id)?.lastTrainedAt).toBe(mine.created_at);
-  });
-});
-
-describe('inferExerciseDefaults', () => {
-  it('marks calisthenics bodyweight exercises as bodyweight + weighted', () => {
-    const mu = inferExerciseDefaults('Muscle Up');
-    expect(mu.is_bodyweight).toBe(true);
-    expect(mu.is_weighted).toBe(true);
-    expect(mu.category).toBe('pull');
-  });
-
-  it('marks isometric holds as skill + sec default unit', () => {
-    const hold = inferExerciseDefaults('Planche Lean Hold');
-    expect(hold.is_bodyweight).toBe(true);
-    expect(hold.default_unit).toBe('sec');
-    expect(hold.movement_type).toBe('skill');
   });
 });
 

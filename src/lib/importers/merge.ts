@@ -17,11 +17,14 @@ import {
   addSet,
   createExercise,
   listAllExercises,
+  type ExerciseInput,
   localDay,
   recomputePRsForExercise,
   startWorkout,
   updateWorkoutMeta,
 } from '@/lib/db/queries';
+import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
+import { findByName, nameKey } from '@/lib/domain/exerciseNames';
 import type { Exercise } from '@/lib/db/types';
 import type { ImportedSet, ImportedWorkout } from './types';
 
@@ -32,7 +35,6 @@ export interface WorkoutImportResult {
   duplicatesSkipped: number;
 }
 
-const normName = (s: string) => s.trim().toLowerCase();
 
 /**
  * Υπογραφή σετ για duplicate detection: μέρα+άσκηση+βάρος+reps+seconds.
@@ -98,15 +100,15 @@ async function existingSignatures(): Promise<Map<string, number>> {
 export async function previewExerciseMatch(
   names: string[],
 ): Promise<{ matched: string[]; missing: string[] }> {
-  const existing = new Set((await listAllExercises()).map((e) => normName(e.name)));
+  const exercises = await listAllExercises();
   const matched: string[] = [];
   const missing: string[] = [];
   const seen = new Set<string>();
   for (const name of names) {
-    const key = normName(name);
+    const key = nameKey(name);
     if (seen.has(key)) continue;
     seen.add(key);
-    (existing.has(key) ? matched : missing).push(name);
+    (findByName(exercises, name) ? matched : missing).push(name);
   }
   return { matched, missing };
 }
@@ -146,11 +148,8 @@ async function importOneSet(
 export async function importWorkouts(
   workouts: ImportedWorkout[],
 ): Promise<WorkoutImportResult> {
-  const byName = new Map<string, Exercise>();
-  for (const e of await listAllExercises()) {
-    const key = normName(e.name);
-    if (!byName.has(key)) byName.set(key, e);
-  }
+  const library = await listAllExercises();
+  const byName = new Map<string, Exercise | undefined>();
   const sigs = await existingSignatures();
 
   // χρονολογικά — τα PRs χτίζονται με τη σειρά που έγιναν
@@ -167,7 +166,8 @@ export async function importWorkouts(
   for (const w of ordered) {
     const exercises: PlannedExercise[] = [];
     for (const ex of w.exercises) {
-      const key = normName(ex.name);
+      const key = nameKey(ex.name);
+      if (!byName.has(key)) byName.set(key, findByName(library, ex.name));
       const existing = byName.get(key);
       // Αν η άσκηση δεν υπάρχει, κανένα υπάρχον σετ δεν μπορεί να ταιριάξει.
       const signatureExerciseId = existing?.id ?? `new:${key}`;
@@ -205,12 +205,15 @@ export async function importWorkouts(
 
   // Μοναδικά ονόματα που χρειάζονται νέα άσκηση — μόνο για workouts που θα
   // γραφτούν όντως.
-  const missing = new Map<string, string>();
+  const missing = new Map<string, ExerciseInput>();
   for (const p of plans) {
     for (const pe of p.exercises) {
       if (pe.existing) continue;
-      const key = normName(pe.name);
-      if (!missing.has(key)) missing.set(key, pe.name);
+      const key = nameKey(pe.name);
+      if (missing.has(key)) continue;
+      // Μόνο χρόνοι και καμία επανάληψη = κράτημα, ό,τι κι αν λέει το όνομα.
+      const hold = pe.sets.every((s) => s.holdSeconds != null && s.reps == null);
+      missing.set(key, inferExerciseDefaults(pe.name, hold));
     }
   }
 
@@ -227,16 +230,15 @@ export async function importWorkouts(
     'rw',
     [db.exercises, db.workouts, db.sets, db.personal_records, db.body_metrics],
     async () => {
-      for (const [key, name] of missing) {
-        const created = await createExercise({ name });
-        byName.set(key, created);
+      for (const [key, input] of missing) {
+        byName.set(key, await createExercise(input));
         exercisesCreated += 1;
       }
 
       for (const { workout: w, exercises } of plans) {
         const workout = await startWorkout('strength', w.date);
         for (const pe of exercises) {
-          const exercise = pe.existing ?? byName.get(normName(pe.name));
+          const exercise = pe.existing ?? byName.get(nameKey(pe.name));
           if (!exercise) throw new Error(`exercise not resolved: ${pe.name}`);
           for (const s of pe.sets) {
             await importOneSet(workout.id, exercise.id, s);

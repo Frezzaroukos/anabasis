@@ -1,5 +1,6 @@
 import { getCurrentUserId } from '@/lib/db/session';
-import { normalizeExerciseText, type ExerciseMemory } from './parseWorkoutNotes';
+import { normalizeExerciseText } from '@/lib/domain/exerciseNames';
+import type { ExerciseMemory } from './matchExercise';
 
 /**
  * Μνήμη αντιστοιχίσεων του Quick Paste: όταν ο χρήστης διορθώσει «Rows machine»

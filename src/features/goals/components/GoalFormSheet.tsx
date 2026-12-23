@@ -13,6 +13,9 @@ import {
   BUILTIN_GOAL_PERIODS,
   BUILTIN_PERIOD_ANCHORS,
 } from '@/lib/db/types';
+import { searchExercises } from '@/features/exercises/pickExercises';
+import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
+import { findByName } from '@/lib/domain/exerciseNames';
 import type { Goal, GoalLoadMode, GoalMetric, GoalPeriod, GoalPeriodAnchor } from '@/lib/db/types';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { parseWeightToKg, toDisplayWeight } from '@/lib/units';
@@ -133,16 +136,12 @@ export function GoalFormSheet({
   }, [metric, exerciseScoped, isSkillGoal, isMilestone, isCustom]);
 
   const selectedExercise = exercises.find((e) => e.id === exerciseId) ?? null;
-  const exerciseMatches = exercises
-    .filter((e) => e.name.toLowerCase().includes(exerciseQuery.trim().toLowerCase()))
-    .slice(0, 8);
-  const exerciseExact = exercises.some(
-    (e) => e.name.toLowerCase() === exerciseQuery.trim().toLowerCase(),
-  );
+  const exerciseMatches = searchExercises(exercises, exerciseQuery).slice(0, 8);
+  const exerciseExact = findByName(exercises, exerciseQuery) !== undefined;
   // «Άσκηση που θα κάνεις»: αν δεν υπάρχει με αυτό το όνομα, φτιάξ' την επί τόπου
   // (μπαίνει μόνιμα στη βιβλιοθήκη) και διάλεξέ την — ίδιο pattern με trackers/logger.
   const createExerciseNow = async (name: string) => {
-    const ex = await createExercise({ name: name.trim() });
+    const ex = await createExercise(inferExerciseDefaults(name));
     setExerciseId(ex.id);
     setExerciseQuery('');
   };

@@ -13,6 +13,7 @@ import {
   listExercises,
 } from '@/lib/db/queries';
 import type { PersonalRecord } from '@/lib/db/types';
+import { nameMatches } from '@/lib/domain/exerciseNames';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { Input } from '@/components/ui/input';
 import {
@@ -58,13 +59,13 @@ export function ProgressPage() {
     if (fromUrl) setExerciseId(fromUrl);
   }, [params]);
 
-  const exercises = useLiveQuery(() => listExercises(), [], []);
-  // undefined = ακόμα φορτώνει (δεν ξέρουμε ποιες είναι προπονημένες· και τα
-  // analytics περιμένουν τη λίστα — PF-perf).
-  const summariesLoaded = useLiveQuery(() => getExerciseSummaries(), [], undefined);
-  const summaries =
-    summariesLoaded ??
-    new Map<string, { lastTrainedAt: string | null; hasPR: boolean; setCount: number }>();
+  // Ασκήσεις και ιστορικό μαζί: χωριστά, η λίστα εμφανιζόταν πρώτα ολόκληρη και
+  // μετά «πηδούσε», με το «καμία άσκηση» να αναβοσβήνει πριν από όλα.
+  const library = useLiveQuery(async () => {
+    const [all, stats] = await Promise.all([listExercises(), getExerciseSummaries()]);
+    return { exercises: all, summaries: stats };
+  }, []);
+  const exercises = library?.exercises ?? [];
   const prsByExercise = useLiveQuery(
     () => getPRsByExercise(),
     [],
@@ -78,18 +79,16 @@ export function ProgressPage() {
   );
 
   const filtered = q
-    ? exercises.filter((e) => e.name.toLowerCase().includes(q.toLowerCase()))
+    ? exercises.filter((e) => nameMatches(e.name, q))
     : exercises;
-  // Όσο φορτώνουν τα summaries όλες μένουν σε μία λίστα — αλλιώς οι προπονημένες
-  // θα πετάγονταν πρώτα στο «Not trained yet» και μετά θα «πηδούσαν» πάνω.
-  const { trained, untrained } = summariesLoaded
-    ? splitExerciseList(filtered, summaries)
-    : { trained: filtered, untrained: [] };
+  const { trained, untrained } = library
+    ? splitExerciseList(filtered, library.summaries)
+    : { trained: [], untrained: [] };
   const [untrainedOpen, setUntrainedOpen] = useState(false);
   // Στην αναζήτηση ανοίγει μόνο του — αλλιώς ένα αποτέλεσμα θα κρυβόταν.
   const showUntrained = untrainedOpen || q.length > 0;
   const renderRow = (e: (typeof exercises)[number]) => {
-              const s = summaries.get(e.id);
+              const s = library?.summaries.get(e.id);
               return (
                 <li key={e.id}>
                   <button
@@ -157,7 +156,7 @@ export function ProgressPage() {
             onChange={(e) => setQ(e.target.value)}
             className="h-10"
           />
-          {(trained.length > 0 || filtered.length === 0) && (
+          {library && (trained.length > 0 || filtered.length === 0) && (
             <ul className="stagger divide-y divide-border/60 overflow-hidden rounded-xl bg-card">
               {trained.map(renderRow)}
               {filtered.length === 0 && (
@@ -194,7 +193,8 @@ export function ProgressPage() {
             </div>
           )}
           <ActivityProgress />
-          {summariesLoaded !== undefined && (
+          {/* Τα analytics περιμένουν τη λίστα: πρώτα ό,τι πατιέται, μετά τα διαγράμματα. */}
+          {library && (
             <Suspense fallback={null}>
               <TrainingAnalytics />
             </Suspense>

@@ -1,13 +1,5 @@
-import type { Activity, ActivityKind, ExerciseCategory, SetType, WeightUnit } from '@/lib/db/types';
+import type { Activity, ActivityKind, SetType, WeightUnit } from '@/lib/db/types';
 import { formatWeight } from '@/lib/units';
-
-export const CATEGORY_DOT: Record<ExerciseCategory, string> = {
-  push: 'bg-category-push',
-  pull: 'bg-category-pull',
-  legs: 'bg-category-legs',
-  core: 'bg-category-core',
-  other: 'bg-category-mixed',
-};
 
 export function formatLoad(
   weightKg: number | null,

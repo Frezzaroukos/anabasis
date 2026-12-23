@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { createExercise, updateExercise, listExercises, deleteExercise } from '@/lib/db/queries';
 import { getMergeImpact, mergeExercises } from '@/lib/db/exerciseMerge';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { nameMatches } from '@/lib/domain/exerciseNames';
 import type { DefaultUnit, Exercise, MovementType } from '@/lib/db/types';
 import { CategoryCombobox } from './CategoryCombobox';
 import { TagInput } from './TagInput';
@@ -102,7 +103,7 @@ export function ExerciseFormSheet({
       (e) =>
         e.id !== exercise?.id &&
         !e.is_archived &&
-        e.name.toLowerCase().includes(mergeQuery.trim().toLowerCase()),
+        nameMatches(e.name, mergeQuery),
     )
     .slice(0, 6);
 

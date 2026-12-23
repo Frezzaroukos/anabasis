@@ -8,12 +8,12 @@ import { useExercises } from '@/hooks/useExercises';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { localDay } from '@/lib/db/queries';
 import { savePastedWorkout, type SavePastedWorkoutResult } from '@/lib/db/workoutHelpers';
+import { findByName } from '@/lib/domain/exerciseNames';
 import { formatWeight } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import {
-  hasSuspectSets,
-  parseSetsForExercise,
   parseWorkoutNoteSessions,
+  readSets,
   type ParsedWorkoutLine,
   type ParsedWorkoutSession,
 } from '../parseWorkoutNotes';
@@ -48,7 +48,8 @@ export function QuickPasteWorkoutSheet({
   const [text, setText] = useState('');
   const [date, setDate] = useState(initialDate ?? today);
   const [dateTouched, setDateTouched] = useState(false);
-  const [workoutName, setWorkoutName] = useState('');
+  // `null` = δεν το άλλαξες· ισχύει ό,τι έγραφε δίπλα η ημερομηνία («27/11 Push day»).
+  const [workoutName, setWorkoutName] = useState<string | null>(null);
   const [sessionDates, setSessionDates] = useState<Record<string, string>>({});
   const [sessionNames, setSessionNames] = useState<Record<string, string>>({});
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -87,6 +88,8 @@ export function QuickPasteWorkoutSheet({
   );
 
   const isMultiSession = !workoutId && baseSessions.length > 1;
+  const nameOf = (session: ParsedWorkoutSession | undefined, typed: string | null | undefined) =>
+    typed ?? session?.dateHeader?.title ?? '';
 
   // Η «ισχύουσα» εικόνα κάθε γραμμής: άσκηση (αυτόματη ή διορθωμένη) + σετ
   // ξαναδιαβασμένα για ΑΥΤΗΝ την άσκηση (π.χ. hold ⇒ δευτερόλεπτα) + inline edit.
@@ -97,20 +100,11 @@ export function QuickPasteWorkoutSheet({
       const ex = exId ? (exercises.find((e) => e.id === exId) ?? null) : null;
       const edited = setsEdits[line.id];
       if (chosen === undefined && edited === undefined) return line;
-      const isHold = ex?.default_unit === 'sec';
-      const sets = parseSetsForExercise(
-        edited ?? line.setsText,
-        ex,
-        unit,
-        /\b(?:bw|bodyweight)\b/i.test(line.rawName),
-      );
+      const setsText = edited ?? line.setsText;
       return {
         ...line,
-        setsText: edited ?? line.setsText,
-        sets,
-        isHold,
-        unreadable: sets.length === 0,
-        hasSuspectValues: hasSuspectSets(sets, isHold),
+        setsText,
+        ...readSets(setsText, ex, line.rawName, unit, line.startsAsDrop),
       };
     },
     [overrides, setsEdits, exercises, unit],
@@ -160,7 +154,7 @@ export function QuickPasteWorkoutSheet({
 
   const resetAndClose = () => {
     setText('');
-    setWorkoutName('');
+    setWorkoutName(null);
     setDateTouched(false);
     setSessionDates({});
     setSessionNames({});
@@ -171,22 +165,22 @@ export function QuickPasteWorkoutSheet({
     onClose();
   };
 
+  const exerciseIdOf = (line: ParsedWorkoutLine) => {
+    const chosen = overrides[line.id];
+    return chosen === CREATE_SENTINEL ? null : (chosen ?? line.matchedExerciseId);
+  };
+  /** Ό,τι έγραφες δίπλα στα σετ και δεν είναι σετ: πιάσιμο, διάλειμμα, ρυθμός. */
+  const noteOf = (line: ParsedWorkoutLine) =>
+    [exerciseIdOf(line) && line.noteHint, line.remarks].filter(Boolean).join(' · ') || null;
+
   const toSaveInput = (lines: ParsedWorkoutLine[]) =>
-    lines.map((line) => {
-      const chosen = overrides[line.id];
-      const exerciseId =
-        chosen === CREATE_SENTINEL
-          ? null
-          : chosen != null
-            ? chosen
-            : line.matchedExerciseId;
-      return {
-        exerciseId,
-        newExerciseName: line.suggestedName,
-        sets: line.sets,
-        noteHint: exerciseId != null ? line.noteHint : null,
-      };
-    });
+    lines.map((line) => ({
+      exerciseId: exerciseIdOf(line),
+      newExerciseName: line.writtenName,
+      hold: line.isHold,
+      sets: line.sets,
+      noteHint: noteOf(line),
+    }));
 
   const onSubmit = async () => {
     if (saving || selectedLines.length === 0) return;
@@ -204,7 +198,7 @@ export function QuickPasteWorkoutSheet({
           if (sessionLines.length === 0) continue;
           const res = await savePastedWorkout({
             date: session.date,
-            workoutType: (sessionNames[session.id] ?? '').trim() || null,
+            workoutType: nameOf(session, sessionNames[session.id]).trim() || null,
             lines: toSaveInput(sessionLines),
             completeNewWorkout: true,
           });
@@ -220,7 +214,7 @@ export function QuickPasteWorkoutSheet({
         finalRes = await savePastedWorkout({
           workoutId,
           date: workoutId ? undefined : date,
-          workoutType: workoutId ? undefined : workoutName.trim() || null,
+          workoutType: workoutId ? undefined : nameOf(parsedSessions[0], workoutName).trim() || null,
           lines: toSaveInput(selectedLines),
           completeNewWorkout: true,
         });
@@ -272,7 +266,7 @@ export function QuickPasteWorkoutSheet({
         className={cn(
           'space-y-2 p-3 transition-opacity',
           isExcluded && 'opacity-45',
-          line.hasSuspectValues && !isExcluded && 'bg-amber-500/5',
+          (line.hasSuspectValues || line.secondsAsReps) && !isExcluded && 'bg-amber-500/5',
         )}
       >
         <div className="flex items-center gap-2">
@@ -291,9 +285,11 @@ export function QuickPasteWorkoutSheet({
             aria-label={t('workout.pasteNotesMatchExercise')}
             className="h-9 min-w-0 flex-1 truncate rounded-md border border-border bg-elevated px-2 text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <option value={CREATE_SENTINEL}>
-              {t('workout.pasteNotesCreateNew', { name: line.suggestedName })}
-            </option>
+            {(line.matchedExerciseId === null || !findByName(exercises, line.writtenName)) && (
+              <option value={CREATE_SENTINEL}>
+                {t('workout.pasteNotesCreateNew', { name: line.writtenName })}
+              </option>
+            )}
             {exercises.map((ex) => (
               <option key={ex.id} value={ex.id}>
                 {ex.name}
@@ -372,6 +368,11 @@ export function QuickPasteWorkoutSheet({
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {t('workout.pasteNotesUnreadable')}
           </p>
+        ) : line.secondsAsReps ? (
+          <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-500">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {t('workout.pasteNotesSecondsAsReps')}
+          </p>
         ) : line.hasSuspectValues ? (
           <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-500">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -382,6 +383,11 @@ export function QuickPasteWorkoutSheet({
             {t('workout.pasteNotesFuzzy')}
           </p>
         ) : null}
+        {noteOf(line) && (
+          <p className="pl-7 text-xs text-muted-foreground">
+            {t('workout.pasteNotesKeepsNote', { note: noteOf(line) })}
+          </p>
+        )}
       </li>
     );
   };
@@ -416,7 +422,7 @@ export function QuickPasteWorkoutSheet({
                   {t('workout.pasteNotesWorkoutName')}
                 </span>
                 <Input
-                  value={workoutName}
+                  value={nameOf(parsedSessions[0], workoutName)}
                   onChange={(e) => setWorkoutName(e.target.value)}
                   placeholder={t('workout.typePlaceholder')}
                   className="h-10 text-sm"
@@ -474,7 +480,7 @@ export function QuickPasteWorkoutSheet({
                         {t('workout.pasteNotesWorkoutName')}
                       </span>
                       <Input
-                        value={sessionNames[session.id] ?? ''}
+                        value={nameOf(session, sessionNames[session.id])}
                         onChange={(e) =>
                           setSessionNames((cur) => ({
                             ...cur,

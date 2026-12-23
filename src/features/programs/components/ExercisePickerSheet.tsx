@@ -6,8 +6,10 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useExercises } from '@/hooks/useExercises';
 import { createExercise } from '@/lib/db/queries';
-import type { Exercise, ExerciseCategory } from '@/lib/db/types';
-import { CATEGORY_DOT } from '../utils';
+import { groupForPicker, searchExercises } from '@/features/exercises/pickExercises';
+import { categoryDotClass } from '@/features/exercises/utils';
+import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
+import type { Exercise } from '@/lib/db/types';
 import { cn } from '@/lib/utils';
 
 interface ExercisePickerSheetProps {
@@ -19,8 +21,6 @@ interface ExercisePickerSheetProps {
   /** μόνο για 'multi': προσθήκη όλων των επιλεγμένων σε ένα call */
   onPickMany?: (exercises: Exercise[]) => void;
 }
-
-const CATEGORY_ORDER: ExerciseCategory[] = ['push', 'pull', 'legs', 'core', 'other'];
 
 /**
  * Ίδιο σκελετός με AddExerciseSheet του workout feature, αλλά αυτοτελές εδώ
@@ -52,7 +52,7 @@ export function ExercisePickerSheet({
   const createExerciseNow = async (name: string) => {
     setCreatingExercise(true);
     try {
-      const ex = await createExercise({ name: name.trim() });
+      const ex = await createExercise(inferExerciseDefaults(name));
       if (mode === 'multi') {
         setSelected((prev) => [...prev, ex]);
       } else {
@@ -72,18 +72,7 @@ export function ExercisePickerSheet({
     onClose();
   };
 
-  const grouped = useMemo(() => {
-    const filtered = all.filter((e) =>
-      q.trim() === '' ? true : e.name.toLowerCase().includes(q.trim().toLowerCase()),
-    );
-    const buckets = new Map<ExerciseCategory, Exercise[]>();
-    for (const ex of filtered) {
-      const arr = buckets.get(ex.category) ?? [];
-      arr.push(ex);
-      buckets.set(ex.category, arr);
-    }
-    return CATEGORY_ORDER.map((cat) => ({ cat, items: buckets.get(cat) ?? [] }));
-  }, [all, q]);
+  const grouped = useMemo(() => groupForPicker(searchExercises(all, q)), [all, q]);
 
   const totalShown = grouped.reduce((acc, g) => acc + g.items.length, 0);
 
@@ -121,11 +110,11 @@ export function ExercisePickerSheet({
         </div>
       ) : (
         <div className="px-2 pb-4">
-          {grouped.map(({ cat, items }) =>
+          {grouped.map(({ category, items }) =>
             items.length === 0 ? null : (
-              <section key={cat} className="mb-2">
+              <section key={category} className="mb-2">
                 <h3 className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {t(`workout.category.${cat}`)}
+                  {t(`workout.category.${category}`, { defaultValue: category })}
                 </h3>
                 <ul>
                   {items.map((ex) => (
@@ -147,7 +136,7 @@ export function ExercisePickerSheet({
                         )}
                       >
                         <span
-                          className={cn('h-2 w-2 shrink-0 rounded-full', CATEGORY_DOT[ex.category])}
+                          className={cn('h-2 w-2 shrink-0 rounded-full', categoryDotClass(ex.category))}
                           aria-hidden
                         />
                         <span className="flex-1 truncate">{ex.name}</span>

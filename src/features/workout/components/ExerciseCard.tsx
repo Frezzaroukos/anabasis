@@ -14,7 +14,8 @@ import { formatMove } from '@/features/coach/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Exercise, ProgramExercise, SetEntry, SetType } from '@/lib/db/types';
-import { CATEGORY_DOT, resolveSetGroup, suggestDropWeightKg, type SetChain } from '../utils';
+import { categoryDotClass } from '@/features/exercises/utils';
+import { resolveSetGroup, suggestDropWeightKg, type SetChain } from '../utils';
 import { isRestTimerEnabled, startRest } from '../restTimer';
 import { parseQuickSets } from '../quickLog';
 import type { SetIntensity } from './AddSetInline';
@@ -300,7 +301,7 @@ export function ExerciseCard({
       <header className="flex items-center justify-between gap-2 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span
-            className={cn('h-2 w-2 shrink-0 rounded-full', CATEGORY_DOT[exercise.category])}
+            className={cn('h-2 w-2 shrink-0 rounded-full', categoryDotClass(exercise.category))}
             aria-hidden
           />
           <span className="min-w-0 truncate text-sm font-medium">{exercise.name}</span>
