@@ -18,7 +18,7 @@
   "workout": {
     "start": "Start workout",
     "addExercise": "Add exercise",
-    "active": "Active workout",
+    "active": "Workout",
     "endConfirmTitle": "End workout?",
     "endConfirmDesc": "This will close the active session and save its duration.",
     "discard": "Discard",
@@ -57,8 +57,7 @@
     },
     "timer": {
       "start": "Start timer",
-      "pause": "Pause timer",
-      "label": "Timer"
+      "pause": "Pause timer"
     },
     "activityKind": "Activity",
     "setType": "Set type",

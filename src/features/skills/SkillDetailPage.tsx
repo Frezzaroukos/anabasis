@@ -30,6 +30,7 @@ import { dateAxis } from '@/components/charts/timeRange';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { formatDay } from '@/lib/format';
+import { skillText, skillUnit } from '@/lib/skillText';
 import { formatWeight, parseWeightToKg, toDisplayWeight } from '@/lib/units';
 import type { SkillStep } from '@/lib/db/types';
 import { ActionMenu } from '@/components/ui/ActionMenu';
@@ -189,7 +190,7 @@ export function SkillDetailPage() {
             </h1>
             {/* Ο τελικός στόχος είναι το «τι» του skill — υπότιτλος, όχι μία
                 ακόμα γραμμή «Goal: …» ανάμεσα σε ισοβαρή blocks. */}
-            <p className="text-sm text-muted-foreground">{skill.ultimate_goal}</p>
+            <p className="text-sm text-muted-foreground">{skillText(skill.ultimate_goal)}</p>
             {masteredSkill && (
               <span className="mt-1.5 inline-block rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-gold-strong">
                 ★ {t('skills.mastered')}
@@ -217,7 +218,7 @@ export function SkillDetailPage() {
           </p>
         )}
         {skill.description && (
-          <p className="text-sm leading-relaxed text-muted-foreground">{skill.description}</p>
+          <p className="text-sm leading-relaxed text-muted-foreground">{skillText(skill.description)}</p>
         )}
 
         <div>
@@ -243,7 +244,7 @@ export function SkillDetailPage() {
               {' · '}
               {t('skills.nextTarget')}:{' '}
               <span className="font-mono tabular-nums">
-                {steps[currentIdx!]!.target_value} {steps[currentIdx!]!.target_unit}
+                {steps[currentIdx!]!.target_value} {skillUnit(steps[currentIdx!]!.target_unit)}
                 {plus(steps[currentIdx!]!.added_weight_kg)}
               </span>
             </p>
@@ -252,7 +253,7 @@ export function SkillDetailPage() {
             <p className="mt-1 text-xs text-muted-foreground">
               {t('skills.lastAchieved')}:{' '}
               <span className="font-mono tabular-nums">
-                {lastAchieved.completion!.achieved_value} {lastAchieved.step.target_unit}
+                {lastAchieved.completion!.achieved_value} {skillUnit(lastAchieved.step.target_unit)}
               </span>{' '}
               · {formatDay(lastAchieved.completion!.achieved_at)}
             </p>
@@ -355,11 +356,11 @@ export function SkillDetailPage() {
                 </div>
                 {step.description && (
                   <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                    {step.description}
+                    {skillText(step.description)}
                   </p>
                 )}
                 <p className="mt-1.5 font-mono text-xs tabular-nums">
-                  {t('skills.target')}: {step.target_value} {step.target_unit}
+                  {t('skills.target')}: {step.target_value} {skillUnit(step.target_unit)}
                   {plus(step.added_weight_kg)}
                 </p>
                 {/* Η αλυσίδα προαπαιτούμενων — γραμμική, ένα βήμα ξεκλειδώνει το επόμενο. */}
@@ -377,7 +378,7 @@ export function SkillDetailPage() {
                   <p className="mt-2 text-xs text-primary">
                     {t('skills.achieved')}:{' '}
                     <span className="font-mono tabular-nums">
-                      {done.achieved_value} {step.target_unit}
+                      {done.achieved_value} {skillUnit(step.target_unit)}
                       <span className="text-gold-strong">{plus(done.added_weight_kg)}</span>
                     </span>
                     {' · '}
@@ -388,7 +389,7 @@ export function SkillDetailPage() {
                 {isCurrent && (
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:max-w-sm">
                     <label className="flex flex-col justify-end gap-1 text-xs text-muted-foreground">
-                      {t('skills.yourResult', { unit: step.target_unit })}
+                      {t('skills.yourResult', { unit: skillUnit(step.target_unit) })}
                       <Input
                         type="number"
                         className="h-11 font-mono tabular-nums"
@@ -484,7 +485,7 @@ export function SkillDetailPage() {
                     formatter={(_value: number, _name: string, entry: { payload?: LadderPoint }) => {
                       const p = entry.payload;
                       if (!p) return ['', ''];
-                      return [`${p.value} ${p.unit}${plus(p.addedWeight)}`, p.stepName];
+                      return [`${p.value} ${skillUnit(p.unit)}${plus(p.addedWeight)}`, p.stepName];
                     }}
                   />
                   {!masteredSkill && (

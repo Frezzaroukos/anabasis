@@ -351,12 +351,12 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
           από το scroll content. */}
       <header className="border-b border-border/60 bg-card px-4 py-3">
         <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2 md:max-w-3xl lg:max-w-4xl">
-        {/* Ο τίτλος είναι το headline — ο χρόνος είναι απλά ένα μικρό,
-            μουντό detail δίπλα του, ΟΧΙ κυρίαρχο ρολόι (owner feedback). */}
+        {/* Ο χρόνος είναι ένα μικρό, μουντό detail δίπλα στον τίτλο, ΟΧΙ κυρίαρχο ρολόι
+            (owner feedback). Στα πολύ στενά ο τίτλος μένει μόνο για screen readers. */}
         <div className="flex min-w-0 items-center gap-2">
-          <p className="truncate text-xs uppercase tracking-wider text-muted-foreground">
+          <h1 className="truncate text-xs font-normal uppercase tracking-wider text-muted-foreground max-[374px]:sr-only">
             {t('workout.active')}
-          </p>
+          </h1>
           <SessionTimer workoutId={workout.id} />
         </div>
         <div className="flex shrink-0 items-center gap-1">

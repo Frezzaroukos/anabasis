@@ -5,6 +5,7 @@ import type { Skill } from '@/lib/db/types';
 import { SkillMark } from '@/components/SkillMark';
 import { CategoryBadge } from '@/components/CategoryBadge';
 import { RungStack } from './RungStack';
+import { skillText } from '@/lib/skillText';
 import { cn } from '@/lib/utils';
 
 interface SkillRowProps {
@@ -45,7 +46,7 @@ export function SkillRow({ skill, mastered, total, done, onToggleArchive }: Skil
             <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
               <CategoryBadge category={skill.category} className="mr-1.5 py-0" />
               {skill.user_id !== null && `${t('skills.custom')} · `}
-              {skill.ultimate_goal}
+              {skillText(skill.ultimate_goal)}
             </p>
           </div>
           {/* Η πρόοδος δεξιά, σε σταθερή στήλη — σκανάρεις τη λίστα κάθετα και

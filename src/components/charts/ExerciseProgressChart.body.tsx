@@ -51,6 +51,9 @@ export default function ExerciseProgressChartBody({
   prValue: number | null;
 }) {
   const { t } = useTranslation();
+  // Η ετικέτα του ρεκόρ πάει στην άλλη άκρη από το σημείο του, αλλιώς πέφτει πάνω στην καμπύλη.
+  const recordIsEarly =
+    withData.findIndex((point) => point[dataKey] === prValue) < withData.length / 2;
   return (
     <div role="img" aria-label={`${t(labelKey)} (${withData.length})`} className="h-full w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -79,7 +82,7 @@ export default function ExerciseProgressChartBody({
           <ReferenceLine y={prValue} stroke={CHART_GOLD} strokeDasharray={REFERENCE_LINE_DASH}>
             <Label
               value={`PR ${prValue}${suffix ?? (unitless ? '' : ` ${unit}`)}`}
-              position="insideTopRight"
+              position={recordIsEarly ? 'insideTopRight' : 'insideTopLeft'}
               fill={CHART_GOLD}
               className="text-xs"
             />
