@@ -5,11 +5,14 @@
  * πραγματικό server.
  */
 import { resolve } from 'node:path';
-import { chromium } from 'playwright';
+import * as playwright from 'playwright';
 import { build, preview } from 'vite';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const USER_ID = '00000000-0000-4000-8000-000000000001';
+
+/** Το iPhone τρέχει μόνο WebKit: ό,τι ελέγχεται σε έναν browser, ελέγχεται και εκεί. */
+export const BROWSER = process.env.E2E_BROWSER ?? 'chromium';
 
 const ACCOUNT = {
   id: USER_ID,
@@ -70,10 +73,15 @@ const REPLIES = {
   },
 };
 
-/** Χτίζει (αν δεν ζητηθεί έτοιμο) και σερβίρει τον φάκελο· γυρίζει { url, close }. */
-export async function serveApp(outDir, { skipBuild = false } = {}) {
+/**
+ * Χτίζει και σερβίρει τον φάκελο· γυρίζει { url, close }. Με E2E_DIST σερβίρει ένα
+ * έτοιμο build, ώστε πολλοί browsers να τρέχουν μαζί πάνω στο ίδιο.
+ */
+export async function serveApp(folder) {
+  const ready = process.env.E2E_DIST;
+  const outDir = ready ?? folder;
   const options = { root: ROOT, logLevel: 'warn', build: { outDir, emptyOutDir: true } };
-  if (!skipBuild) {
+  if (!ready) {
     console.log(`building ${outDir} …`);
     await build(options);
   }
@@ -85,11 +93,14 @@ export async function serveApp(outDir, { skipBuild = false } = {}) {
   };
 }
 
-export async function launchBrowser() {
+/** Η `language` είναι του ίδιου του browser: από εκεί παίρνουν μορφή τα πεδία ημερομηνίας. */
+export async function launchBrowser(language = 'en') {
+  const env = { ...process.env, LANGUAGE: language };
   try {
-    return await chromium.launch();
-  } catch {
-    return chromium.launch({ executablePath: '/usr/bin/brave' });
+    return await playwright[BROWSER].launch({ env });
+  } catch (error) {
+    if (BROWSER !== 'chromium') throw error;
+    return playwright.chromium.launch({ env, executablePath: '/usr/bin/brave' });
   }
 }
 

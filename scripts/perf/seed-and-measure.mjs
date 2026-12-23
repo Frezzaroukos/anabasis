@@ -7,7 +7,7 @@
  * to show its data — not just the route shell.
  *
  *   npm run e2e:perf
- *   PERF_SKIP_BUILD=1 PERF_OUT=/tmp/anabasis-perf-build node scripts/perf/seed-and-measure.mjs
+ *   E2E_DIST=dist node scripts/perf/seed-and-measure.mjs   # έτοιμο build
  *
  * The build, the local server and the signed-in account come from
  * scripts/lib/app.mjs. No live service is touched.
@@ -16,7 +16,6 @@ import process from 'node:process';
 import { launchBrowser, serveApp, signIn, USER_ID } from '../lib/app.mjs';
 
 const OUT = process.env.PERF_OUT || '/tmp/anabasis-perf-runtime';
-const SKIP_BUILD = process.env.PERF_SKIP_BUILD === '1';
 const WORKOUTS = 300;
 const SETS_PER = 20;
 const SPAN_DAYS = 730;
@@ -186,7 +185,7 @@ async function elapsedUntil(page, path, ready) {
 }
 
 async function main() {
-  const app = await serveApp(OUT, { skipBuild: SKIP_BUILD });
+  const app = await serveApp(OUT);
   const origin = app.url;
   const browser = await launchBrowser();
   try {

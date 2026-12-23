@@ -16,6 +16,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
+  BROWSER,
   checkOverflow,
   chooseAction,
   launchBrowser,
@@ -24,7 +25,7 @@ import {
   signIn,
 } from '../lib/app.mjs';
 
-const SHOTS = '/tmp/anabasis-e2e-flows';
+const SHOTS = `/tmp/anabasis-e2e-flows/${BROWSER}`;
 const RUNS = Number(process.env.E2E_RUNS ?? 3);
 const VIEWPORT = { width: 390, height: 844 };
 
@@ -92,6 +93,7 @@ async function finishWorkout(page) {
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Save workout', exact: true }).click();
   await page.waitForURL(/\/history\/[^/]+$/);
+  await page.getByRole('button', { name: 'Edit workout', exact: true }).waitFor();
 }
 
 async function openWorkout(page, title) {

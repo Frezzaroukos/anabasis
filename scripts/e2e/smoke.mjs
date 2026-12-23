@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
+  BROWSER,
   checkOverflow,
   chooseAction,
   launchBrowser,
@@ -21,8 +22,9 @@ import {
   setRows,
   signIn,
 } from '../lib/app.mjs';
+import { ownExercises } from '../lib/demoData.mjs';
 
-const SHOTS = '/tmp/anabasis-e2e-shots';
+const SHOTS = `/tmp/anabasis-e2e-shots/${BROWSER}`;
 const VIEWPORTS = [
   { width: 390, height: 844, offline: false },
   { width: 320, height: 640, offline: true },
@@ -97,6 +99,7 @@ async function finishWorkout(page) {
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Save workout', exact: true }).click();
   await page.waitForURL(/\/history\/[^/]+$/);
+  await page.getByRole('button', { name: 'Edit workout', exact: true }).waitFor();
 }
 
 async function addWorkout(page) {
@@ -363,6 +366,10 @@ async function flow11(page) {
   await confirm.waitFor({ state: 'detached' });
   await expectGone(page, 'E2E Temp Exercise');
 
+  // Ο λογαριασμός έχει δική του «Lunges» από πριν μπει η έτοιμη: φαίνεται μία φορά.
+  const twins = page.getByRole('button', { name: 'Actions for Lunges', exact: true });
+  if ((await twins.count()) !== 1) throw new Error('own exercise shown next to its built-in twin');
+
   // Με ιστορικό: το delete πρέπει να μπλοκάρεται με εξήγηση.
   await page.getByRole('button', { name: 'New exercise', exact: true }).click();
   sheet = page.getByRole('dialog');
@@ -422,7 +429,7 @@ const FLOWS = [
 
 async function runViewport(browser, { width, height, offline }) {
   const context = await browser.newContext(contextOptions(width, height));
-  await signIn(context, { offline });
+  await signIn(context, { offline, rows: { exercises: ownExercises() } });
   const page = await context.newPage();
   const errors = [];
   page.on('console', (message) => {

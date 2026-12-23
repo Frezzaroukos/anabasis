@@ -26,7 +26,7 @@ const SESSIONS = [
   {
     key: 'volume',
     day: 0,
-    name: { en: 'Upper volume', el: 'Πάνω μέρος, όγκος' },
+    name: { en: 'Upper volume', el: 'Πάνω, όγκος' },
     plan: (w) => [
       ['Pull-ups', sets([12, 11, 10, 10].map((r) => r - (w < 5 ? 2 : 0)))],
       ['Push-ups', sets([25, 22, 20])],
@@ -56,7 +56,7 @@ const SESSIONS = [
   {
     key: 'strength',
     day: 4,
-    name: { en: 'Upper strength', el: 'Πάνω μέρος, δύναμη' },
+    name: { en: 'Upper strength', el: 'Πάνω, δύναμη' },
     plan: (w) => [
       ['Weighted Pull-ups', sets([5, 5, 5, 4], LOADS.pullUp[w])],
       ['Weighted Dips', sets([6, 6, 5], LOADS.dip[w])],
@@ -64,6 +64,12 @@ const SESSIONS = [
     ],
   },
 ];
+
+/** Άσκηση που είχε φτιάξει ο ίδιος πριν μπει έτοιμη με το ίδιο όνομα. */
+export const ownExercises = () => {
+  const twin = SEED_EXERCISES.find((exercise) => exercise.name === 'Lunges');
+  return [{ ...twin, id: 'demo-own-lunges', user_id: USER_ID }];
+};
 
 /** Η τρίτη Παρασκευή του μήνα, απόγευμα: το ημερολόγιο έχει πάντα κάτι να δείξει. */
 export function demoNow(today = new Date()) {
@@ -246,6 +252,7 @@ export function demoRows(now, { language = 'en', inProgress = false } = {}) {
     ],
     program_days: days,
     program_exercises: planned,
+    exercises: ownExercises(),
     goals: [
       goal(
         'demo-goal-pull-up',
