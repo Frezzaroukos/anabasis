@@ -399,7 +399,7 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
                 },
               ]}
             />
-            <Button loading={!ready} onClick={() => setConfirmEnd(true)} aria-label={t('workout.saveWorkout')}>
+            <Button loading={!ready} onClick={() => setConfirmEnd(true)}>
               {t('workout.finish')}
             </Button>
           </div>

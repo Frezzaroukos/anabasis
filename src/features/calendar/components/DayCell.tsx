@@ -57,6 +57,7 @@ export const DayCell = forwardRef<HTMLButtonElement, DayCellProps>(function DayC
       </span>
       {trained && meters > 0 && (
         <span
+          aria-hidden
           className={cn(
             'text-[11px] font-semibold leading-tight tabular-nums',
             !isSelected && 'text-primary',

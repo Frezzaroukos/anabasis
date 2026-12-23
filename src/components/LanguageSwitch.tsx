@@ -17,7 +17,7 @@ export function LanguageSwitch() {
             key={code}
             type="button"
             lang={code}
-            aria-label={name}
+            aria-label={`${short}, ${name}`}
             aria-pressed={active}
             onClick={() => void i18n.changeLanguage(code)}
             className={cn(

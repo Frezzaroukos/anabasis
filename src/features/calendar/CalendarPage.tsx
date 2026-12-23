@@ -328,10 +328,7 @@ export function CalendarPage() {
                 type="button"
                 onClick={() => goToMonth(month)}
                 aria-pressed={cursor.month === month}
-                aria-label={date.toLocaleDateString(i18n.resolvedLanguage, {
-                  month: 'long',
-                  year: 'numeric',
-                })}
+                aria-label={`${date.toLocaleDateString(i18n.resolvedLanguage, { month: 'short' })} ${cursor.year}`}
                 className={cn(
                   'shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors tap:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                   cursor.month === month

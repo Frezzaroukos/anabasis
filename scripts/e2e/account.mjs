@@ -309,7 +309,7 @@ async function trialEnds({ phone, laptop, shot }) {
   if (await laptop.page.getByRole('link', { name: 'Month', exact: true }).isVisible()) {
     throw new Error('the rest of the app is open after the trial');
   }
-  await laptop.page.getByRole('button', { name: 'Save workout', exact: true }).click();
+  await laptop.page.getByRole('button', { name: 'Finish', exact: true }).click();
   const confirm = laptop.page.getByRole('dialog');
   await confirm.getByRole('button', { name: 'Save workout', exact: true }).click();
   // Με το που αποθηκεύεται η προπόνηση, τη θέση της παίρνουν τα πλάνα.

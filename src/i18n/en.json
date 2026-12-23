@@ -1885,7 +1885,7 @@
     "passwordOff": "None: you sign in with a code sent to your email",
     "passwordSaved": "Password saved. Your other devices were logged out.",
     "changePassword": "Change password",
-    "setPassword": "Set a password",
+    "setPassword": "Add a password",
     "plan": "Plan",
     "level": {
       "open": {
@@ -1956,7 +1956,7 @@
     "adminLink": "Admin panel",
     "signIn": "How you sign in",
     "change": "Change",
-    "add": "Add one",
+    "add": "Add",
     "changeEmail": "Change email",
     "newEmail": "New email",
     "sendCode": "Send code",

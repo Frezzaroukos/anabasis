@@ -43,7 +43,7 @@ export function SideNav() {
       >
         <Search className="h-4 w-4 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{copy.search}</span>
-        <kbd aria-hidden className="shrink-0 font-sans text-xs opacity-75">
+        <kbd aria-hidden className="shrink-0 font-sans text-xs">
           {commandShortcut()}
         </kbd>
       </button>

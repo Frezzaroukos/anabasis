@@ -26,19 +26,16 @@ export async function logBodyWeight(page) {
   await expectText(page, 'Recent entries');
 
   const recent = page.locator('section', { has: page.getByRole('heading', { name: 'Recent entries' }) });
-  const choose = async (action) => {
-    await recent.getByRole('button', { name: /^Actions for / }).first().click();
-    const menu = page.getByRole('dialog');
-    await menu.getByRole('button', { name: action, exact: true }).click();
-    await menu.waitFor({ state: 'detached' });
-  };
-  await choose('Edit');
+  const menu = recent.getByRole('button', { name: /^Actions for / }).first();
+  const day = (await menu.getAttribute('aria-label')).replace('Actions for ', '');
+  await chooseAction(page, day, 'Edit');
   await weight.fill('79.5');
   await save.click();
   await recent.getByText('79.5 kg').waitFor({ state: 'visible' });
 
-  await choose('Delete');
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await chooseAction(page, day, 'Delete');
+  const ask = page.getByRole('dialog', { name: 'Delete this measurement?' });
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click();
   await recent.waitFor({ state: 'detached' });
 }
 
@@ -87,7 +84,7 @@ export async function logSets(page, exercise, sets) {
 }
 
 export async function finishWorkout(page, { feel } = {}) {
-  await page.getByRole('button', { name: 'Save workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
   const dialog = page.getByRole('dialog');
   if (feel) await dialog.getByRole('button', { name: feel, exact: true }).click();
   await dialog.getByRole('button', { name: 'Save workout', exact: true }).click();
