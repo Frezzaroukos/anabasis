@@ -4,6 +4,7 @@ import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
 import { db } from '@/lib/db';
+import { localDay } from '@/lib/db/queries';
 import { setCurrentUserId } from '@/lib/db/session';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
 import { QuickPasteWorkoutSheet } from './QuickPasteWorkoutSheet';
@@ -157,5 +158,43 @@ describe('QuickPasteWorkoutSheet', () => {
     const workouts = await db.workouts.toArray();
     expect(workouts).toHaveLength(2);
     expect(workouts.map((w) => w.started_at.slice(0, 10)).sort()).toEqual(['2026-11-27', '2026-12-03']);
+  });
+
+  it('offers the day that fits when the weekday and the date disagree', async () => {
+    const onSaved = vi.fn();
+    renderSheet(onSaved);
+    type('Τρίτη 02-12-2025\nBench: 100kg 1\n\nΠέμπτη 02-12-2025\nSquat: 115kg 2');
+    await screen.findByText(/100 kg × 1/);
+    // Η 2/12/2025 ήταν Τρίτη: μόνο η δεύτερη επικεφαλίδα θέλει διόρθωση.
+    fireEvent.click(screen.getByRole('button', { name: 'Use Thursday, December 4, 2025' }));
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Save 2 workouts/i }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const days = (await db.workouts.toArray()).map((w) => w.started_at.slice(0, 10)).sort();
+    expect(days).toEqual(['2025-12-02', '2025-12-04']);
+  });
+
+  it('never saves a workout in the future', async () => {
+    const onSaved = vi.fn();
+    renderSheet(onSaved);
+    const next = new Date(Date.now() + 3 * 86_400_000);
+    type(`27-11-2025\nBench: 100kg 1\n\n${localDay(next)}\nSquat: 115kg 2`);
+    expect(await screen.findByText(en.workout.pasteNotesFutureDate)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Save 2 workouts/i }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const days = (await db.workouts.toArray()).map((w) => localDay(new Date(w.started_at))).sort();
+    expect(days).toEqual(['2025-11-27', localDay()]);
+  });
+
+  it('keeps a correction on its exercise when a line is added above it', async () => {
+    renderSheet();
+    type('Bench: 80kg 5');
+    await screen.findByText(/80 kg × 5/);
+    fireEvent.change(screen.getByLabelText(en.workout.pasteNotesEditSets), { target: { value: '90kg 3' } });
+    await screen.findByText(/90 kg × 3/);
+    type('Squat: 115kg 2\nBench: 80kg 5');
+    await screen.findByText(/115 kg × 2/);
+    expect(screen.getByText(/90 kg × 3/)).toBeTruthy();
+    expect(screen.queryByText(/80 kg × 5/)).toBeNull();
   });
 });

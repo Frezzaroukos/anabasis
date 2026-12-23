@@ -142,8 +142,32 @@ Rows machine για sat(καλησθενικη άσκηση ):18kg 4xmax)`;
     expect(typo?.date).toBe('2026-12-02');
     expect(typo?.warnings).toEqual([
       { kind: 'year_typo', rawYear: 2926, fixedYear: 2026 },
-      { kind: 'weekday_mismatch' },
+      { kind: 'weekday_mismatch', nearest: '2026-12-01' },
     ]);
+  });
+
+  it.each([
+    // «Τρίτη 2/12» ήταν Τετάρτη· η κοντινότερη Τρίτη είναι την προηγουμένη.
+    ['Τρίτη 02-12-2026', '2026-12-02', [{ kind: 'weekday_mismatch', nearest: '2026-12-01' }]],
+    ['Πέμπτη 02-12-2026', '2026-12-02', [{ kind: 'weekday_mismatch', nearest: '2026-12-03' }]],
+    ['Κυριακή 02-12-2026', '2026-12-02', [{ kind: 'weekday_mismatch', nearest: '2026-11-29' }]],
+    ['Tuesday 1 December 2026', '2026-12-01', []],
+    // Η κοντινότερη Πέμπτη είναι αύριο: δεν προτείνεται.
+    ['Πέμπτη 09-12-2026', '2026-12-09', [{ kind: 'weekday_mismatch', nearest: null }]],
+    // Προπόνηση στο μέλλον δεν υπάρχει.
+    ['Τρίτη 29-12-2026', '2026-12-09', [{ kind: 'future' }]],
+    ['5/1/2027', '2026-12-09', [{ kind: 'future' }]],
+    ['31-12-2926', '2025-12-31', [{ kind: 'year_typo', rawYear: 2926, fixedYear: 2025 }]],
+  ])('%s', (header, date, warnings) => {
+    expect(parseDateHeader(header, '2026-12-09')).toMatchObject({ date, warnings });
+  });
+
+  it('keeps the id of a line while its text stays the same, wherever it moves', () => {
+    const ids = (note: string) => parseWorkoutNotes(note, customExercises, 'kg').map((line) => line.id);
+    const [bench, again] = ids('Bench: 100kg 5\nBench: 100kg 5');
+    expect(again).not.toBe(bench);
+    expect(ids('Pull ups: 40kg 3\nBench: 100kg 5')[1]).toBe(bench);
+    expect(ids('Bench: 100kg 6')[0]).not.toBe(bench);
   });
 
   it('splits multi-workout notes by date headers and handles all real-world Greek/English shorthand', () => {

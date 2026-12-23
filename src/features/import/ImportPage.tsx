@@ -311,7 +311,7 @@ function DailyPreview({
         </h2>
         <span className="flex items-center gap-3 text-xs">
           {reviewCount > 0 && (
-            <span className="flex items-center gap-1 text-amber-500">
+            <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-3 w-3" />
               {reviewCount} {t('import.needReview')}
             </span>
@@ -352,7 +352,7 @@ function DailyPreview({
               </span>
             ) : (
               r.needsReview && (
-                <span className="flex min-w-0 items-center gap-1 text-xs text-amber-500">
+                <span className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span className="truncate">{r.raw}</span>
                 </span>
@@ -400,7 +400,7 @@ function WorkoutsPreview({
           {t('import.sets')}
         </h2>
         {badRows.length > 0 && (
-          <span className="flex items-center gap-1 text-xs text-amber-500">
+          <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
             <AlertTriangle className="h-3 w-3" />
             {badRows.length} {t('import.badRows')}
           </span>
@@ -444,7 +444,7 @@ function WorkoutsPreview({
                   {suspects.map((s, i) => (
                     <li
                       key={i}
-                      className="flex items-center gap-1 text-xs text-amber-500"
+                      className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400"
                     >
                       <AlertTriangle className="h-3 w-3 shrink-0" />
                       <span className="truncate">{s.raw}</span>

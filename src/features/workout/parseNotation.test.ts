@@ -183,6 +183,22 @@ describe('notes: the exercise on its own line', () => {
   });
 });
 
+describe('notes: a drop set in brackets', () => {
+  it.each([
+    // Άλλη άσκηση, με όνομα: δική της γραμμή.
+    ['Bicep curls: 26kg 5+3 (d.set Hamer curls 20kg 6)', ['Biceps Curls: 26×5 26×3', 'Hammer Curl: 20×6']],
+    ['Bench press 100kg 5 (superset pull ups 3x8)', ['Bench Press: 100×5', `Pull-ups: ${thrice('×8')}`]],
+    ['Bench press 100kg 5 (ss with svend press: 10kg 12)', ['Bench Press: 100×5', '+svend press: 10×12']],
+    ['Bicep curls 30kg 5 (d set planche raise: 20kg 4)', ['Biceps Curls: 30×5', '+planche raise: 20×4']],
+    // Χωρίς όνομα, ή με το ίδιο όνομα: μένει στην άσκηση της γραμμής.
+    ['Lateral raises: 30kg 2 (d.set 24kg 4 + 16kg 7)', ['Lateral Raise: 30×2 24×4 16×7']],
+    ['Back extension: 80kg 2+2 + 40kg (d.set 6) + 5', ['Back Extension: 80×2 80×2 40×6 40×5']],
+    ['Bench press 100kg 5 (d.set close grip 60kg 8)', ['Bench Press: 100×5 60×8']],
+  ])('%s', (note, expected) => {
+    expect(read(note)).toEqual(expected);
+  });
+});
+
 describe('notes: dates', () => {
   const sessions = (note: string, today = '2026-12-23') =>
     parseWorkoutNoteSessions(note, SEED_EXERCISES, 'kg', {}, undefined, today).map((session) => ({

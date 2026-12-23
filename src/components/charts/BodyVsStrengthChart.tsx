@@ -32,12 +32,15 @@ export function BodyVsStrengthChart({
 
   const data = useMemo(
     () =>
-      buildBodyVsStrength(
-        points
-          .filter((p) => p.e1rm != null)
-          .map((p) => ({ date: p.date, value: toDisplayWeight(p.e1rm as number, unit, 'computed') })),
-        bodySeries.map((p) => ({ date: p.date, value: toDisplayWeight(p.value, unit, 'body') })),
-      ),
+      // Μόνο με τα πρόσθετα κιλά δεν υπάρχει συνολικό φορτίο να συγκριθεί με το σώμα.
+      points.some((p) => p.addedOnly)
+        ? []
+        : buildBodyVsStrength(
+            points
+              .filter((p) => p.e1rm != null)
+              .map((p) => ({ date: p.date, value: toDisplayWeight(p.e1rm as number, unit, 'computed') })),
+            bodySeries.map((p) => ({ date: p.date, value: toDisplayWeight(p.value, unit, 'body') })),
+          ),
     [points, bodySeries, unit],
   );
   if (data.length === 0) return null;

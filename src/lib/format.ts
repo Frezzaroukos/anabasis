@@ -21,6 +21,7 @@ const STYLES = {
   long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
   month: { month: 'short', year: 'numeric' },
   fullMonth: { month: 'long', year: 'numeric' },
+  dayName: { weekday: 'long' },
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
 
 /** `YYYY-MM-DD` ή πλήρης χρόνος ISO, στην τοπική μέρα. */

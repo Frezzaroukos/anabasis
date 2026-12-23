@@ -9,6 +9,7 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { localDay } from '@/lib/db/queries';
 import { savePastedWorkout, type SavePastedWorkoutResult } from '@/lib/db/workoutHelpers';
 import { findByName } from '@/lib/domain/exerciseNames';
+import { formatDay } from '@/lib/format';
 import { formatWeight } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import {
@@ -77,10 +78,9 @@ export function QuickPasteWorkoutSheet({
   useEffect(() => {
     if (workoutId || dateTouched) return;
     if (baseSessions.length === 1 && baseSessions[0]?.dateHeader) {
-      const detected = baseSessions[0].dateHeader.date;
-      if (detected <= today) setDate(detected);
+      setDate(baseSessions[0].dateHeader.date);
     }
-  }, [baseSessions, workoutId, dateTouched, today]);
+  }, [baseSessions, workoutId, dateTouched]);
 
   const baseLines = useMemo(
     () => baseSessions.flatMap((s) => s.lines),
@@ -142,6 +142,13 @@ export function QuickPasteWorkoutSheet({
     () => selectedLines.reduce((sum, l) => sum + l.sets.length, 0),
     [selectedLines],
   );
+
+  const pickDate = (day: string) => {
+    setDateTouched(true);
+    setDate(day);
+  };
+  const pickSessionDate = (id: string, day: string) =>
+    setSessionDates((cur) => ({ ...cur, [id]: day }));
 
   const toggleLine = (id: string) => {
     setExcluded((prev) => {
@@ -237,21 +244,30 @@ export function QuickPasteWorkoutSheet({
     }
   };
 
-  const renderDateWarnings = (session: ParsedWorkoutSession) => {
-    const warnings = session.dateHeader?.warnings ?? [];
-    if (warnings.length === 0) return null;
-    return (
-      <div className="space-y-1">
-        {warnings.map((w, i) => (
-          <p key={i} className="flex items-center gap-1.5 text-xs text-amber-500">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+  const renderDateWarnings = (session: ParsedWorkoutSession, pickDate: (day: string) => void) => {
+    const header = session.dateHeader;
+    // Μόλις διαλέξεις άλλη μέρα, οι παρατηρήσεις για εκείνη που έγραψες δεν ισχύουν.
+    if (!header || header.date !== session.date) return null;
+    return header.warnings.map((w) => {
+      const nearest = w.kind === 'weekday_mismatch' ? w.nearest : null;
+      return (
+        <div key={w.kind} className="space-y-1.5">
+          <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+            <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
             {w.kind === 'year_typo'
               ? t('workout.pasteNotesDateTypo', { rawYear: w.rawYear, fixedYear: w.fixedYear })
-              : t('workout.pasteNotesWeekdayMismatch')}
+              : w.kind === 'future'
+                ? t('workout.pasteNotesFutureDate')
+                : t('workout.pasteNotesWeekdayMismatch', { weekday: formatDay(header.date, 'dayName') })}
           </p>
-        ))}
-      </div>
-    );
+          {nearest && (
+            <Button size="sm" variant="secondary" onClick={() => pickDate(nearest)}>
+              {t('workout.pasteNotesUseDay', { day: formatDay(nearest, 'long') })}
+            </Button>
+          )}
+        </div>
+      );
+    });
   };
 
   const renderLineItem = (line: ParsedWorkoutLine) => {
@@ -328,7 +344,7 @@ export function QuickPasteWorkoutSheet({
               >
                 {line.isHold ? reps : `${load} × ${reps}`}
                 {isDrop && (
-                  <span className="font-sans text-xs font-semibold uppercase text-amber-500">
+                  <span className="font-sans text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">
                     drop
                   </span>
                 )}
@@ -363,12 +379,12 @@ export function QuickPasteWorkoutSheet({
             {t('workout.pasteNotesUnreadable')}
           </p>
         ) : line.secondsAsReps ? (
-          <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-500">
+          <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-700 dark:text-amber-400">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {t('workout.pasteNotesSecondsAsReps')}
           </p>
         ) : line.hasSuspectValues ? (
-          <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-500">
+          <p className="flex items-center gap-1.5 pl-7 text-xs text-amber-700 dark:text-amber-400">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {t('workout.pasteNotesSuspect')}
           </p>
@@ -401,10 +417,7 @@ export function QuickPasteWorkoutSheet({
                   type="date"
                   value={date}
                   max={today}
-                  onChange={(e) => {
-                    setDateTouched(true);
-                    setDate(e.target.value || today);
-                  }}
+                  onChange={(e) => pickDate(e.target.value || today)}
                 />
               </Field>
               <Field label={t('workout.pasteNotesWorkoutName')}>
@@ -415,7 +428,7 @@ export function QuickPasteWorkoutSheet({
                 />
               </Field>
             </div>
-            {parsedSessions.length === 1 && renderDateWarnings(parsedSessions[0]!)}
+            {parsedSessions.length === 1 && renderDateWarnings(parsedSessions[0]!, pickDate)}
           </div>
         )}
 
@@ -448,12 +461,7 @@ export function QuickPasteWorkoutSheet({
                         type="date"
                         value={session.date}
                         max={today}
-                        onChange={(e) =>
-                          setSessionDates((cur) => ({
-                            ...cur,
-                            [session.id]: e.target.value || session.date,
-                          }))
-                        }
+                        onChange={(e) => pickSessionDate(session.id, e.target.value || session.date)}
                       />
                     </Field>
                     <Field label={t('workout.pasteNotesWorkoutName')}>
@@ -469,7 +477,7 @@ export function QuickPasteWorkoutSheet({
                       />
                     </Field>
                   </div>
-                  {renderDateWarnings(session)}
+                  {renderDateWarnings(session, (day) => pickSessionDate(session.id, day))}
                 </div>
                 <ul className="divide-y divide-border/60">
                   {session.lines.map(renderLineItem)}

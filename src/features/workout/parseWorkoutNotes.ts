@@ -51,15 +51,16 @@ export interface ParsedWorkoutLine extends SetsReading {
   remarks: string | null;
 }
 
-export interface DateHeaderWarning {
-  kind: 'year_typo' | 'weekday_mismatch';
-  rawYear?: number;
-  fixedYear?: number;
-}
+export type DateHeaderWarning =
+  | { kind: 'year_typo'; rawYear: number; fixedYear: number }
+  /** «Τρίτη 2/12», ενώ η 2/12 ήταν Τετάρτη· `nearest` = η κοντινότερη Τρίτη, αν έχει περάσει. */
+  | { kind: 'weekday_mismatch'; nearest: string | null }
+  /** Μέρα που δεν έχει έρθει: μπαίνει η σημερινή. */
+  | { kind: 'future' };
 
 export interface ParsedDateHeader {
   rawHeader: string;
-  /** YYYY-MM-DD (με διόρθωση προφανούς τυπογραφικού έτους π.χ. 2926 → τρέχον έτος). */
+  /** YYYY-MM-DD, ποτέ στο μέλλον (με διόρθωση προφανούς τυπογραφικού έτους, π.χ. 2926). */
   date: string;
   /** Ό,τι γράφτηκε δίπλα στην ημερομηνία: «27/11 Push day» → «Push day». */
   title: string | null;
@@ -151,9 +152,14 @@ function splitTrailingDate(line: string): string[] {
 const DATE_INSIDE_LINE =
   /(?<!\d)(?:\d{4}-\d{2}-\d{2}(?:T[\d:.+Z-]*)?|\d{1,2}([-/.])\d{1,2}\1\d{4})(?!\d)/g;
 
-function localToday(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+function toDay(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+/** Η κοντινότερη ημερομηνία (έως 3 μέρες πριν ή μετά) που πέφτει σε αυτή τη μέρα της εβδομάδας. */
+function nearestWeekday(date: Date, weekday: number): Date {
+  const offset = ((weekday - date.getDay() + 10) % 7) - 3;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
 }
 
 /**
@@ -161,7 +167,7 @@ function localToday(): string {
  * 02-12-2926», «Fri 27/11/2026», «Monday, 5 October 2026 at 18:03», «27/11 Push
  * day») ώστε να μην διαβάζεται σαν άσκηση και να χωρίζει πολλαπλές προπονήσεις.
  */
-export function parseDateHeader(rawLine: string, today = localToday()): ParsedDateHeader | null {
+export function parseDateHeader(rawLine: string, today = toDay(new Date())): ParsedDateHeader | null {
   const thisYear = Number(today.slice(0, 4));
   let s = rawLine.trim().replace(/^[\s(•*#-]+/, '').trim();
   if (!s) return null;
@@ -187,14 +193,14 @@ export function parseDateHeader(rawLine: string, today = localToday()): ParsedDa
 
   const { day, month } = written;
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const monthDay = `${pad2(month)}-${pad2(day)}`;
   // Χωρίς έτος εννοείς την τελευταία φορά: το «28/12» γραμμένο τον Ιανουάριο είναι πέρσι.
-  let year = written.year ?? (`${thisYear}-${monthDay}` > today ? thisYear - 1 : thisYear);
+  const lastTime = `${thisYear}-${pad2(month)}-${pad2(day)}` > today ? thisYear - 1 : thisYear;
+  let year = written.year ?? lastTime;
 
   const warnings: DateHeaderWarning[] = [];
   if (year < 2000 || year > thisYear + 1) {
-    warnings.push({ kind: 'year_typo', rawYear: year, fixedYear: thisYear });
-    year = thisYear;
+    warnings.push({ kind: 'year_typo', rawYear: year, fixedYear: lastTime });
+    year = lastTime;
   }
 
   const check = new Date(year, month - 1, day);
@@ -202,16 +208,16 @@ export function parseDateHeader(rawLine: string, today = localToday()): ParsedDa
     return null;
   }
 
-  if (expectedWeekday != null && check.getDay() !== expectedWeekday) {
-    warnings.push({ kind: 'weekday_mismatch' });
+  let date = toDay(check);
+  if (date > today) {
+    warnings.push({ kind: 'future' });
+    date = today;
+  } else if (expectedWeekday != null && check.getDay() !== expectedWeekday) {
+    const nearest = toDay(nearestWeekday(check, expectedWeekday));
+    warnings.push({ kind: 'weekday_mismatch', nearest: nearest > today ? null : nearest });
   }
 
-  return {
-    rawHeader: rawLine.trim(),
-    date: `${year}-${monthDay}`,
-    title: rest || null,
-    warnings,
-  };
+  return { rawHeader: rawLine.trim(), date, title: rest || null, warnings };
 }
 
 function stripOuterWrapper(line: string): string {
@@ -301,25 +307,32 @@ function cleanSuggestedName(rawName: string): string {
     .trim();
 }
 
+const DROP_IN_BRACKETS =
+  /\(\s*((?:drop\s*sets?|dropsets?|d\.?\s*sets?|supersets?|ss)\b[^()]*\d[^()]*)\)/giu;
+/** Το superset είναι άλλη άσκηση με δικά της κανονικά σετ, όχι drop set. */
+const LEADING_SUPERSET = /^(?:supersets?|ss)\b[:\s-]*(?:(?:with|w\/|με|me)\s+)?/iu;
+
 /**
- * Όταν μια γραμμή έχει παρενθετικό drop/superset με ΔΕΥΤΕΡΗ άσκηση (με «:»), π.χ.
- * «Bicep curls:30kg 1+ fail + 20kg 8+6+5 (d set Με βαράκια ... για planche -reps:20 kg 4 reps)»,
- * τη σπάει σε δύο καθαρές γραμμές ώστε να καταχωρηθούν σωστά και οι δύο ασκήσεις.
+ * Παρένθεση με drop set ΑΛΛΗΣ άσκησης γίνεται δική της γραμμή: «… 8+6+5 (d set Με βαράκια για
+ * planche: 20kg 4)». Χωρίς «:», μόνο όταν το όνομα είναι γνωστή άσκηση («… (d.set Hammer curls
+ * 16kg 7)»)· το «(d.set 24kg 4)» μένει στην ίδια.
  */
-function expandCompositeLine(rawLine: string): string[] {
+function expandCompositeLine(rawLine: string, { exercises, memory }: NoteContext): string[] {
+  const exerciseIn = (text: string) => {
+    const name = splitNameAndSets(text)?.rawName.replace(LEADING_DROP_RE, '').trim();
+    return name ? matchExerciseName(name, exercises, memory).exercise : null;
+  };
   const embedded: string[] = [];
-  const main = rawLine.replace(
-    /\(\s*((?:drop\s*sets?|dropsets?|d\.?\s*sets?|superset|ss)\b[^()]*?:\s*[^()]*\d[^()]*)\)/giu,
-    (_m, inner: string) => {
-      const cleaned = inner.trim();
-      if (cleaned) embedded.push(cleaned);
+  const main = rawLine
+    .replace(DROP_IN_BRACKETS, (whole, inner: string) => {
+      const written = inner.trim().replace(LEADING_SUPERSET, '');
+      const other = exerciseIn(written);
+      if (!inner.includes(':') && (!other || other.id === exerciseIn(rawLine)?.id)) return whole;
+      embedded.push(written);
       return '';
-    },
-  ).trim();
-  const res: string[] = [];
-  if (main) res.push(main);
-  res.push(...embedded);
-  return res;
+    })
+    .trim();
+  return main ? [main, ...embedded] : embedded;
 }
 
 /** «10 8 6» με κενά μόνο: επαναλήψεις, εκτός αν ο πρώτος ξεχωρίζει τόσο που είναι βάρος. */
@@ -512,7 +525,7 @@ export function parseWorkoutNoteSessions(
   memory: ExerciseMemory = {},
   /** Η μέρα για ό,τι γράφτηκε χωρίς ημερομηνία. */
   fallbackDate?: string,
-  today = localToday(),
+  today = toDay(new Date()),
 ): ParsedWorkoutSession[] {
   const defaultDate = fallbackDate ?? today;
   const context: NoteContext = { exercises, unit, memory };
@@ -523,14 +536,22 @@ export function parseWorkoutNoteSessions(
     .filter(Boolean);
 
   const sessions: ParsedWorkoutSession[] = [];
-  let lineCounter = 0;
+  const written = new Map<string, number>();
+  /**
+   * Το id είναι το ίδιο το κείμενο, όχι η θέση του: όποιος διορθώσει μια γραμμή στην
+   * προεπισκόπηση και μετά προσθέσει άλλη από πάνω, βρίσκει τη διόρθωση στη σωστή άσκηση.
+   */
+  const idOf = (what: string) => {
+    const times = written.get(what) ?? 0;
+    written.set(what, times + 1);
+    return `${what}#${times}`;
+  };
   const open = (date: string, dateHeader: ParsedDateHeader | null) => {
-    const session = { id: `session-${sessions.length}`, date, dateHeader, lines: [] };
+    const session = { id: idOf(`date ${dateHeader?.rawHeader ?? ''}`), date, dateHeader, lines: [] };
     sessions.push(session);
     return session;
   };
   const add = (line: ParsedWorkoutLine | null) => {
-    lineCounter += 1;
     if (line) (sessions[sessions.length - 1] ?? open(defaultDate, null)).lines.push(line);
   };
 
@@ -557,13 +578,13 @@ export function parseWorkoutNoteSessions(
       if (under.length > 0) {
         const rawName = rawLine.replace(/[\s:–—-]+$/, '');
         const block = [rawLine, ...rawLines.slice(i + 1 - under.length, i + 1)].join('\n');
-        add(buildLine(block, `line-${lineCounter}`, { rawName, setsText: under.join('; ') }, [], context));
+        add(buildLine(block, idOf(block), { rawName, setsText: under.join('; ') }, [], context));
         continue;
       }
     }
 
-    for (const part of expandCompositeLine(rawLine)) {
-      add(parseSingleExerciseLine(part, `line-${lineCounter}`, context));
+    for (const part of expandCompositeLine(rawLine, context)) {
+      add(parseSingleExerciseLine(part, idOf(part), context));
     }
   }
 
