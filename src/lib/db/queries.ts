@@ -3092,8 +3092,20 @@ export interface ExerciseInput {
 /**
  * Φτιάχνει δική σου άσκηση. Η κατηγορία είναι ελεύθερο string — αν γράψεις
  * «grip» ή «neck», γίνεται κανονική κατηγορία, δεν μπαίνει στο «other».
+ *
+ * Αν υπάρχει αρχειοθετημένη με αυτό το όνομα, γυρίζει εκείνη: μια δεύτερη «Dips»
+ * θα χώριζε το ιστορικό στα δύο.
  */
 export async function createExercise(input: ExerciseInput): Promise<Exercise> {
+  const archived = findByName(
+    (await listAllExercises()).filter((e) => e.is_archived),
+    input.name,
+  );
+  if (archived) {
+    await setExerciseArchived(archived.id, false);
+    return { ...archived, is_archived: false };
+  }
+
   const t = now();
   const e: Exercise = {
     id: uuid(),

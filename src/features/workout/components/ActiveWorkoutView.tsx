@@ -17,7 +17,6 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { db, queries } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/db/session';
 import type { Exercise, PersonalRecord, Workout } from '@/lib/db/types';
-import { useExercises } from '@/hooks/useExercises';
 import { useWorkoutSets, useWorkoutExerciseIds } from '@/hooks/useWorkoutSets';
 import { getWorkoutPlan } from '@/lib/db/schedule';
 import { isEmptyDraftWorkout, isSetLoggedActivity, type SetChain } from '../utils';
@@ -119,7 +118,8 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
     [workout.program_id, workout.program_day_id],
     [],
   );
-  const exercisesQuery = useExercises();
+  // Μαζί με τις αρχειοθετημένες: ένα πρόγραμμα ή τα ήδη γραμμένα σετ μπορεί να τις έχουν.
+  const exercisesQuery = useLiveQuery(() => queries.listAllExercises(), []);
   const exercises = useMemo(() => exercisesQuery ?? [], [exercisesQuery]);
 
   // Η οθόνη δεν πρέπει να κλειδώνει ανάμεσα σε σετ.
@@ -239,7 +239,7 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
     const names = (location.state as { seedExercises?: string[] } | null)?.seedExercises;
     if (!names?.length || exercises.length === 0) return;
     const seeded = names
-      .map((name) => exercises.find((ex) => ex.name === name))
+      .map((name) => exercises.find((ex) => ex.name === name && !ex.is_archived))
       .filter((ex): ex is Exercise => ex != null);
     if (seeded.length === 0) return;
     seededRef.current = true;

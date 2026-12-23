@@ -26,7 +26,7 @@ import {
 import type { ChartRangeKey } from '@/components/charts/timeRange';
 import { ExerciseFormSheet } from './components/ExerciseFormSheet';
 import { CategoryBadge } from '@/components/CategoryBadge';
-import { LoadingState } from '@/components/ui/loading-state';
+import { LoadingState, MissingState } from '@/components/ui/loading-state';
 
 const DETAIL_METRICS: ChartMetric[] = ['reps', 'topWeight', 'e1rm', 'volume', 'hold'];
 
@@ -47,12 +47,11 @@ export function ExerciseDetailPage() {
   const [range, setRange] = useState<ChartRangeKey>('1Y');
   const [formOpen, setFormOpen] = useState(false);
 
-  const exercise = useLiveQuery(() => getExercise(exerciseId), [exerciseId]);
+  const exercise = useLiveQuery(async () => (await getExercise(exerciseId)) ?? null, [exerciseId]);
   const rangeDays = CHART_RANGE_DAYS[range];
   const rawPoints = useLiveQuery(
     () => getExerciseProgress(exerciseId, rangeDays),
     [exerciseId, rangeDays],
-    [],
   );
   const prs = useLiveQuery(
     () => getPRsByExercise(),
@@ -74,7 +73,8 @@ export function ExerciseDetailPage() {
     URL.revokeObjectURL(url);
   };
 
-  if (!exercise) {
+  if (exercise === null) return <MissingState label={t('exercises.notFound')} />;
+  if (!exercise || !rawPoints || last === undefined) {
     return <LoadingState label={t('common.loading')} />;
   }
 

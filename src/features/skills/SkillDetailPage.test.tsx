@@ -16,6 +16,7 @@ import {
   getStepCompletions,
 } from '@/lib/db/queries';
 import { chooseAction } from '@/test/menu';
+import { recordScreens } from '@/test/screens';
 
 beforeAll(async () => {
   await i18next.init({
@@ -50,6 +51,23 @@ describe('SkillDetailPage', () => {
     await waitFor(() =>
       expect(screen.getAllByText(/Target:/).length).toBeGreaterThan(0),
     );
+  });
+});
+
+describe('SkillDetailPage — άνοιγμα', () => {
+  it('με βήματα που πέτυχες, δεν δείχνει ούτε στιγμή ότι είσαι στο μηδέν', async () => {
+    const lever = SEED_SKILLS.find((s) => s.name === 'Front Lever')!;
+    const [first] = SEED_SKILL_STEPS.filter((s) => s.skill_id === lever.id && s.step_number === 1);
+    await achieveStep(lever.id, first!.id, first!.target_value);
+    const screens = recordScreens();
+    renderAt(lever.id);
+    expect(await screen.findByText(new RegExp(`^1/\\d+ ${en.skills.stepsDone}`))).toBeTruthy();
+    expect(screens.filter((text) => /\b0\/\d/.test(text))).toEqual([]);
+  });
+
+  it('skill που σβήστηκε: το λέει, δεν μένει στη «φόρτωση»', async () => {
+    renderAt('gone');
+    expect(await screen.findByText(en.skills.notFound)).toBeTruthy();
   });
 });
 

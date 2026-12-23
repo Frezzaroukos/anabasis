@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -19,7 +19,6 @@ import {
   createProgramDay,
   deleteProgramDay,
   getProgramAdherence,
-  getProgramDayWithExercises,
   getProgramWithExercises,
   listActivities,
   listProgramDays,
@@ -28,7 +27,7 @@ import {
   setProgramDescription,
   reorderProgramDays,
   setProgramTarget,
-  listExercises,
+  listAllExercises,
   removeProgramExercise,
   reorderProgramExercises,
   startWorkoutFromProgram,
@@ -46,7 +45,7 @@ import { ExercisePickerSheet } from './components/ExercisePickerSheet';
 import { ProgramExerciseRow } from './components/ProgramExerciseRow';
 import { flattenGroupOrder, groupProgramExercises, type ProgramGroup } from './utils';
 import { cn, moveItem } from '@/lib/utils';
-import { LoadingState } from '@/components/ui/loading-state';
+import { LoadingState, MissingState } from '@/components/ui/loading-state';
 
 /**
  * Ο editor ενός προγράμματος — «πρότυπο», όχι προπόνηση. Δουλεύει πάνω σε
@@ -67,14 +66,16 @@ export function ProgramDetailPage() {
   const { showToast } = useToast();
   const { programId = '' } = useParams();
 
-  const data = useLiveQuery(() => getProgramWithExercises(programId), [programId]);
-  const adherence = useLiveQuery(() => getProgramAdherence(programId), [programId]);
-  const allExercises = useLiveQuery(() => listExercises(), [], []);
-  const exerciseById = useMemo(
-    () => new Map(allExercises.map((e) => [e.id, e])),
-    [allExercises],
-  );
-  const days = useLiveQuery(() => listProgramDays(programId), [programId], []);
+  // Ένα ερώτημα για όλα: με δύο, η σελίδα έλεγε για μια στιγμή «δεν έχει ασκήσεις».
+  const data = useLiveQuery(async () => {
+    const [found, days, adherence, library] = await Promise.all([
+      getProgramWithExercises(programId),
+      listProgramDays(programId),
+      getProgramAdherence(programId),
+      listAllExercises(),
+    ]);
+    return found && { ...found, days, adherence, library: new Map(library.map((e) => [e.id, e])) };
+  }, [programId]);
   const activities = useLiveQuery(() => listActivities(true), [], []);
 
   useEffect(() => {
@@ -83,7 +84,7 @@ export function ProgramDetailPage() {
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [activeDayId, setActiveDayId] = useState<string | null>(null);
+  const [chosenDayId, setActiveDayId] = useState<string | null>(null);
   const [addingDay, setAddingDay] = useState(false);
   const [newDayName, setNewDayName] = useState('');
   const [dayBusy, setDayBusy] = useState(false);
@@ -96,33 +97,17 @@ export function ProgramDetailPage() {
   const [descDraft, setDescDraft] = useState('');
   const [reordering, setReordering] = useState(false);
 
-  // Όταν φορτώνουν/αλλάζουν οι μέρες, κράτα την ενεργή έγκυρη — προεπιλογή στην
-  // πρώτη μέρα αν υπάρχουν μέρες, αλλιώς σιωπηρή μέρα (null = flat πρόγραμμα).
-  useEffect(() => {
-    if (days.length === 0) {
-      if (activeDayId != null) setActiveDayId(null);
-      return;
-    }
-    if (activeDayId == null || !days.some((d) => d.id === activeDayId)) {
-      setActiveDayId(days[0]!.id);
-    }
-  }, [days, activeDayId]);
+  if (data === undefined) return <LoadingState label={t('common.loading')} />;
+  if (data === null) return <MissingState label={t('programs.notFound')} />;
 
-  const dayId = days.length > 0 ? activeDayId : null;
-  const activeDayData = useLiveQuery(
-    () => (dayId ? getProgramDayWithExercises(dayId) : null),
-    [dayId],
-  );
-
-  if (!data) {
-    return <LoadingState label={t('common.loading')} />;
-  }
-
-  const { program } = data;
+  const { program, days, adherence, library } = data;
   const structured = days.length > 0;
-  const activeDay = structured ? (days.find((d) => d.id === activeDayId) ?? null) : null;
-  // structured + μέρα ακόμα δεν έχει φορτώσει → κενή λίστα προσωρινά (όχι το flat πλάνο).
-  const exercises = structured ? (activeDayData?.exercises ?? []) : data.exercises;
+  // Η μέρα που διάλεξε, όσο υπάρχει, αλλιώς η πρώτη. null = πρόγραμμα χωρίς μέρες.
+  const activeDay = days.find((d) => d.id === chosenDayId) ?? days[0] ?? null;
+  const activeDayId = activeDay?.id ?? null;
+  const exercises = structured
+    ? data.exercises.filter((row) => row.program_day_id === activeDayId)
+    : data.exercises;
   const groups = groupProgramExercises(exercises);
 
   const persistOrder = async (nextGroups: ProgramGroup[]) => {
@@ -164,7 +149,7 @@ export function ProgramDetailPage() {
     await dissolveIfAlone(group, itemId);
   };
 
-  const nameOf = (item: ProgramExercise) => exerciseById.get(item.exercise_id)?.name ?? '';
+  const nameOf = (item: ProgramExercise) => library.get(item.exercise_id)?.name ?? '';
 
   const actionsFor = (group: ProgramGroup, index: number, item: ProgramExercise): MenuAction[] => [
     ...(index > 0
@@ -644,7 +629,7 @@ export function ProgramDetailPage() {
                   )}
                   <div className="divide-y divide-border/60">
                     {group.items.map((item) => {
-                      const exercise = exerciseById.get(item.exercise_id);
+                      const exercise = library.get(item.exercise_id);
                       if (!exercise) return null;
                       return (
                         <ProgramExerciseRow

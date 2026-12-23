@@ -6,6 +6,7 @@ import { I18nextProvider } from 'react-i18next';
 import { ToastProvider } from '@/components/ui/toast';
 import en from '@/i18n/en.json';
 import { chooseAction } from '@/test/menu';
+import { recordScreens } from '@/test/screens';
 import { ProgramDetailPage } from './ProgramDetailPage';
 import { db, LOCAL_USER_ID } from '@/lib/db';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
@@ -153,6 +154,28 @@ describe('ProgramDetailPage', () => {
     expect(screen.getAllByText(SEED_EXERCISES[0]!.name).length).toBe(2);
     // Η μονή άσκηση εμφανίζεται μία φορά, χωρίς badge αλυσίδας.
     expect(screen.getAllByText(SEED_EXERCISES[1]!.name).length).toBe(1);
+  });
+});
+
+describe('ProgramDetailPage — άνοιγμα', () => {
+  it('πρόγραμμα με μέρες: δεν λέει ούτε στιγμή ότι δεν έχει ασκήσεις', async () => {
+    const screens = recordScreens();
+    render(wrap(<ProgramDetailPage />, `/programs/${PROGRAM_DAYS.id}`));
+    expect(await screen.findByText(SEED_EXERCISES[2]!.name)).toBeTruthy();
+    expect(screens.filter((text) => text.includes(en.programs.noExercises))).toEqual([]);
+  });
+
+  it('δείχνει και μια άσκηση που αρχειοθέτησες: η προπόνηση του προγράμματος την έχει', async () => {
+    const archived = SEED_EXERCISES[2]!;
+    await db.exercises.update(archived.id, { is_archived: true });
+    render(wrap(<ProgramDetailPage />, `/programs/${PROGRAM_DAYS.id}`));
+    expect(await screen.findByText(archived.name)).toBeTruthy();
+    await db.exercises.update(archived.id, { is_archived: false });
+  });
+
+  it('πρόγραμμα που σβήστηκε: το λέει, δεν μένει στη «φόρτωση»', async () => {
+    render(wrap(<ProgramDetailPage />, '/programs/gone'));
+    expect(await screen.findByText(en.programs.notFound)).toBeTruthy();
   });
 });
 

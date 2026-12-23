@@ -55,7 +55,7 @@ import { StepFormSheet } from './components/StepFormSheet';
 import { moveSkillStep } from './skillSteps';
 import { SectionTitle } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
-import { LoadingState } from '@/components/ui/loading-state';
+import { LoadingState, MissingState } from '@/components/ui/loading-state';
 
 interface LadderPoint {
   date: string;
@@ -107,20 +107,19 @@ export function SkillDetailPage() {
   const [deleteSkillBlock, setDeleteSkillBlock] = useState<'in_use' | 'builtin' | null>(null);
   const [reordering, setReordering] = useState(false);
 
-  const data = useLiveQuery(() => getSkillWithSteps(skillId), [skillId]);
-  const steps = data?.steps ?? [];
-  const completions = useLiveQuery(
-    () => getStepCompletions(steps.map((s) => s.id)),
-    [steps.map((s) => s.id).join(',')],
-    new Map(),
-  );
+  // Μαζί, αλλιώς μια μισοανεβασμένη σκάλα φαινόταν για μια στιγμή «0 από 5».
+  const data = useLiveQuery(async () => {
+    const ladder = await getSkillWithSteps(skillId);
+    return (
+      ladder && { ...ladder, completions: await getStepCompletions(ladder.steps.map((s) => s.id)) }
+    );
+  }, [skillId]);
   const progress = useLiveQuery(() => getSkillProgress(skillId), [skillId]);
 
-  if (!data) {
-    return <LoadingState label={t('common.loading')} />;
-  }
+  if (data === undefined) return <LoadingState label={t('common.loading')} />;
+  if (data === null) return <MissingState label={t('skills.notFound')} />;
 
-  const { skill } = data;
+  const { skill, steps, completions } = data;
   const doneCount = steps.filter((s) => completions.has(s.id)).length;
   const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
   // Πρώτο μη-ολοκληρωμένο = το τρέχον· ό,τι έπεται είναι κλειδωμένο.

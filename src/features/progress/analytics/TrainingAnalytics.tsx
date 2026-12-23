@@ -144,7 +144,7 @@ export function TrainingAnalytics() {
           <div className="min-w-0 md:col-span-2">
             <ChartCard
               title={t('progress.analytics.heatmap')}
-              total={`${activeDays} ${t('progress.analytics.activeDays')}`}
+              total={t('progress.analytics.activeDays', { count: activeDays })}
               hint={t('progress.analytics.heatmapHint')}
               height="h-auto"
             >
@@ -173,7 +173,7 @@ export function TrainingAnalytics() {
         {hasFrequency && (
           <ChartCard
             title={t('progress.analytics.frequency')}
-            total={`${totalSessions} ${t('progress.analytics.sessions')}`}
+            total={t('progress.analytics.sessionsCount', { count: totalSessions })}
             hint={t('progress.analytics.frequencyHint')}
           >
             <FrequencyChart
@@ -186,7 +186,7 @@ export function TrainingAnalytics() {
         {hasWeeklyCategories && (
           <ChartCard
             title={t('progress.analytics.weeklyCategories')}
-            total={`${totalSets} ${t('progress.analytics.sets')}`}
+            total={t('workout.summary.sets', { count: totalSets })}
             hint={t('progress.analytics.weeklyCategoriesHint')}
             footer={
               <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -215,7 +215,7 @@ export function TrainingAnalytics() {
         {hasCategories && (
           <ChartCard
             title={t('progress.analytics.categories')}
-            total={`${totalSets} ${t('progress.analytics.sets')}`}
+            total={t('workout.summary.sets', { count: totalSets })}
             hint={t('progress.analytics.categoriesHint')}
           >
             <CategoryChart
@@ -229,7 +229,7 @@ export function TrainingAnalytics() {
         {hasPRs && (
           <ChartCard
             title={t('progress.analytics.prTimeline')}
-            total={`${totalPRs} ${t('progress.analytics.prs')}`}
+            total={t('progress.analytics.prs', { count: totalPRs })}
             hint={t('progress.analytics.prTimelineHint')}
           >
             <PRTimelineChart
@@ -242,7 +242,7 @@ export function TrainingAnalytics() {
         {hasSkillSteps && (
           <ChartCard
             title={t('progress.analytics.skillSteps')}
-            total={`${totalSteps} ${t('progress.analytics.steps')}`}
+            total={t('progress.analytics.steps', { count: totalSteps })}
             hint={t('progress.analytics.skillStepsHint')}
           >
             <SkillStepsChart

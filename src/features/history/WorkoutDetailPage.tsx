@@ -27,7 +27,7 @@ import type { Exercise } from '@/lib/db/types';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { LoadingState } from '@/components/ui/loading-state';
+import { LoadingState, MissingState } from '@/components/ui/loading-state';
 import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
 import { useToast } from '@/components/ui/toast-context';
 import { BatchWeightSheet } from './components/BatchWeightSheet';
@@ -82,13 +82,7 @@ export function WorkoutDetailPage() {
   }, [loggedIds]);
 
   if (detail === undefined) return <LoadingState label={t('common.loading')} />;
-  if (detail === null) {
-    return (
-      <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-        {t('history.notFound')}
-      </p>
-    );
-  }
+  if (detail === null) return <MissingState label={t('history.notFound')} />;
 
   const { workout, activity, exercises, totalVolume, totalSets, prs } = detail;
   const title = workout.workout_type ?? activity?.label ?? workout.activity_kind;

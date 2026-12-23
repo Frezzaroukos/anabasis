@@ -120,6 +120,17 @@ describe('recentPRFeed', () => {
     expect(recentPRFeed(rows, NOW)).toHaveLength(2);
   });
 
+  it('ρεκόρ της ίδιας προπόνησης: ίδια σειρά σε κάθε συσκευή, όπως κι αν αποθηκεύτηκαν', () => {
+    const rows = ['pull', 'dips', 'squat', 'row'].flatMap((exercise_id) => [
+      base('max_weight', exercise_id),
+      pr({ type: 'max_weight', value: 30, workout_id: 'a', achieved_at: daysAgo(3), exercise_id }),
+    ]);
+    const order = (list: PersonalRecord[]) =>
+      recentRecords(list, NOW).map(({ record }) => record.exercise_id);
+    expect(order(rows)).toEqual(['dips', 'pull', 'row', 'squat']);
+    expect(order([...rows].reverse())).toEqual(order(rows));
+  });
+
   it('στην αρχική: μία γραμμή ανά άσκηση, με το ρεκόρ που λέει κάτι', () => {
     const at = (type: string, value: number, over: object = {}) =>
       pr({ type, value, workout_id: 'a', achieved_at: daysAgo(3), ...over });

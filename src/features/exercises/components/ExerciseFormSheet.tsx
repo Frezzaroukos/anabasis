@@ -147,8 +147,10 @@ export function ExerciseFormSheet({
       if (exercise) {
         await updateExercise(exercise.id, input);
       } else {
+        // Μια αρχειοθετημένη με το ίδιο όνομα γυρίζει με το ιστορικό της· τα στοιχεία από εδώ.
         const created = await createExercise(input);
-        onSaved?.(created);
+        await updateExercise(created.id, input);
+        onSaved?.({ ...created, ...input });
       }
       onClose();
     } catch {

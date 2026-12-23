@@ -57,6 +57,17 @@ function renderCard() {
 }
 
 describe('RecentPRsCard', () => {
+  it('ρεκόρ άσκησης που αρχειοθέτησες: με το όνομά της, όχι «—»', async () => {
+    await db.exercises.update(pull.id, { is_archived: true });
+    await db.personal_records.bulkAdd([
+      row({ type: 'max_reps', value: 10, workout_id: 'base', achieved_at: ago(200) }),
+      row({ type: 'max_reps', value: 18, workout_id: 'a', achieved_at: ago(5) }),
+    ]);
+    renderCard();
+    expect(await screen.findByText('Pull-ups')).toBeTruthy();
+    await db.exercises.update(pull.id, { is_archived: false });
+  });
+
   it('μόνο 30 ημέρες, μία γραμμή ανά άσκηση με το πλήθος των υπόλοιπων, «όλα» → Πρόοδος', async () => {
     await db.personal_records.bulkAdd([
       row({ type: 'max_reps', value: 10, workout_id: 'base', achieved_at: ago(200) }),

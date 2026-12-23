@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getAllGoalProgress } from '@/lib/db/goals';
-import { listActivities, listExercises, listSkills } from '@/lib/db/queries';
+import { listActivities, listAllExercises, listSkills } from '@/lib/db/queries';
 import { listTrackers } from '@/lib/db/trackers';
 import { SectionTitle } from '@/components/ui/Section';
 import { ProgressRing } from '@/components/ui/ProgressRing';
@@ -25,7 +25,7 @@ export function GoalsCard() {
   const weightUnit = settings?.weight_unit ?? 'kg';
   const progress = useLiveQuery(() => getAllGoalProgress(), [], []);
   const activities = useLiveQuery(() => listActivities(true), [], []);
-  const exercises = useLiveQuery(() => listExercises(), [], []);
+  const exercises = useLiveQuery(() => listAllExercises(), [], []);
   const skills = useLiveQuery(() => listSkills(true), [], []);
   const trackers = useLiveQuery(() => listTrackers(true), [], []);
 

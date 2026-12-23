@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { chooseAction } from '@/test/menu';
+import { recordScreens } from '@/test/screens';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
@@ -47,8 +48,13 @@ describe('ExerciseDetailPage', () => {
     });
     await endWorkout(w2.id);
 
+    const screens = recordScreens();
     renderAt(ex.id);
     await waitFor(() => expect(screen.getByText('Detail Chart Squat')).toBeTruthy());
+    // Η σελίδα εμφανίζεται ολόκληρη, όχι με το «τελευταία φορά» να τη σπρώχνει μετά.
+    expect(
+      screens.filter((text) => text.includes(ex.name) && !text.includes('Last performed')),
+    ).toEqual([]);
 
     // 4 μετρικά toggles
     expect(screen.getByText('Reps')).toBeTruthy();
@@ -68,6 +74,11 @@ describe('ExerciseDetailPage', () => {
     // «last performed» δείχνει το ΤΕΛΕΥΤΑΙΟ σετ (70kg), διαφορετικό από το best
     expect(await screen.findByText(/Last performed/)).toBeTruthy();
     expect(screen.getByText(/70 kg/)).toBeTruthy();
+  });
+
+  it('άσκηση που σβήστηκε: το λέει, δεν μένει στη «φόρτωση»', async () => {
+    renderAt('gone');
+    expect(await screen.findByText(en.exercises.notFound)).toBeTruthy();
   });
 
   it('empty state όταν υπάρχει <2 σετ ιστορικού', async () => {

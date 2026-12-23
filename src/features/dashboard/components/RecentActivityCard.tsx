@@ -39,10 +39,11 @@ export function RecentActivityCard() {
   if (workouts === undefined) {
     return (
       <section className="rounded-xl bg-card p-4">
-        <div className="mb-3 h-4 w-24 animate-pulse rounded bg-muted/40" />
-        <div className="space-y-2">
-          <div className="h-11 animate-pulse rounded-lg bg-muted/30" />
-          <div className="h-11 animate-pulse rounded-lg bg-muted/30" />
+        <div className="mb-4 h-4 w-24 animate-pulse rounded bg-muted/40" />
+        <div className="space-y-px">
+          <div className="h-13 animate-pulse rounded-lg bg-muted/30" />
+          <div className="h-13 animate-pulse rounded-lg bg-muted/30" />
+          <div className="h-13 animate-pulse rounded-lg bg-muted/30" />
         </div>
       </section>
     );

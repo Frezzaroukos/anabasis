@@ -178,9 +178,9 @@ export function DashboardPage() {
         </div>
         <div>
           {heroLoading ? (
-            <div className="space-y-2">
-              <div className="h-3 w-32 animate-pulse rounded bg-muted/40" />
-              <div className="h-11 w-24 animate-pulse rounded bg-muted/40" />
+            <div className="space-y-1">
+              <div className="h-4 w-32 animate-pulse rounded bg-muted/40" />
+              <div className="h-12 w-24 animate-pulse rounded bg-muted/40" />
             </div>
           ) : (
             <>

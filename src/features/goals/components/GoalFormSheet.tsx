@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, Input } from '@/components/ui/input';
 import { createGoal, updateGoal, getSkillStepStats, METRIC_UNIT, MILESTONE_METRICS } from '@/lib/db/goals';
 import { createTracker, listTrackers } from '@/lib/db/trackers';
-import { listExercises, listSkills, createExercise } from '@/lib/db/queries';
+import { listAllExercises, listSkills, createExercise } from '@/lib/db/queries';
 import {
   BUILTIN_GOAL_METRICS,
   BUILTIN_GOAL_PERIODS,
@@ -56,7 +56,7 @@ export function GoalFormSheet({
   // Μονάδα εμφάνισης/εισαγωγής βάρους. Το storage είναι ΠΑΝΤΑ kg· τη μετατροπή
   // την κάνουν τα parseWeightToKg / toDisplayWeight στο boundary.
   const weightUnit = settings?.weight_unit ?? 'kg';
-  const exercises = useLiveQuery(() => listExercises(), [], []);
+  const exercises = useLiveQuery(() => listAllExercises(), [], []);
   const skills = useLiveQuery(() => listSkills(), [], []);
   const trackers = useLiveQuery(() => listTrackers(), [], []);
 
@@ -148,7 +148,10 @@ export function GoalFormSheet({
   // Σε άσκηση σωματικού βάρους τα «70 kg» σημαίνουν δύο πράγματα: στη ζώνη ή μαζί με το σώμα.
   const asksLoadMode = (isStrength || isWeightTarget) && !!selectedExercise?.is_bodyweight;
   const storedLoadMode = asksLoadMode ? loadMode : null;
-  const exerciseMatches = searchExercises(exercises, exerciseQuery).slice(0, 8);
+  const exerciseMatches = searchExercises(
+    exercises.filter((e) => !e.is_archived),
+    exerciseQuery,
+  ).slice(0, 8);
   const exerciseExact = findByName(exercises, exerciseQuery) !== undefined;
   // «Άσκηση που θα κάνεις»: αν δεν υπάρχει με αυτό το όνομα, φτιάξ' την επί τόπου
   // (μπαίνει μόνιμα στη βιβλιοθήκη) και διάλεξέ την — ίδιο pattern με trackers/logger.

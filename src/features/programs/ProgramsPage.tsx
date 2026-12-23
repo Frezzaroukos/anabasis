@@ -255,7 +255,7 @@ export function ProgramsPage() {
                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                           {(programDays.get(p.id)?.length ?? 0) > 0
                             ? t('programs.dayCount', { count: programDays.get(p.id)!.length })
-                            : `${exerciseCounts.get(p.id) ?? 0} ${t('programs.exercisesShort')}`}
+                            : t('workout.summary.exercises', { count: exerciseCounts.get(p.id) ?? 0 })}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">{t('programs.reuseHint')}</p>
@@ -281,7 +281,7 @@ export function ProgramsPage() {
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="font-medium">{t(tpl.nameKey)}</span>
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {tpl.exercises.length} {t('programs.exercisesShort')} · {tpl.daysPerWeek}×
+                      {t('workout.summary.exercises', { count: tpl.exercises.length })} · {tpl.daysPerWeek}×
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">{t(tpl.descriptionKey)}</p>
@@ -401,7 +401,7 @@ export function ProgramsPage() {
                           {' · '}
                           {days.length > 0
                             ? `${t('programs.dayCount', { count: days.length })} · ${days.map((d) => d.name).join(', ')}`
-                            : `${exerciseCounts.get(p.id) ?? 0} ${t('workout.exercises').toLowerCase()}`}
+                            : t('workout.summary.exercises', { count: exerciseCounts.get(p.id) ?? 0 })}
                         </p>
                       </Link>
                       {reordering ? (

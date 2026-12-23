@@ -18,3 +18,12 @@ export function LoadingState({
     </div>
   );
 }
+
+/** Κάτι που σβήστηκε, εδώ ή σε άλλη συσκευή. Το «πίσω» το έχει η κεφαλίδα. */
+export function MissingState({ label }: { label: string }) {
+  return (
+    <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+      {label}
+    </p>
+  );
+}

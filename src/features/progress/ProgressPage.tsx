@@ -10,7 +10,7 @@ import {
   getExerciseProgress,
   getExerciseSummaries,
   getPRsByExercise,
-  listExercises,
+  listAllExercises,
 } from '@/lib/db/queries';
 import type { PersonalRecord } from '@/lib/db/types';
 import { nameMatches } from '@/lib/domain/exerciseNames';
@@ -63,10 +63,11 @@ export function ProgressPage() {
   // Ασκήσεις και ιστορικό μαζί: χωριστά, η λίστα εμφανιζόταν πρώτα ολόκληρη και
   // μετά «πηδούσε», με το «καμία άσκηση» να αναβοσβήνει πριν από όλα.
   const library = useLiveQuery(async () => {
-    const [all, stats] = await Promise.all([listExercises(), getExerciseSummaries()]);
+    const [all, stats] = await Promise.all([listAllExercises(), getExerciseSummaries()]);
     return { exercises: all, summaries: stats };
   }, []);
-  const exercises = library?.exercises ?? [];
+  // Μια αρχειοθετημένη δεν μπαίνει στη λίστα, ανοίγει όμως από ένα παλιό της ρεκόρ.
+  const exercises = library?.exercises.filter((e) => !e.is_archived) ?? [];
   const prsByExercise = useLiveQuery(
     () => getPRsByExercise(),
     [],
@@ -118,7 +119,7 @@ export function ProgressPage() {
                 </li>
               );
             };
-  const selected = exercises.find((e) => e.id === exerciseId) ?? null;
+  const selected = library?.exercises.find((e) => e.id === exerciseId) ?? null;
   const exercisePRs = prsByExercise.get(exerciseId ?? '') ?? [];
 
   const close = () => {

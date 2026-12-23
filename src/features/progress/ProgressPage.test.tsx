@@ -6,7 +6,13 @@ import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
 import { ProgressPage } from './ProgressPage';
 import { setCurrentUserId } from '@/lib/db/session';
-import { addSet, createExercise, endWorkout, startWorkout } from '@/lib/db/queries';
+import {
+  addSet,
+  createExercise,
+  endWorkout,
+  setExerciseArchived,
+  startWorkout,
+} from '@/lib/db/queries';
 
 beforeAll(async () => {
   if (!i18next.isInitialized) {
@@ -41,6 +47,32 @@ const renderAt = (path = '/progress') =>
  * κρατάει το refactor πράσινα) — το ProgressPage δεν είχε ΚΑΝΕΝΑ test πριν.
  */
 describe('ProgressPage', () => {
+  it('αρχειοθετημένη άσκηση: δεν μπαίνει στη λίστα, ανοίγει όμως από ένα ρεκόρ της', async () => {
+    const ex = await createExercise({ name: 'Archived Press', category: 'push' });
+    for (const [day, weight_kg] of [[20, 40], [10, 45]] as const) {
+      const w = await startWorkout('strength', daysAgo(day));
+      await addSet({
+        workout_id: w.id, exercise_id: ex.id,
+        weight_kg, bodyweight_kg: null, reps: 5, hold_seconds: null,
+      });
+      await endWorkout(w.id);
+    }
+    await setExerciseArchived(ex.id, true);
+
+    await createExercise({ name: 'Landmine Press', category: 'push' });
+    const list = renderAt();
+    fireEvent.change(await screen.findByPlaceholderText('Search exercises…'), {
+      target: { value: 'Press' },
+    });
+    expect(await screen.findByText('Landmine Press')).toBeTruthy();
+    expect(screen.queryByText('Archived Press')).toBeNull();
+    list.unmount();
+
+    renderAt(`/progress?exerciseId=${ex.id}`);
+    expect(await screen.findByText('Archived Press')).toBeTruthy();
+    expect(await screen.findByText(/2 sessions/)).toBeTruthy();
+  });
+
   it('αναζήτηση → επιλογή άσκησης → chart με tabs μόνο για metrics που έχουν δεδομένα (Top set/1RM/Reps/Volume, όχι Hold)', async () => {
     const ex = await createExercise({ name: 'Progress Chart Deadlift', category: 'legs' });
 

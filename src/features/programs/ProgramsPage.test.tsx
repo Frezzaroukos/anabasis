@@ -89,7 +89,7 @@ describe('ProgramsPage', () => {
   it('δείχνει το seeded πρόγραμμα με το πλήθος ασκήσεων', async () => {
     render(wrap(<ProgramsPage />));
     await waitFor(() => expect(screen.getByText('Push A')).toBeTruthy());
-    expect(screen.getByText(/1 exercises/i)).toBeTruthy();
+    expect(screen.getByText(/· 1 exercise$/)).toBeTruthy();
   });
 
   it('το Start structured προγράμματος ξεκινά την επόμενη μέρα στο logger', async () => {

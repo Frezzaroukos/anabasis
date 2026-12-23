@@ -7,6 +7,7 @@ import en from '@/i18n/en.json';
 import { db } from '@/lib/db';
 import { setCurrentUserId } from '@/lib/db/session';
 import { createGoal, listGoals } from '@/lib/db/goals';
+import { createExercise, setExerciseArchived } from '@/lib/db/queries';
 import { chooseAction } from '@/test/menu';
 import { GoalsPage } from './GoalsPage';
 
@@ -33,6 +34,18 @@ const wrap = () => (
 );
 
 describe('GoalsPage — διαγραφή & αρχειοθέτηση', () => {
+  it('στόχος σε άσκηση που αρχειοθετήθηκε: κρατά το όνομά της, και στη φόρμα', async () => {
+    const exercise = await createExercise({ name: 'Archer Push-up' });
+    await createGoal({ metric: 'top_weight', target: 20, period: 'all', exercise_id: exercise.id });
+    await setExerciseArchived(exercise.id, true);
+    render(wrap());
+    const title = await screen.findByText(/Archer Push-up/);
+
+    await chooseAction(title.textContent!, 'Edit');
+    const form = await screen.findByRole('dialog', { name: en.goals.edit });
+    expect(await within(form).findByText('Archer Push-up')).toBeTruthy();
+  });
+
   it('η διαγραφή περνά από ConfirmDialog (δεν σβήνει αμέσως)', async () => {
     await createGoal({ metric: 'sessions', target: 4, period: 'week' });
     render(wrap());

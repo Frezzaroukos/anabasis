@@ -881,7 +881,7 @@ export function CalendarPage() {
                 meta={
                   [
                     w.durationSeconds ? formatHMS(w.durationSeconds) : null,
-                    w.sets ? `${w.sets} ${t('history.totalSets')}` : null,
+                    w.sets ? t('workout.summary.sets', { count: w.sets }) : null,
                     w.distanceKm ? `${formatNumber(w.distanceKm)} km` : null,
                   ]
                     .filter(Boolean)

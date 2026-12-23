@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Trophy } from 'lucide-react';
-import { getRecentRecords, listActivities, listExercises } from '@/lib/db/queries';
+import { getRecentRecords, listActivities, listAllExercises } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { SectionTitle } from '@/components/ui/Section';
 import { formatPRValue } from '@/lib/domain/prFormat';
@@ -21,7 +21,7 @@ export function RecentPRsCard() {
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
   const recent = useLiveQuery(() => getRecentRecords(4), [], []);
-  const exercises = useLiveQuery(() => listExercises(), [], []);
+  const exercises = useLiveQuery(() => listAllExercises(), [], []);
   const activities = useLiveQuery(() => listActivities(true), [], []);
 
   if (recent.length === 0) return null;

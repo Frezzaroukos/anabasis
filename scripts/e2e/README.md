@@ -8,7 +8,7 @@ started.
 | Command | Data | What it proves |
 | --- | --- | --- |
 | `npm run e2e` | signed-in demo account, no server | 12 flows on 390 px and 320 px: log, edit, delete and undo sets and workouts, body, CSV export, activities, planner, goals, programs, exercises, keyboard skip link |
-| `npm run e2e:flows` | signed-in demo account, no server | 8 flows in one session, twice: what is written on one page appears correctly on every other page |
+| `npm run e2e:flows` | signed-in demo account, no server | 8 flows in one session, three times: what is written on one page appears correctly on every other page |
 | `npm run e2e:account` | the real server with an empty database | sign-up, setup, two devices in sync, offline changes, end of the trial, payment, gift code, log out and in, a cold start with the server down, account deletion |
 
 A step fails on a missing element, a console or page error, and sideways overflow.

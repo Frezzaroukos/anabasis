@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from 'lucide-react';
@@ -10,6 +10,7 @@ import { formatLength, formatWeight, lengthUnitFor, parseWeightToKg, toDisplayWe
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/input';
+import { LoadingState } from '@/components/ui/loading-state';
 import { useCountUp } from '@/hooks/useCountUp';
 import { ChartSkeleton } from '@/components/charts/ChartSkeleton';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,8 @@ import { formatNumber } from '@/lib/number';
 const BodyTrendChart = lazy(() => import('./BodyTrendChart'));
 
 const TREND_DAYS = 365;
+/** Άλλο «δεν έχει φορτώσει» κι άλλο «καμία μέτρηση»: στο δεύτερο εξηγούμε τι να κάνει. */
+const NOT_LOADED: Awaited<ReturnType<typeof getBodyTrend>> = [];
 
 /**
  * Σώμα: βάρος, ποσοστό λίπους και χειροκίνητα βήματα — με επιλογή οποιασδήποτε
@@ -49,7 +52,7 @@ export function BodyPage() {
   const [justSaved, setJustSaved] = useState(false);
   const [deleteDate, setDeleteDate] = useState<string | null>(null);
 
-  const trend = useLiveQuery(() => getBodyTrend(days), [days], []);
+  const trend = useLiveQuery(() => getBodyTrend(days), [days], NOT_LOADED);
   // null = η μέρα δεν έχει μέτρηση· undefined = ακόμα φορτώνει. Το σκέτο
   // getBodyMetric δεν τα ξεχωρίζει (και τα δύο βγαίνουν undefined).
   const selectedMetric = useLiveQuery(async () => {
@@ -72,7 +75,7 @@ export function BodyPage() {
   // Ποια μέτρηση δείχνει το trend chart.
   const [chartMetric, setChartMetric] = useState<MeasurementField>('waist_cm');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selectedMetric === undefined || latestKg === undefined) return;
     if (!selectedMetric) {
       setBf('');
@@ -157,6 +160,10 @@ export function BodyPage() {
   const hasAnyMeasurement = MEASUREMENT_FIELDS.some((f) =>
     trend.some((p) => (p[f.pointKey as keyof typeof p] as number | null) != null),
   );
+
+  if (trend === NOT_LOADED || selectedMetric === undefined || latestKg === undefined) {
+    return <LoadingState label={t('common.loading')} />;
+  }
 
   return (
     <div className="space-y-6">

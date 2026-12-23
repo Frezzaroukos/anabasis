@@ -131,7 +131,7 @@ export function FrequencyChart({
           cursor={{ fill: 'hsl(var(--muted) / 0.35)' }}
           contentStyle={TOOLTIP_STYLE}
           labelFormatter={(d: string) => t('progress.analytics.weekOf', { date: formatDay(d) })}
-          formatter={(v: number) => [`${v}`, t('progress.analytics.sessions')]}
+          formatter={(v: number) => [t('progress.analytics.sessionsCount', { count: v }), null]}
         />
         <Bar {...CHART_MOTION} dataKey="sessions" fill={CHART_STROKE} radius={[3, 3, 0, 0]} maxBarSize={28} />
       </BarChart>
@@ -176,7 +176,7 @@ export function CategoryChart({
             const volume = (item as { payload?: { volume?: number } } | undefined)?.payload
               ?.volume;
             return [
-              `${v} ${t('progress.analytics.sets')}${
+              `${t('workout.summary.sets', { count: v })}${
                 volume != null ? ` · ${formatNumber(volume)} ${unit}` : ''
               }`,
               t('progress.analytics.categories'),
@@ -217,7 +217,7 @@ export function PRTimelineChart({
             const events = (item as { payload?: { events?: Array<{ name: string }> } } | undefined)
               ?.payload?.events;
             const detail = events?.map((e) => e.name || '—').join(', ') ?? '';
-            return [`${v} ${t('progress.analytics.prs')}`, detail];
+            return [t('progress.analytics.prs', { count: v }), detail];
           }}
         />
         <Area
@@ -311,7 +311,7 @@ export function SkillStepsChart({
               item as { payload?: { events?: Array<{ name: string; type: string }> } } | undefined
             )?.payload?.events;
             const detail = events?.map((e) => `${e.type} · ${e.name}`).join(', ') ?? '';
-            return [`${v} ${t('progress.analytics.steps')}`, detail];
+            return [t('progress.analytics.steps', { count: v }), detail];
           }}
         />
         <Area

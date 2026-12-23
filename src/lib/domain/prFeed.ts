@@ -68,7 +68,14 @@ export function recentPRFeed<T extends FeedRow>(rows: ReadonlyArray<T>, now: Dat
   const since = new Date(now.getTime() - RECENT_PR_DAYS * 86_400_000).toISOString();
   // realPRs πάνω σε ΟΛΑ τα rows: το baseline κρίνεται από το πλήρες ιστορικό.
   const recent = realPRs(rows).filter((r) => r.achieved_at >= since);
-  return bestPerType(recent).sort((a, b) => b.achieved_at.localeCompare(a.achieved_at));
+  // Όσα έγιναν στην ίδια προπόνηση έχουν την ίδια ώρα. Χωρίς δεύτερο κριτήριο, κάθε
+  // συσκευή τα έδειχνε με άλλη σειρά.
+  return bestPerType(recent).sort(
+    (a, b) =>
+      b.achieved_at.localeCompare(a.achieved_at) ||
+      subjectOf(a).localeCompare(subjectOf(b)) ||
+      a.type.localeCompare(b.type),
+  );
 }
 
 /** Αυτά που θα έλεγες σε έναν φίλο, πριν από όσα βγαίνουν με υπολογισμό. */

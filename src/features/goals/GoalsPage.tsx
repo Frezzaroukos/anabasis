@@ -9,7 +9,7 @@ import {
   reorderGoals,
   setGoalArchived,
 } from '@/lib/db/goals';
-import { listActivities, listExercises, listSkills } from '@/lib/db/queries';
+import { listActivities, listAllExercises, listSkills } from '@/lib/db/queries';
 import { listTrackers } from '@/lib/db/trackers';
 import type { Goal } from '@/lib/db/types';
 import { Button } from '@/components/ui/button';
@@ -46,7 +46,7 @@ export function GoalsPage() {
   const archivedProgress = allProgress.filter((p) => p.goal.is_archived);
   const progress = showArchived ? allProgress : activeProgress;
   const activities = useLiveQuery(() => listActivities(true), [], []);
-  const exercises = useLiveQuery(() => listExercises(), [], []);
+  const exercises = useLiveQuery(() => listAllExercises(), [], []);
   const skills = useLiveQuery(() => listSkills(true), [], []);
   const trackers = useLiveQuery(() => listTrackers(true), [], []);
   const virtualized = progress.length > VIRTUALIZE_THRESHOLD;

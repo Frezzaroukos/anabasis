@@ -10,6 +10,7 @@ import {
   deleteExercise,
   listAllExercises,
   listExercises,
+  setExerciseArchived,
   startWorkout,
 } from './queries';
 import { createGoal } from './goals';
@@ -29,6 +30,25 @@ beforeEach(async () => {
   await db.program_exercises.clear();
   await db.programs.clear();
   await db.goals.clear();
+});
+
+describe('αρχειοθετημένη άσκηση', () => {
+  it('νέα με το ίδιο όνομα φέρνει πίσω την παλιά: το ιστορικό δεν χωρίζεται στα δύο', async () => {
+    const dips = await createExercise({ name: 'Ring Dips', category: 'push' });
+    await setExerciseArchived(dips.id, true);
+
+    const again = await createExercise({ name: 'ring dip', category: 'other' });
+    expect(again).toMatchObject({ id: dips.id, name: 'Ring Dips', category: 'push', is_archived: false });
+    expect((await listExercises()).filter((e) => e.name === 'Ring Dips')).toHaveLength(1);
+  });
+
+  it('δεν πειράζει τις αρχειοθετημένες άλλου προφίλ', async () => {
+    const theirs = await createExercise({ name: 'Ring Rows' });
+    await setExerciseArchived(theirs.id, true);
+    setCurrentUserId('exercise-delete-other');
+    expect((await createExercise({ name: 'Ring Rows' })).id).not.toBe(theirs.id);
+    expect((await db.exercises.get(theirs.id))!.is_archived).toBe(true);
+  });
 });
 
 describe('deleteExercise', () => {

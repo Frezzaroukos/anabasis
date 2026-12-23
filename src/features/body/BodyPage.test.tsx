@@ -8,6 +8,7 @@ import { BodyPage } from './BodyPage';
 import { getBodyMetric, localDay, saveBodyMetric } from '@/lib/db/queries';
 import { setCurrentUserId } from '@/lib/db/session';
 import { db } from '@/lib/db';
+import { recordScreens } from '@/test/screens';
 
 /**
  * Ίδιο fixture-πρότυπο με τα υπόλοιπα tests: i18n merged με τα νέα `body.*`
@@ -67,6 +68,13 @@ describe('BodyPage — με βάρος/λίπος/βήματα καταγεγρ�
     expect(screen.getAllByText(bodyEnOverrides.stepsTrend).length).toBeGreaterThan(0);
     // Οι θερμίδες βγήκαν εκτός scope — δεν εμφανίζονται πουθενά.
     expect(screen.queryByText('Calorie balance')).toBeNull();
+  });
+
+  it('δεν ζητά ούτε στιγμή το πρώτο βάρος από κάποιον που έχει ήδη μετρήσεις', async () => {
+    const screens = recordScreens();
+    render(wrap(<BodyPage />));
+    expect(await screen.findByText('Weight trend')).toBeTruthy();
+    expect(screens.filter((text) => text.includes(en.body.emptyHint))).toEqual([]);
   });
 
   it('το Edit γεμίζει τη φόρμα με τις τιμές της επιλεγμένης ημέρας', async () => {
