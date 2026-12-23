@@ -77,7 +77,7 @@ billing_events(              -- migrations 0011 + 0012· Stripe webhook idempote
   amount_total INTEGER,
   currency TEXT,
   days INTEGER NOT NULL,
-  plan TEXT,                 -- 'monthly' | 'founding' | 'standard' | 'legacy' | 'refund' (0012)
+  plan TEXT,                 -- 'monthly' | 'yearly' | 'founding' | 'standard' | 'refund' (0012)
   kind TEXT,                 -- 'subscription' | 'lifetime' | 'refund' (0012)
   subscription_id TEXT,      -- Stripe sub id για renewals (0012)
   payment_intent TEXT,       -- για refund lookup (0012)
@@ -89,13 +89,17 @@ billing_subscriptions(       -- migration 0012· Stripe subscription → account
   status TEXT NOT NULL,
   current_period_end TEXT,
   cancel_at_period_end INTEGER NOT NULL DEFAULT 0,  -- (0018)
+  plan TEXT NOT NULL DEFAULT 'monthly',             -- 'monthly' | 'yearly' (0019)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 )
 email_codes(                 -- migration 0018· εξαψήφιοι κωδικοί σύνδεσης
   id TEXT PK, email TEXT, code_hash TEXT, attempts INTEGER,
-  created_at TEXT, expires_at TEXT, consumed_at TEXT
+  created_at TEXT, expires_at TEXT, consumed_at TEXT,
+  account_id TEXT            -- (0019) μόνο στην αλλαγή email· τέτοιος κωδικός δεν συνδέει
 )
+friendships(requester_id, addressee_id, status 'pending'|'accepted', …)  -- migration 0004
+blocks(blocker_id, blocked_id, created_at)                               -- migration 0019
 oauth_exchanges(             -- migration 0018· από το Google στο session, μία χρήση
   code_hash TEXT PK, account_id TEXT, is_new INTEGER, expires_at TEXT
 )
@@ -151,7 +155,7 @@ custom_tracker_entries, scheduled_sessions.
 
 | `level` | Πότε |
 |---|---|
-| `open` | server χωρίς υποχρεωτική συνδρομή |
+| `open` | server χωρίς υποχρεωτική συνδρομή, ή πριν ανοίξουν οι συνδρομές |
 | `admin` | διαχειριστής |
 | `lifetime` | Pro χωρίς λήξη |
 | `pro` | Pro με λήξη· συνδρομή που ανανεώνεται έχει 3 μέρες περιθώριο ώσπου να πληρωθεί |
@@ -159,11 +163,16 @@ custom_tracker_entries, scheduled_sessions.
 | `expired` | τίποτα από τα παραπάνω: `allowed: false` |
 
 - `ANABASIS_REQUIRE_PLAN` (`1`/`0`)· χωρίς τιμή, ενεργό όπου υπάρχουν πληρωμές.
+- `ANABASIS_PLANS_FROM=2027-02-01` — πότε ανοίγουν οι συνδρομές. Ως τότε όλοι
+  χρησιμοποιούν την εφαρμογή και δεν πουλιέται τίποτα· εκείνη τη μέρα αρχίζει η δοκιμή
+  και για όσους έχουν ήδη λογαριασμό. `later` (ή ό,τι δεν διαβάζεται ως ημερομηνία) =
+  δεν έχει οριστεί ακόμα. Χωρίς τιμή = ανοιχτές.
+- Τρεις μέρες πριν τελειώσει η δοκιμή φεύγει ένα email σε όποιον δεν έχει πακέτο.
 - **Κλείνουν με 402 `plan_required`:** `sync/push` (3 μέρες μετά τη λήξη, για να ανέβει
-  ό,τι γράφτηκε offline) και τα κοινωνικά `stats`, `friends`, `requests`, `leaderboard`,
-  `search`, `user/{username}`.
+  ό,τι γράφτηκε offline) και, από τα κοινωνικά, `stats`, `friends`, `requests`,
+  `invite`, `search`, `user/{username}`.
 - **Δεν κλείνουν ποτέ:** `sync/pull`, `/me`, όλα τα `/auth`, οι πληρωμές, το δικό του
-  κοινωνικό προφίλ, αφαίρεση φίλου, αναφορά. Τα δεδομένα του ανήκουν στον χρήστη.
+  προφίλ, αφαίρεση φίλου, αποκλεισμός, αναφορά. Τα δεδομένα του ανήκουν στον χρήστη.
 
 ## Endpoints
 
@@ -212,9 +221,21 @@ transaction (GDPR). Πρώτα ακυρώνει τη συνδρομή στο Str
 παραστατικά. 200 `{}` ή 400 `confirmation_mismatch`.
 
 ### GET /api/me  (auth)
-200 `{ id, email, role, created_at, last_sync_at, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active, access, subscription, has_billing }` — το ίδιο
-`account` που δίνουν όλες οι συνδέσεις. `subscription` = `{ status, cancel_at_period_end,
+200 `{ id, email, username, display_name, avatar_url, friend_requests, role, created_at,
+last_sync_at, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active,
+access, subscription, has_billing }` — το ίδιο `account` που δίνουν όλες οι συνδέσεις.
+`subscription` = `{ plan: "monthly"|"yearly", status, cancel_at_period_end,
 current_period_end }` ή `null`. `has_billing` = υπάρχει πελάτης Stripe, άρα και portal.
+Με `Accept-Language: el` ή `en` κρατά τη γλώσσα της εφαρμογής για τα email.
+
+### POST /api/auth/email/change/start  (auth)
+Body: `{ email, password?, lang? }`. Στέλνει κωδικό στη νέα διεύθυνση, με τα όρια του
+`email/start`. Λογαριασμός με κωδικό θέλει και τον τωρινό (400 `wrong_password`). Δεν
+λέει αν η διεύθυνση έχει ήδη λογαριασμό.
+
+### POST /api/auth/email/change/verify  (auth)
+Body: `{ email, code }` → το `account` με το νέο email. Ειδοποιεί την παλιά διεύθυνση.
+400 `wrong_code` / `expired_code`, 409 `email_taken`.
 
 ### POST /api/auth/change_password  (auth)
 Body: `{ current_password, new_password }`. Ακυρώνει όλα τα ΑΛΛΑ sessions.
@@ -257,16 +278,40 @@ Body: `{ code }` (one-time comp code, `ANB-…`). Ατομική κατανάλ�
 Σβήνει όλα τα sessions του account **εκτός** από αυτό του token. 200
 `{ revoked: <n> }`.
 
-### Social  (auth, 60 req/min/IP)
-- `GET /api/social/me` → `{ username, display_name, avatar_url, share_profile, friends_count, incoming_count, outgoing_count, has_stats }`. Το `avatar_url` είναι opaque `/api/social/avatar/<token>` — ποτέ data URL.
-- `GET /api/social/avatar/<token>` (anonymous, 300/min/IP) → raster image (`image/webp|jpeg|png`) με `public, max-age=3600`· το παλιό token γίνεται 404 στο remove. Το token αλλάζει σε κάθε upload/remove και δεν προκύπτει από username.
-- `POST /api/social/profile` body `{ username?, display_name?, avatar_url?, share_profile? }` — `username: ""` και `avatar_url: ""` τα καθαρίζουν· 409 `username_taken`· 400 `invalid_username` / `invalid_avatar` (data URL εικόνας ≤120KB input· η απάντηση περιέχει μόνο opaque avatar URL). Αποθηκεύονται όλα ή τίποτα, και μια εικόνα που δεν είναι webp/jpeg/png απορρίπτεται.
-- `POST /api/social/report` body `{ username, reason, note? }` — manual moderation report. `reason` ∈ `spam|harassment|nudity|impersonation|other`· `note` ≤500 chars. 400 `invalid_username` / `invalid_reason` / `invalid_note`. Άγνωστος, disabled ή self target → uniform 404 (ίδιο με ανύπαρκτο). Μία ανοιχτή αναφορά per reporter/target (idempotent duplicate) → 200 `{ ok: true }`. **Δεν υπάρχει automated moderation** — η αναφορά απλώς μπαίνει στην ουρά για άνθρωπο admin.
-- `POST /api/social/stats` — aggregate snapshot (level/xp/tier/altitude/badges/streaks), ποτέ raw workouts/body.
-- `GET /api/social/friends` · `GET|POST /api/social/requests` · `POST /api/social/requests/{id}/accept` · `POST /api/social/friends/{id}/remove` (decline/cancel/unfriend).
-- `GET /api/social/search?q=` (auth) — min 2 chars, max 40, μόνο `share_profile=1 AND disabled=0`, εκτός εαυτού, `LIMIT 8`· επιστρέφει aggregate + `friendship: "friend"|"in"|"out"|null`.
-- `GET /api/social/user/{username}` (auth) — self/friend exception· `GET /api/social/public/user/{username}` (anonymous) — μόνο `share_profile=1`, uniform 404.
-- `GET /api/social/leaderboard?scope=friends|global&period=all|week` — aggregate μόνο· το `week` δέχεται client-computed `week_xp`, server clamp 0..total + freshness.
+### Προφίλ και φίλοι  (auth, 60 req/min/IP)
+Κανείς δεν βρίσκεται χωρίς `share_profile`, φιλία ή δικό του αίτημα, και ο αποκλεισμός
+απαντά όπως ο άγνωστος: 404 `not_found`. Όλες οι λίστες δίνουν τον ίδιο τύπο:
+
+`Person` = `{ account_id, username, display_name, avatar_url, bio, altitude_m, week_m,
+streak_days, longest_streak_days, badges: [id], ladders: [{ skill, done, total }],
+friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσεις ή βάρη.
+
+- `GET /api/social/me` → `{ username, display_name, avatar_url, bio, share_profile,
+  friends_count, incoming_count, outgoing_count, moderation: { at, reason } | null }`.
+- `POST /api/social/profile` body `{ username?, display_name?, avatar_url?, bio?,
+  share_profile?, moderation_seen? }` — ό,τι λείπει μένει, το `""` σβήνει. Όλα ή τίποτα.
+  Όνομα έως 40 χαρακτήρες, βιογραφικό έως 160, μία γραμμή. 409 `username_taken`· 400
+  `invalid_username` (3–20, `a-z 0-9 _`), `invalid_avatar` (data URL webp/jpeg/png έως 120KB).
+- `GET /api/social/avatar/<token>` (χωρίς auth, 300/min) → η εικόνα. Το token αλλάζει με
+  κάθε νέα εικόνα.
+- `POST /api/social/stats` body `{ xp, week_xp, streak_days, longest_streak_days, badges,
+  ladders }` → `{ altitude_m }`. 10 xp = 1 m. Άγνωστα σήματα και αδύνατα σκαλιά πετιούνται.
+- `GET /api/social/friends` → `[Person]`: φίλοι και εκκρεμή αιτήματα μαζί.
+- `POST /api/social/requests` body `{ username }` → `{ status: "pending"|"accepted" }`·
+  409 `already_friends`. `POST /requests/{id}/accept`. `POST /friends/{id}/remove`
+  (απόρριψη, ακύρωση, διαγραφή).
+- `GET /api/social/invite` → `{ token }`, ο σύνδεσμός μου (`/i/<token>`).
+  `POST /invite/reset` → νέος, ο παλιός σβήνει. `GET /public/invite/{token}` (χωρίς auth) →
+  `{ username, display_name, avatar_url, altitude_m }`. `POST /invite/{token}/accept` →
+  φίλοι αμέσως: ο ένας έδωσε τον σύνδεσμο, ο άλλος τον άνοιξε.
+- `GET /api/social/blocks` → `[{ account_id, username, display_name }]`·
+  `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται.
+- `GET /api/social/search?q=` — από 2 γράμματα, μόνο ανοιχτά προφίλ, έως 8.
+- `GET /api/social/user/{username}` · `GET /api/social/public/user/{username}` (χωρίς
+  auth, `account_id` και `friendship` πάντα `null`).
+- `POST /api/social/report` body `{ account_id, reason, note? }` — `reason` ∈
+  `spam|harassment|nudity|impersonation|other`, `note` έως 500. Μία ανοιχτή αναφορά ανά
+  ζευγάρι. Τη διαβάζει άνθρωπος.
 
 ### POST /api/sync/push  (auth)
 Body: `{ changes: [ { tbl, rows: [ <row JSON> ] } ], cursor?: <i64> }`
@@ -311,35 +356,43 @@ payload (που ήδη κουβαλά deleted_at).
   (δώρα/support)· 409 `already_lifetime` για μέρες πάνω σε «για πάντα»· το `pro` επεκτείνεται από την τρέχουσα λήξη αν είναι ενεργή· `indefinite` δίνει Pro χωρίς expiry και revoke γίνεται με `{ plan: "free" }`.
 - POST /api/admin/comp_codes body `{ days?: 1..3650, indefinite?: boolean }` → 200 `{ id, code, code_prefix, days, indefinite, max_uses:1 }`. Το πλήρες `code` εμφανίζεται **μία φορά**· η DB κρατά μόνο SHA-256. Admin-only.
 - GET  /api/admin/reports?status=open|reviewed|dismissed|all → `[ { id, reporter_id, reporter_username, target_account_id, target_username, reason, note, status, created_at, reviewed_at, reviewer_id } ]`. Χωρίς φίλτρο: πρόσφατα με τα `open` πρώτα (max 200). 400 `invalid_status`.
-- POST /api/admin/reports/:id/review body `{ status?: "reviewed"|"dismissed" }` (default `reviewed`) → 200 `{ ok: true }`. Γράφει `reviewed_at` + `reviewer_id`. Idempotent (ξανα-σήμανση OK). Άγνωστο id → 404 `not_found`. 400 `invalid_status`. Δεν υπάρχει automation — καταγράφει ότι άνθρωπος admin κοίταξε την αναφορά.
+- POST /api/admin/reports/:id/review body `{ status?: "reviewed"|"dismissed", clear_profile?: bool }`
+  (default `reviewed`) → 200 `{ ok: true }`. Με `clear_profile` αφαιρούνται username, όνομα,
+  εικόνα και βιογραφικό, το προφίλ γίνεται ιδιωτικό, και ο χρήστης βλέπει τον λόγο
+  (`moderation` στο `/social/me`). 404 για άγνωστο id, 400 `invalid_status`.
 - GET  /api/admin/stats → `{ accounts, active_accounts, disabled_accounts, admins, pro_accounts, sessions, rows, db_size_bytes, uptime_seconds }`
 
-### Billing  (Stripe monthly + lifetime)
-Dormant χωρίς `ANABASIS_STRIPE_SECRET_KEY` + `ANABASIS_STRIPE_WEBHOOK_SECRET`
-και τουλάχιστον ένα price. Καμία χρέωση δεν γίνεται χωρίς αυτά.
-Price env (ένα ή περισσότερα):
-- `ANABASIS_STRIPE_PRICE_MONTHLY` — €10.99/month subscription (fallback:
-  `ANABASIS_STRIPE_PRICE_ID`, legacy 60-day one-time).
-- `ANABASIS_STRIPE_PRICE_FOUNDING` — €49.99 lifetime, πρώτοι 250.
-- `ANABASIS_STRIPE_PRICE_STANDARD` — €99.99 lifetime.
-Προαιρετικά: `ANABASIS_PUBLIC_URL` (default `https://anabasis.axonos.dev`),
-`ANABASIS_STRIPE_LABEL_*`, `ANABASIS_STRIPE_AMOUNT_*`,
-`ANABASIS_STRIPE_FOUNDING_LIMIT` (default 250), legacy
-`ANABASIS_STRIPE_PRICE_LABEL` / `ANABASIS_STRIPE_DAYS` (default 60).
+### Πληρωμές  (Stripe)
+Ανενεργές χωρίς `ANABASIS_STRIPE_SECRET_KEY`, `ANABASIS_STRIPE_WEBHOOK_SECRET` και
+τουλάχιστον μία τιμή. Κάθε πακέτο πουλιέται αν έχει το id της τιμής του στο Stripe:
+
+| Μεταβλητή | Πακέτο |
+|---|---|
+| `ANABASIS_STRIPE_PRICE_MONTHLY` | 4,99 € τον μήνα |
+| `ANABASIS_STRIPE_PRICE_YEARLY` | 29,99 € τον χρόνο |
+| `ANABASIS_STRIPE_PRICE_FOUNDING` | 49,99 € μία φορά, για τους πρώτους 250 |
+| `ANABASIS_STRIPE_PRICE_STANDARD` | 99,99 € μία φορά |
+
+Το ποσό που δείχνει η εφαρμογή το ρωτά ο server από το Stripe όταν ξεκινά. Τιμή που δεν
+υπάρχει, δεν είναι ενεργή, δεν είναι σε ευρώ ή έχει άλλη διάρκεια δεν πουλιέται. Τα
+`ANABASIS_STRIPE_AMOUNT_<ΠΑΚΕΤΟ>` (λεπτά) ισχύουν μόνο αν το Stripe δεν απαντήσει.
+- `ANABASIS_PUBLIC_URL` (default `https://anabasis.axonos.dev`),
+  `ANABASIS_STRIPE_FOUNDING_LIMIT` (default 250).
 - `ANABASIS_STRIPE_MANAGED_PAYMENTS=1` — το Stripe ως έμπορος (αποδίδει εκείνο τον ΦΠΑ).
   Θέλει πρώτα ενεργοποίηση στο Dashboard.
 
 Τα αιτήματα προς το Stripe δηλώνουν `Stripe-Version: 2025-03-31.basil`· τα webhooks
 διαβάζονται και στην παλιά και στη νέα μορφή.
 - GET  /api/billing/config → public, no secrets:
-  `{ enabled, price_label, days, founding_limit, trial_days, plans: [{ id, kind,
-  price_label, amount, currency, days, available, remaining }] }`. `remaining` υπάρχει
-  μόνο στο founding· `available=false` όταν εξαντλήθηκε.
-- POST /api/billing/checkout (auth) body `{ plan?: "monthly"|"founding"|"standard" }`
+  `{ enabled, opens_at, founding_limit, trial_days, plans: [{ id, kind, amount, currency,
+  available, remaining }] }`. `enabled` = αγοράζει κανείς τώρα· `opens_at` = πότε ανοίγουν
+  (`null` αν είναι ανοιχτές ή δεν έχει οριστεί). `remaining` υπάρχει μόνο στο founding·
+  `available=false` όταν εξαντλήθηκε.
+- POST /api/billing/checkout (auth) body `{ plan?: "monthly"|"yearly"|"founding"|"standard" }`
   (default `monthly`) → `{ url }` Stripe Checkout. Η πρώτη χρέωση της συνδρομής γίνεται
   όταν τελειώσει η δοκιμή ή το δώρο που τρέχει (αν μένουν πάνω από 49 ώρες). 503
-  `billing_not_configured`, 400 `unknown_plan`, 409 `subscription_exists` (→ portal),
-  `already_lifetime` ή `founding_sold_out`.
+  `billing_not_configured`, 400 `unknown_plan`, 409 `payments_closed`,
+  `subscription_exists` (→ portal), `already_lifetime` ή `founding_sold_out`.
 - POST /api/billing/portal (auth) → `{ url }` Stripe Billing Portal, και για όσους
   αγόρασαν για πάντα (αποδείξεις). 409 `no_billing_account` χωρίς καμία πληρωμή.
 - POST /api/billing/webhook — υπογραφή πάνω στο RAW body, αλλιώς 400
@@ -354,7 +407,7 @@ Price env (ένα ή περισσότερα):
     και την πρόσβαση, εκτός αν υπάρχει νεότερη πληρωμή.
 
 ### Υπαναχώρηση  (Ν. 2251/1994, άρθρο 3ζα)
-- POST /api/billing/withdrawal (χωρίς auth) body `{ name, email, plan: "monthly"|"lifetime",
+- POST /api/billing/withdrawal (χωρίς auth) body `{ name, email, plan: "monthly"|"yearly"|"lifetime",
   lang?: "en"|"el" }` → `{ id: "W-XXXXXXXX", name, email, plan, created_at, emailed }`. Στέλνει
   αμέσως βεβαίωση στον καταναλωτή και ειδοποίηση στον admin. Η δήλωση μένει και όταν το email
   δεν φύγει (`emailed: false`). Ίδια ανοιχτή δήλωση ξανά → η ίδια εγγραφή. Έως 3 βεβαιώσεις τη

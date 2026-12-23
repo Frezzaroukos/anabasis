@@ -18,7 +18,7 @@ tokio = { version = "1", features = ["full"] }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
-sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "migrate"] }
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "migrate", "json"] }
 argon2 = "0.6"
 rand = "0.9"
 serde = { version = "1", features = ["derive"] }

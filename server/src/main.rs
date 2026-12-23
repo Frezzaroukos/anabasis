@@ -6,6 +6,7 @@ use tokio::signal::unix::{signal, SignalKind};
 
 use anabasis_api::app::{build_state, default_db_path, router, EmailConfig, GoogleOAuthConfig};
 use anabasis_api::db::forget_expired;
+use anabasis_api::trial_notice;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -76,13 +77,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ANABASIS_TRUST_CF_IP is enabled on a non-loopback bind; only do this behind a trusted proxy"
         );
     }
-    let pool = state.pool.clone();
+    if let Some(mut billing) = state.billing.take() {
+        billing.check_prices(&state).await;
+        if billing.plans.is_empty() {
+            tracing::error!("no plan can be sold, leaving the app open to everyone");
+            state.access.require_plan = false;
+        }
+        state.billing = Some(billing);
+    }
+    let hourly_state = state.clone();
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(Duration::from_secs(3600));
         loop {
             hourly.tick().await;
-            if let Err(err) = forget_expired(&pool).await {
+            if let Err(err) = forget_expired(&hourly_state.pool).await {
                 tracing::warn!(%err, "could not delete expired rows");
+            }
+            match trial_notice::send_due(&hourly_state).await {
+                Ok(0) => {}
+                Ok(sent) => tracing::info!(sent, "trial notices sent"),
+                Err(err) => tracing::warn!(?err, "could not send trial notices"),
             }
         }
     });

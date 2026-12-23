@@ -21,12 +21,50 @@ const RENEWAL_GRACE: Duration = Duration::days(3);
 /// Ό,τι γράφτηκε offline πριν από τη λήξη προλαβαίνει να ανέβει.
 const UPLOAD_GRACE: Duration = Duration::days(3);
 
+/// Από πότε πουλιούνται συνδρομές. Ως τότε η εφαρμογή είναι ανοιχτή σε όλους και η
+/// δοκιμή όσων έχουν ήδη λογαριασμό αρχίζει εκείνη τη μέρα.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlansFrom {
+    Always,
+    Date(OffsetDateTime),
+    /// Δεν έχει οριστεί ακόμα ημερομηνία.
+    Later,
+}
+
+impl PlansFrom {
+    fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "" => Self::Always,
+            // Ό,τι δεν διαβάζεται ως ημερομηνία μένει κλειστό: ένα τυπογραφικό δεν
+            // πρέπει να ανοίγει τις πληρωμές.
+            text => parse_iso(&format!("{text}T00:00:00Z")).map_or(Self::Later, Self::Date),
+        }
+    }
+
+    pub fn has_come(self, now: OffsetDateTime) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Date(date) => now >= date,
+            Self::Later => false,
+        }
+    }
+
+    /// Η ημερομηνία, όσο είναι ακόμα μπροστά.
+    pub fn upcoming(self, now: OffsetDateTime) -> Option<OffsetDateTime> {
+        match self {
+            Self::Date(date) if date > now => Some(date),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AccessPolicy {
     /// `false` = ανοιχτό σε όλους (τοπική ανάπτυξη, server χωρίς πληρωμές).
     pub require_plan: bool,
     /// Μέρες δωρεάν χρήσης από την εγγραφή· 0 = καμία.
     pub trial_days: i64,
+    pub plans_from: PlansFrom,
 }
 
 impl AccessPolicy {
@@ -45,14 +83,17 @@ impl AccessPolicy {
         Self {
             require_plan,
             trial_days,
+            plans_from: PlansFrom::parse(&get("ANABASIS_PLANS_FROM").unwrap_or_default()),
         }
     }
 
     pub fn trial_end(&self, created_at: &str) -> Option<OffsetDateTime> {
-        (self.trial_days > 0)
-            .then(|| parse_iso(created_at))
-            .flatten()
-            .map(|created| created + Duration::days(self.trial_days))
+        let created = parse_iso(created_at).filter(|_| self.trial_days > 0)?;
+        let start = match self.plans_from {
+            PlansFrom::Date(date) => created.max(date),
+            _ => created,
+        };
+        Some(start + Duration::days(self.trial_days))
     }
 }
 
@@ -125,7 +166,7 @@ pub fn evaluate(policy: &AccessPolicy, facts: &AccessFacts, now: OffsetDateTime)
         }
     }
 
-    if !policy.require_plan {
+    if !policy.require_plan || !policy.plans_from.has_come(now) {
         return Access::granted(AccessLevel::Open, None);
     }
 
@@ -197,6 +238,7 @@ mod tests {
     const POLICY: AccessPolicy = AccessPolicy {
         require_plan: true,
         trial_days: 14,
+        plans_from: PlansFrom::Always,
     };
 
     fn at(raw: &str) -> OffsetDateTime {
@@ -299,6 +341,37 @@ mod tests {
         let policy = AccessPolicy::resolve(env, true);
         assert!(!policy.require_plan);
         assert_eq!(policy.trial_days, 30);
+    }
+
+    #[test]
+    fn before_plans_start_everyone_is_in_and_the_trial_counts_from_that_day() {
+        let policy = |raw: &str| AccessPolicy {
+            plans_from: PlansFrom::parse(raw),
+            ..POLICY
+        };
+        let level = |policy: &AccessPolicy, at_: &str| evaluate(policy, &free(), at(at_));
+
+        let dated = policy(" 2026-06-01 ");
+        assert_eq!(
+            level(&dated, "2026-05-31T23:59:59Z").level,
+            AccessLevel::Open
+        );
+        let first_day = level(&dated, "2026-06-01T00:00:00Z");
+        assert_eq!(first_day.level, AccessLevel::Trial);
+        assert_eq!(first_day.until.as_deref(), Some("2026-06-15T00:00:00Z"));
+        assert!(!level(&dated, "2026-06-15T00:00:00Z").allowed);
+
+        let late_signup = AccessFacts {
+            created_at: "2026-07-01T00:00:00Z",
+            ..free()
+        };
+        let access = evaluate(&dated, &late_signup, at("2026-07-02T00:00:00Z"));
+        assert_eq!(access.until.as_deref(), Some("2026-07-15T00:00:00Z"));
+
+        for closed in ["later", "2026-13-45", "1/2/2027"] {
+            let access = level(&policy(closed), "2099-01-01T00:00:00Z");
+            assert_eq!(access.level, AccessLevel::Open, "{closed}");
+        }
     }
 
     #[test]

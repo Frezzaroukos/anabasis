@@ -1,4 +1,5 @@
-//! Τα email που στέλνει η εφαρμογή: κωδικός σύνδεσης, αλλαγή κωδικού και υπαναχώρηση.
+//! Τα email που στέλνει η εφαρμογή: κωδικός σύνδεσης, αλλαγή email ή κωδικού, τέλος
+//! δοκιμής και υπαναχώρηση.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -7,6 +8,7 @@ use lettre::message::{Mailbox, Message, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use serde::Deserialize;
+use time::OffsetDateTime;
 
 use crate::app::{AppState, EmailConfig};
 use crate::error::AppError;
@@ -34,6 +36,16 @@ pub enum Lang {
     #[default]
     #[serde(other)]
     En,
+}
+
+impl Lang {
+    /// Η γλώσσα που είχε η εφαρμογή την τελευταία φορά που άνοιξε.
+    pub fn stored(code: Option<&str>) -> Self {
+        match code {
+            Some("el") => Self::El,
+            _ => Self::En,
+        }
+    }
 }
 
 /// Κανονική μορφή ενός email που μπορεί όντως να λάβει μήνυμα, αλλιώς `None`.
@@ -94,17 +106,35 @@ fn build_mailer(cfg: &EmailConfig) -> Result<AsyncSmtpTransport<Tokio1Executor>,
         .build())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeFor {
+    SignIn,
+    NewEmail,
+}
+
 /// Ο κωδικός μπαίνει και στο θέμα: φαίνεται στην ειδοποίηση χωρίς να ανοίξει το email.
-pub fn login_code(to: &str, code: &str, lang: Lang) -> Mail {
+pub fn code(to: &str, code: &str, purpose: CodeFor, lang: Lang) -> Mail {
     let shown = format!("{} {}", &code[..3], &code[3..]);
-    let (subject, title, intro, ignore) = match lang {
-        Lang::En => (
+    let (subject, title, intro, ignore) = match (lang, purpose) {
+        (Lang::En, CodeFor::NewEmail) => (
+            format!("{shown} confirms your new email"),
+            "Confirm your new email",
+            "Type it in Anabasis. It works for 10 minutes. After that you sign in with this address.",
+            "If you didn't ask for it, ignore this email. Nothing changes without the code.",
+        ),
+        (Lang::El, CodeFor::NewEmail) => (
+            format!("{shown}: επιβεβαίωση του νέου σου email"),
+            "Επιβεβαίωσε το νέο σου email",
+            "Γράψε τον κωδικό στο Anabasis. Ισχύει για 10 λεπτά. Μετά μπαίνεις με αυτή τη διεύθυνση.",
+            "Αν δεν τον ζήτησες εσύ, αγνόησε το μήνυμα. Χωρίς τον κωδικό δεν αλλάζει τίποτα.",
+        ),
+        (Lang::En, CodeFor::SignIn) => (
             format!("{shown} is your Anabasis code"),
             "Your sign-in code",
             "Type it in Anabasis. It works for 10 minutes.",
             "If you didn't ask for it, ignore this email. Nobody can sign in without the code.",
         ),
-        Lang::El => (
+        (Lang::El, CodeFor::SignIn) => (
             format!("{shown}: ο κωδικός σου για το Anabasis"),
             "Ο κωδικός σύνδεσής σου",
             "Γράψε τον στο Anabasis. Ισχύει για 10 λεπτά.",
@@ -118,10 +148,10 @@ pub fn login_code(to: &str, code: &str, lang: Lang) -> Mail {
         html: layout(
             title,
             &format!(
-                "<p style=\"margin:0 0 20px;font-size:16px;line-height:1.5;color:#3d3650\">{intro}</p>\
-                 <p style=\"margin:0 0 24px;padding:18px 0;border-radius:14px;background:#f3edff;\
+                "{}<p style=\"margin:0 0 24px;padding:18px 0;border-radius:14px;background:#f3edff;\
                  text-align:center;font:700 34px/1 ui-monospace,Menlo,Consolas,monospace;\
-                 letter-spacing:6px;color:#3b1a86\">{shown}</p>"
+                 letter-spacing:6px;color:#3b1a86\">{shown}</p>",
+                paragraph(intro)
             ),
             ignore,
         ),
@@ -156,15 +186,63 @@ pub fn password_reset(cfg: &EmailConfig, to: &str, token: &str, lang: Lang) -> M
         text: format!("{title}\n\n{intro}\n{link}\n\n{ignore}\n"),
         html: layout(
             title,
-            &format!(
-                "<p style=\"margin:0 0 20px;font-size:16px;line-height:1.5;color:#3d3650\">{intro}</p>\
-                 <p style=\"margin:0 0 24px\"><a href=\"{link}\" style=\"display:inline-block;\
-                 padding:14px 22px;border-radius:12px;background:#7c3aed;color:#fff;\
-                 font-weight:700;text-decoration:none\">{button}</a></p>\
-                 <p style=\"margin:0 0 24px;font-size:13px;color:#6b6480;word-break:break-all\">{link}</p>"
-            ),
+            &format!("{}{}", paragraph(intro), link_button(&link, button)),
             ignore,
         ),
+    }
+}
+
+/// Στον παλιό κάτοχο της διεύθυνσης, για να το μάθει αν δεν το έκανε ο ίδιος.
+pub fn email_changed(to: &str, lang: Lang) -> Mail {
+    let (subject, body, footer) = match lang {
+        Lang::En => (
+            "Your Anabasis email changed",
+            "From now on you sign in with your new address.",
+            "Wasn't it you? Write to contact@axonos.dev from this address and we will undo it.",
+        ),
+        Lang::El => (
+            "Το email σου στο Anabasis άλλαξε",
+            "Από εδώ και πέρα μπαίνεις με τη νέα σου διεύθυνση.",
+            "Δεν το έκανες εσύ; Γράψε μας από αυτή τη διεύθυνση στο contact@axonos.dev και το αναιρούμε.",
+        ),
+    };
+    Mail {
+        to: to.to_string(),
+        subject: subject.to_string(),
+        text: format!("{subject}\n\n{body}\n\n{footer}\n"),
+        html: layout(subject, &paragraph(body), footer),
+    }
+}
+
+/// Μία φορά, λίγο πριν τελειώσουν οι δωρεάν μέρες.
+pub fn trial_ending(cfg: &EmailConfig, to: &str, ends: OffsetDateTime, lang: Lang) -> Mail {
+    let link = format!("{}/plans", cfg.public_url.trim_end_matches('/'));
+    let day = format!("{}/{}", ends.day(), u8::from(ends.month()));
+    let (subject, body, button, footer) = match lang {
+        Lang::En => (
+            format!("Your free days end on {day}"),
+            "To keep logging after that, pick a plan. If you don't, you are not charged anything. \
+             Everything you wrote stays yours, and you can download it whenever you like.",
+            "See the plans",
+            "We send this once. Questions: contact@axonos.dev",
+        ),
+        Lang::El => (
+            format!("Οι δωρεάν μέρες σου τελειώνουν στις {day}"),
+            "Για να συνεχίσεις να γράφεις μετά, διάλεξε πακέτο. Αν δεν διαλέξεις, δεν χρεώνεσαι \
+             τίποτα. Όσα έγραψες μένουν δικά σου και τα κατεβάζεις όποτε θέλεις.",
+            "Δες τα πακέτα",
+            "Το στέλνουμε μία φορά. Ερωτήσεις: contact@axonos.dev",
+        ),
+    };
+    Mail {
+        to: to.to_string(),
+        text: format!("{subject}\n\n{body}\n{link}\n\n{footer}\n"),
+        html: layout(
+            &subject,
+            &format!("{}{}", paragraph(body), link_button(&link, button)),
+            footer,
+        ),
+        subject,
     }
 }
 
@@ -193,10 +271,7 @@ pub fn withdrawal_receipt(receipt: &Receipt, lang: Lang) -> Mail {
         text: format!("{title}\n\n{intro}\n\n{}\n\n{footer}\n", as_text(&details)),
         html: layout(
             title,
-            &format!(
-                "<p style=\"margin:0 0 20px;font-size:16px;line-height:1.5;color:#3d3650\">{intro}</p>{}",
-                as_html(&details)
-            ),
+            &format!("{}{}", paragraph(intro), as_html(&details)),
             footer,
         ),
     }
@@ -217,20 +292,17 @@ pub fn withdrawal_notice(admin: &str, receipt: &Receipt) -> Mail {
 }
 
 fn statement(receipt: &Receipt, lang: Lang) -> [(&'static str, String); 5] {
-    let lifetime = receipt.plan == "lifetime";
-    let (labels, plan) = match lang {
-        Lang::En => (
-            ["Reference", "Name", "Email", "Purchase", "Submitted"],
-            if lifetime { "Lifetime" } else { "Monthly" },
-        ),
-        Lang::El => (
-            ["Αριθμός", "Όνομα", "Email", "Αγορά", "Υποβλήθηκε"],
-            if lifetime {
-                "Για πάντα"
-            } else {
-                "Μηνιαία"
-            },
-        ),
+    let labels = match lang {
+        Lang::En => ["Reference", "Name", "Email", "Purchase", "Submitted"],
+        Lang::El => ["Αριθμός", "Όνομα", "Email", "Αγορά", "Υποβλήθηκε"],
+    };
+    let plan = match (receipt.plan, lang) {
+        ("lifetime", Lang::En) => "Lifetime",
+        ("lifetime", Lang::El) => "Για πάντα",
+        ("yearly", Lang::En) => "Yearly",
+        ("yearly", Lang::El) => "Ετήσια",
+        (_, Lang::En) => "Monthly",
+        (_, Lang::El) => "Μηνιαία",
     };
     let at = parse_iso(&receipt.created_at).map_or_else(
         || receipt.created_at.clone(),
@@ -277,6 +349,19 @@ fn as_html(details: &[(&str, String)]) -> String {
     )
 }
 
+fn paragraph(text: &str) -> String {
+    format!("<p style=\"margin:0 0 20px;font-size:16px;line-height:1.5;color:#3d3650\">{text}</p>")
+}
+
+fn link_button(link: &str, label: &str) -> String {
+    format!(
+        "<p style=\"margin:0 0 24px\"><a href=\"{link}\" style=\"display:inline-block;\
+         padding:14px 22px;border-radius:12px;background:#6a3df0;color:#fff;\
+         font-weight:700;text-decoration:none\">{label}</a></p>\
+         <p style=\"margin:0 0 24px;font-size:13px;color:#6b6480;word-break:break-all\">{link}</p>"
+    )
+}
+
 fn escape_html(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -290,7 +375,7 @@ fn layout(title: &str, body: &str, footer: &str) -> String {
         "<div style=\"background:#faf8ff;padding:32px 16px;\
          font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif\">\
          <div style=\"max-width:440px;margin:0 auto;padding:28px;border-radius:20px;background:#fff\">\
-         <p style=\"margin:0 0 20px;font-size:14px;font-weight:700;color:#7c3aed\">Anabasis</p>\
+         <p style=\"margin:0 0 20px;font-size:14px;font-weight:700;color:#6a3df0\">Anabasis</p>\
          <h1 style=\"margin:0 0 10px;font-size:22px;line-height:1.25;color:#1a1328\">{title}</h1>\
          {body}\
          <p style=\"margin:0;font-size:13px;line-height:1.5;color:#6b6480\">{footer}</p>\
@@ -345,11 +430,11 @@ mod tests {
     }
 
     #[test]
-    fn login_code_shows_the_code_in_the_subject_in_both_languages() {
-        let en = login_code("a@b.gr", "012345", Lang::En);
+    fn the_code_is_in_the_subject_in_both_languages() {
+        let en = code("a@b.gr", "012345", CodeFor::SignIn, Lang::En);
         assert_eq!(en.subject, "012 345 is your Anabasis code");
         assert!(en.text.contains("012 345") && en.html.contains("012 345"));
-        let el = login_code("a@b.gr", "012345", Lang::El);
+        let el = code("a@b.gr", "012345", CodeFor::SignIn, Lang::El);
         assert!(el.subject.starts_with("012 345") && el.text.contains("10 λεπτά"));
     }
 

@@ -87,7 +87,7 @@ async fn incomplete_statements_are_refused() {
         statement("", "anna@example.com"),
         statement("www.example/win", "anna@example.com"),
         statement("Άννα Παπά", "not-an-email"),
-        json!({ "name": "Άννα Παπά", "email": "anna@example.com", "plan": "yearly" }),
+        json!({ "name": "Άννα Παπά", "email": "anna@example.com", "plan": "weekly" }),
     ] {
         let (status, answer) = withdraw(&app, body).await;
         assert!(status.is_client_error(), "{answer}");

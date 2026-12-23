@@ -513,14 +513,15 @@ pub async fn reports(
 pub struct ReviewRequest {
     /// `reviewed` | `dismissed` — προαιρετικό· default `reviewed`.
     status: Option<String>,
+    /// Αφαίρεσε όνομα, εικόνα και βιογραφικό και κάνε το προφίλ ιδιωτικό.
+    #[serde(default)]
+    clear_profile: bool,
 }
 
-/// POST /api/admin/reports/{id}/review — σημαίνει μια αναφορά ως ελεγμένη.
+/// POST /api/admin/reports/{id}/review — ένας άνθρωπος κοίταξε την αναφορά.
 ///
-/// Idempotent: ξανα-σήμανση μιας ήδη ελεγμένης γράφει ξανά `reviewed_at`/
-/// `reviewer_id` χωρίς σφάλμα. Άγνωστο id → 404. Τα πεδία υπάρχουν ήδη
-/// (`0015_reports.sql`), κανένα migration. Δεν υπάρχει automated moderation —
-/// αυτό καταγράφει ότι ο άνθρωπος admin κοίταξε την αναφορά.
+/// Με `clear_profile` ο χρήστης βλέπει στο προφίλ του τι αφαιρέθηκε, γιατί και πώς
+/// διαφωνεί (DSA, άρθρο 17). Δεύτερη κλήση δεν αλλάζει τίποτα.
 pub async fn review_report(
     State(state): State<AppState>,
     admin: AdminUser,
@@ -543,20 +544,42 @@ pub async fn review_report(
         }
     };
 
-    // UPDATE ... WHERE id = ? → rows_affected == 0 σημαίνει άγνωστο id, χωρίς
-    // ξεχωριστό SELECT (ένα round-trip, ίδιο αποτέλεσμα).
-    let result =
-        sqlx::query("UPDATE reports SET status = ?, reviewed_at = ?, reviewer_id = ? WHERE id = ?")
-            .bind(status)
-            .bind(crate::util::now_iso())
-            .bind(&admin.0.account_id)
-            .bind(&id)
-            .execute(&state.pool)
-            .await?;
-
-    if result.rows_affected() == 0 {
-        return Err(AppError::not_found());
+    if body.clear_profile && status == "dismissed" {
+        return Err(AppError::bad_request(
+            "invalid_status",
+            "Μια αναφορά που απορρίπτεται δεν αλλάζει το προφίλ.",
+        ));
     }
+
+    let at = crate::util::now_iso();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let report: Option<(String, String)> = sqlx::query_as(
+        "UPDATE reports SET status = ?, reviewed_at = ?, reviewer_id = ? WHERE id = ?
+         RETURNING target_account_id, reason",
+    )
+    .bind(status)
+    .bind(&at)
+    .bind(&admin.0.account_id)
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((target, reason)) = report else {
+        return Err(AppError::not_found());
+    };
+    if body.clear_profile {
+        sqlx::query(
+            "UPDATE accounts SET display_name = NULL, search_name = NULL, bio = NULL, avatar_url = NULL,
+                    avatar_token = NULL, username = NULL, share_profile = 0,
+                    moderated_at = ?, moderated_reason = ?
+             WHERE id = ?",
+        )
+        .bind(&at)
+        .bind(&reason)
+        .bind(&target)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }

@@ -90,6 +90,9 @@ pub struct Subscription {
     pub status: String,
     pub customer: Option<String>,
     pub account_id: Option<String>,
+    /// Το πακέτο της αρχικής αγοράς.
+    pub plan: Option<String>,
+    pub price_id: Option<String>,
     pub ends: bool,
     pub period_end: Option<i64>,
     /// Η τρέχουσα περίοδος έχει όντως πληρωθεί (ή είναι δοκιμή του Stripe).
@@ -112,6 +115,8 @@ impl Subscription {
             status: status.to_string(),
             customer: id_of(&value["customer"]).map(str::to_string),
             account_id: value["metadata"]["account_id"].as_str().map(str::to_string),
+            plan: value["metadata"]["plan"].as_str().map(str::to_string),
+            price_id: id_of(&value["items"]["data"][0]["price"]).map(str::to_string),
             ends: value["cancel_at_period_end"].as_bool() == Some(true)
                 || value["cancel_at"].is_i64(),
             period_end,

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use anabasis_api::access::AccessPolicy;
+use anabasis_api::access::{AccessPolicy, PlansFrom};
 use anabasis_api::app::{build_state, router, AppState, EmailConfig, GoogleOAuthConfig};
 use anabasis_api::billing::{BillingConfig, PlanConfig, PlanKind};
 use anabasis_api::mail::Mail;
@@ -99,6 +99,18 @@ pub async fn call(
     token: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    call_in(app, method, uri, token, None, body).await
+}
+
+/// Σαν την `call`, από εφαρμογή που είναι στη γλώσσα `lang`.
+pub async fn call_in(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    lang: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let mut builder = Request::builder()
         .method(method)
         .uri(uri)
@@ -106,6 +118,9 @@ pub async fn call(
         .header("content-type", "application/json");
     if let Some(t) = token {
         builder = builder.header("authorization", format!("Bearer {t}"));
+    }
+    if let Some(lang) = lang {
+        builder = builder.header("accept-language", lang);
     }
     let body_bytes = body
         .map(|v| serde_json::to_vec(&v).unwrap())
@@ -200,6 +215,7 @@ pub struct StripeCall {
 pub struct StripeWorld {
     pub subscriptions: HashMap<String, Value>,
     pub invoices: HashMap<String, Value>,
+    pub prices: HashMap<String, Value>,
     pub calls: Vec<StripeCall>,
     /// Όσο είναι `true`, κάθε αίτημα αποτυγχάνει με 500.
     pub down: bool,
@@ -284,6 +300,10 @@ async fn stripe_api(
             Json(json!({ "id": "session_1", "url": format!("https://stripe.test/{kind}") }))
                 .into_response()
         }
+        ("GET", "prices") => match world.prices.get(id) {
+            Some(price) => Json(price.clone()).into_response(),
+            None => missing(),
+        },
         ("GET", "subscriptions") => match world.subscriptions.get(id) {
             Some(subscription) => Json(subscription.clone()).into_response(),
             None => missing(),
@@ -307,38 +327,30 @@ async fn stripe_api(
 pub async fn test_app_with_billing() -> (Router, AppState, FakeStripe, tempfile::TempDir) {
     let (mut state, dir) = test_state(Some("admin@example.com"), None, None, None).await;
     let stripe = FakeStripe::default();
-    let plan = |id: &str, kind, amount, label: &str, days| PlanConfig {
+    let plan = |id: &str, kind, amount| PlanConfig {
         id: id.into(),
         price_id: format!("price_{id}"),
         kind,
         amount,
-        price_label: label.into(),
-        days,
     };
     state.billing = Some(BillingConfig {
         secret_key: "sk_test".into(),
         webhook_secret: "whsec_test".into(),
         public_url: "https://anabasis.test".into(),
         plans: vec![
-            plan(
-                "monthly",
-                PlanKind::Subscription,
-                299,
-                "€2.99 / month",
-                Some(31),
-            ),
-            plan("founding", PlanKind::Lifetime, 1499, "€14.99 once", None),
-            plan("standard", PlanKind::Lifetime, 2999, "€29.99 once", None),
+            plan("monthly", PlanKind::Subscription, 299),
+            plan("yearly", PlanKind::Subscription, 1999),
+            plan("founding", PlanKind::Lifetime, 1499),
+            plan("standard", PlanKind::Lifetime, 2999),
         ],
-        legacy_days: 60,
         founding_limit: 250,
-        price_label: Some("€7 / 60 days".into()),
         managed_payments: false,
         api_base: stripe.serve().await,
     });
     state.access = AccessPolicy {
         require_plan: true,
         trial_days: 14,
+        plans_from: PlansFrom::Always,
     };
     (router(state.clone()), state, stripe, dir)
 }

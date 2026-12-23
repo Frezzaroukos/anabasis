@@ -23,6 +23,7 @@ const MAX_EMAILS_PER_DAY: i64 = 100;
 #[serde(rename_all = "lowercase")]
 pub enum Purchase {
     Monthly,
+    Yearly,
     Lifetime,
 }
 
@@ -30,6 +31,7 @@ impl Purchase {
     fn as_str(self) -> &'static str {
         match self {
             Self::Monthly => "monthly",
+            Self::Yearly => "yearly",
             Self::Lifetime => "lifetime",
         }
     }

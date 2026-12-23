@@ -12,5 +12,6 @@ pub mod oauth;
 pub mod social;
 pub mod stripe;
 pub mod sync;
+pub mod trial_notice;
 pub mod util;
 pub mod withdrawal;

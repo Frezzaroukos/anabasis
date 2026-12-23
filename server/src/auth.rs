@@ -19,6 +19,7 @@ use crate::billing;
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::mail::{self, Lang};
+use crate::social::AvatarToken;
 use crate::util::{constant_time_eq, format_iso, iso_in, now, now_iso, parse_iso};
 
 const SESSION_LIFETIME: TimeDuration = TimeDuration::days(90);
@@ -228,6 +229,11 @@ pub struct AuthResponse {
 pub struct AccountView {
     id: String,
     email: String,
+    username: Option<String>,
+    display_name: Option<String>,
+    avatar_url: Option<String>,
+    /// Αιτήματα φιλίας που περιμένουν απάντηση.
+    friend_requests: i64,
     role: String,
     created_at: String,
     last_sync_at: Option<String>,
@@ -245,6 +251,7 @@ pub struct AccountView {
 
 #[derive(Serialize)]
 struct SubscriptionView {
+    plan: String,
     status: String,
     cancel_at_period_end: bool,
     current_period_end: Option<String>,
@@ -254,6 +261,11 @@ struct SubscriptionView {
 struct AccountRow {
     id: String,
     email: String,
+    username: Option<String>,
+    display_name: Option<String>,
+    #[sqlx(try_from = "AvatarToken")]
+    avatar_url: Option<String>,
+    friend_requests: i64,
     role: String,
     created_at: String,
     last_sync_at: Option<String>,
@@ -264,6 +276,7 @@ struct AccountRow {
     plan_source: Option<String>,
     stripe_customer_id: Option<String>,
     sub_status: Option<String>,
+    sub_plan: Option<String>,
     sub_cancels: Option<bool>,
     sub_period_end: Option<String>,
 }
@@ -285,7 +298,11 @@ pub(crate) async fn find_account(
     let row = sqlx::query_as::<_, AccountRow>(
         "SELECT a.id, a.email, a.role, a.created_at, a.last_sync_at, a.auth_provider,
                 a.password_set, a.plan, a.plan_expires_at, a.plan_source, a.stripe_customer_id,
-                s.status AS sub_status, s.cancel_at_period_end AS sub_cancels,
+                a.username, a.display_name, a.avatar_token AS avatar_url,
+                (SELECT COUNT(*) FROM friendships f JOIN accounts r ON r.id = f.requester_id
+                 WHERE f.addressee_id = a.id AND f.status = 'pending' AND r.disabled = 0)
+                    AS friend_requests,
+                s.status AS sub_status, s.plan AS sub_plan, s.cancel_at_period_end AS sub_cancels,
                 s.current_period_end AS sub_period_end
          FROM accounts a
          LEFT JOIN billing_subscriptions s ON s.subscription_id = (
@@ -325,14 +342,22 @@ pub(crate) async fn find_account(
     Ok(Some(AccountView {
         plan_active: plan_is_active(&row.plan, row.plan_expires_at.as_deref()),
         has_billing: row.stripe_customer_id.is_some() || row.sub_status.is_some(),
-        subscription: row.sub_status.map(|status| SubscriptionView {
-            status,
-            cancel_at_period_end: cancels,
-            current_period_end: row.sub_period_end,
-        }),
+        subscription: row
+            .sub_status
+            .zip(row.sub_plan)
+            .map(|(status, plan)| SubscriptionView {
+                plan,
+                status,
+                cancel_at_period_end: cancels,
+                current_period_end: row.sub_period_end,
+            }),
         access,
         id: row.id,
         email: row.email,
+        username: row.username,
+        display_name: row.display_name,
+        avatar_url: row.avatar_url,
+        friend_requests: row.friend_requests,
         role: row.role,
         created_at: row.created_at,
         last_sync_at: row.last_sync_at,
@@ -849,10 +874,23 @@ pub async fn redeem_code(
     Ok(Json(load_account(&state, &user.account_id).await?))
 }
 
+/// Η εφαρμογή το ζητά σε κάθε άνοιγμα, άρα εδώ μαθαίνουμε και τη γλώσσα της.
 pub async fn me(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: HeaderMap,
 ) -> Result<Json<AccountView>, AppError> {
+    let language = headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .filter(|language| matches!(*language, "el" | "en"));
+    if let Some(language) = language {
+        sqlx::query("UPDATE accounts SET lang = ?1 WHERE id = ?2 AND lang IS NOT ?1")
+            .bind(language)
+            .bind(&auth.account_id)
+            .execute(&state.pool)
+            .await?;
+    }
     Ok(Json(load_account(&state, &auth.account_id).await?))
 }
 
@@ -868,26 +906,18 @@ pub async fn change_password(
     AppJson(body): AppJson<ChangePasswordRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     check_new_password(&body.new_password)?;
-    // Και ο τωρινός περνά από argon2, άρα έχει το ίδιο όριο.
-    if body.current_password.len() > MAX_PASSWORD_LEN {
-        return Err(AppError::wrong_password());
-    }
 
-    let (current_hash, password_set): (String, bool) =
-        sqlx::query_as("SELECT password_hash, password_set FROM accounts WHERE id = ?")
-            .bind(&auth.account_id)
-            .fetch_one(&state.pool)
-            .await?;
-
+    let password_set: bool = sqlx::query_scalar("SELECT password_set FROM accounts WHERE id = ?")
+        .bind(&auth.account_id)
+        .fetch_one(&state.pool)
+        .await?;
     if !password_set {
         return Err(AppError::bad_request(
             "password_not_set",
             "Ο λογαριασμός δεν έχει κωδικό ακόμα — όρισε έναν πρώτα.",
         ));
     }
-    if !verify_password(&body.current_password, &current_hash).await? {
-        return Err(AppError::wrong_password());
-    }
+    confirm_password(&state, &auth.account_id, &body.current_password).await?;
 
     let new_hash = hash_password(&body.new_password).await?;
     sqlx::query("UPDATE accounts SET password_hash = ?, password_set = 1 WHERE id = ?")
@@ -904,6 +934,28 @@ pub async fn change_password(
         .await?;
 
     Ok(Json(serde_json::json!({})))
+}
+
+/// Επιβεβαιώνει ότι το κάνει ο ίδιος και όχι κάποιος που βρήκε ανοιχτή τη συσκευή του.
+/// Λογαριασμός χωρίς κωδικό δεν έχει τι να επιβεβαιώσει.
+pub(crate) async fn confirm_password(
+    state: &AppState,
+    account_id: &str,
+    password: &str,
+) -> Result<(), AppError> {
+    let (hash, password_set): (String, bool) =
+        sqlx::query_as("SELECT password_hash, password_set FROM accounts WHERE id = ?")
+            .bind(account_id)
+            .fetch_one(&state.pool)
+            .await?;
+    // Και αυτός περνά από argon2, άρα έχει το ίδιο όριο μήκους.
+    let confirmed = !password_set
+        || (password.len() <= MAX_PASSWORD_LEN && verify_password(password, &hash).await?);
+    if confirmed {
+        Ok(())
+    } else {
+        Err(AppError::wrong_password())
+    }
 }
 
 #[derive(Deserialize)]

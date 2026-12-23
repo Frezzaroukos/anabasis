@@ -300,6 +300,7 @@ pub fn router(state: AppState) -> Router {
     // δικαιώματα έχει δικό του, σφιχτό όριο.
     let mail_routes = Router::new()
         .route("/email/start", post(email_code::start))
+        .route("/email/change/start", post(email_code::change_start))
         .route(
             "/password/reset/request",
             post(auth::password_reset_request),
@@ -324,6 +325,7 @@ pub fn router(state: AppState) -> Router {
         .route("/sessions", get(auth::sessions))
         .route("/sessions/{id}/revoke", post(auth::revoke_session))
         .route("/email/verify", post(email_code::verify))
+        .route("/email/change/verify", post(email_code::change_verify))
         .route("/oauth/providers", get(oauth::providers))
         .route("/oauth/google/start", get(oauth::google_start))
         .route("/oauth/google/callback", get(oauth::google_callback))
@@ -337,27 +339,28 @@ pub fn router(state: AppState) -> Router {
         .route("/pull", post(sync::pull))
         .layer(limit!(state, 120, Duration::from_millis(500)));
 
-    // Avatars are fetched by <img> for every leaderboard row, so they must not
-    // share the 60/min social governor. Tokens are unguessable and immutable.
+    // Μία λίστα φίλων ζητά πολλές εικόνες μαζί: έχουν δικό τους, χαλαρό όριο.
     let avatar_routes = Router::new()
         .route("/api/social/avatar/{token}", get(social::avatar))
         .layer(limit!(state, 300, secs(1)));
 
-    // Social: πιο σφιχτό rate-limit (60/min) — το send_request είναι το κύριο
-    // enumeration surface· uniform not-found + αυτό το όριο το καλύπτουν.
+    // Το όριο εδώ κάνει ασύμφορο να ψάξει κανείς ποια ονόματα υπάρχουν.
     let social_routes = Router::new()
         .route("/me", get(social::me))
         .route("/profile", post(social::update_profile))
         .route("/stats", post(social::publish_stats))
         .route("/friends", get(social::friends))
         .route("/friends/{id}/remove", post(social::remove_friend))
-        .route(
-            "/requests",
-            get(social::requests).post(social::send_request),
-        )
+        .route("/requests", post(social::send_request))
         .route("/requests/{id}/accept", post(social::accept_request))
+        .route("/invite", get(social::invite))
+        .route("/invite/reset", post(social::reset_invite))
+        .route("/invite/{token}/accept", post(social::accept_invite))
+        .route("/public/invite/{token}", get(social::invite_preview))
+        .route("/blocks", get(social::blocked))
+        .route("/blocks/{id}", post(social::block))
+        .route("/blocks/{id}/remove", post(social::unblock))
         .route("/report", post(social::report))
-        .route("/leaderboard", get(social::leaderboard))
         .route("/search", get(social::search))
         .route("/user/{username}", get(social::public_profile))
         .route(

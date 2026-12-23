@@ -2,8 +2,10 @@
 
 mod common;
 
+use anabasis_api::access::PlansFrom;
 use anabasis_api::app::router;
-use anabasis_api::util::{now, parse_iso};
+use anabasis_api::trial_notice;
+use anabasis_api::util::{format_iso, now, parse_iso};
 use axum::http::StatusCode;
 use axum::Router;
 use common::*;
@@ -108,12 +110,197 @@ async fn config_lists_the_plans_and_the_trial() {
     assert_eq!(config["enabled"], true);
     assert_eq!(config["trial_days"], 14);
     let ids: Vec<_> = config["plans"].as_array().unwrap().iter().collect();
-    assert_eq!(ids.len(), 3);
-    assert_eq!(ids[0]["id"], "monthly");
+    let names: Vec<_> = ids
+        .iter()
+        .map(|plan| plan["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["monthly", "yearly", "founding", "standard"]);
     assert_eq!(ids[0]["kind"], "subscription");
-    assert_eq!(ids[1]["id"], "founding");
-    assert_eq!(ids[1]["remaining"], 250);
-    assert_eq!(ids[2]["amount"], 2999);
+    assert_eq!(ids[1]["kind"], "subscription");
+    assert_eq!(ids[2]["remaining"], 250);
+    assert_eq!(ids[3]["amount"], 2999);
+    assert_eq!(config["opens_at"], Value::Null);
+}
+
+/// Η εφαρμογή δεν γράφει ποτέ άλλο ποσό από αυτό που θα χρεωθεί.
+#[tokio::test]
+async fn amounts_come_from_stripe_and_wrong_prices_are_not_sold() {
+    let (_, state, stripe, _dir) = test_app_with_billing().await;
+    let price = |amount: i64, interval: Option<&str>| {
+        let recurring = interval.map(|interval| json!({ "interval": interval }));
+        json!({ "active": true, "currency": "eur", "unit_amount": amount, "recurring": recurring })
+    };
+    let check = || async {
+        let mut billing = state.billing.clone().unwrap();
+        billing.check_prices(&state).await;
+        let plans = billing.plans.into_iter();
+        plans.map(|p| (p.id, p.amount)).collect::<Vec<_>>()
+    };
+    let set = |name: &str, value: Value| {
+        let mut world = stripe.0.lock().unwrap();
+        world.prices.insert(format!("price_{name}"), value);
+    };
+    set("monthly", price(499, Some("month")));
+    set("yearly", price(2999, Some("year")));
+    set("founding", price(4999, None));
+    let expected = [("monthly", 499), ("yearly", 2999), ("founding", 4999)];
+    let expected = expected.map(|(id, amount)| (id.to_string(), amount));
+    assert_eq!(
+        check().await,
+        expected,
+        "το standard δεν υπάρχει στο Stripe"
+    );
+
+    let mut dollars = price(499, Some("month"));
+    dollars["currency"] = json!("usd");
+    let mut archived = price(499, Some("month"));
+    archived["active"] = json!(false);
+    for wrong in [
+        dollars,
+        archived,
+        price(499, Some("year")),
+        price(499, None),
+    ] {
+        set("monthly", wrong);
+        assert_eq!(check().await, expected[1..]);
+    }
+
+    stripe.set_down(true);
+    let kept = check().await;
+    assert_eq!(kept.len(), 4, "χωρίς απάντηση κρατά ό,τι ορίστηκε");
+    assert_eq!(kept[0].1, 299);
+}
+
+#[tokio::test]
+async fn nothing_is_sold_before_the_plans_open() {
+    let (_, mut state, stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = {
+        let app = router(state.clone());
+        new_account(&app, "early@example.com").await
+    };
+    age_account(&state, &id, 200).await;
+
+    let opening = now() + time::Duration::days(10);
+    for (plans_from, opens_at) in [
+        (PlansFrom::Date(opening), json!(format_iso(opening))),
+        (PlansFrom::Later, Value::Null),
+    ] {
+        state.access.plans_from = plans_from;
+        let app = router(state.clone());
+        let (_, config) = call(&app, "GET", "/api/billing/config", None, None).await;
+        assert_eq!(config["enabled"], false);
+        assert_eq!(config["opens_at"], opens_at);
+        assert_eq!(
+            config["plans"].as_array().unwrap().len(),
+            4,
+            "οι τιμές φαίνονται"
+        );
+        let (status, body) = checkout(&app, &token, "yearly").await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"], "payments_closed");
+        assert_eq!(me(&app, &token).await["access"]["level"], "open");
+    }
+    assert!(stripe.calls("POST", "checkout/sessions").is_empty());
+
+    // Τη μέρα που ανοίγουν αρχίζει η δοκιμή και για τους παλιούς.
+    state.access.plans_from = PlansFrom::Date(now() - time::Duration::days(1));
+    let app = router(state.clone());
+    let access = me(&app, &token).await["access"].clone();
+    assert_eq!(access["level"], "trial");
+    let left = unix(&access["until"]) - now().unix_timestamp();
+    assert!((12 * DAY..=13 * DAY).contains(&left), "{left}");
+    assert_eq!(checkout(&app, &token, "yearly").await.0, StatusCode::OK);
+}
+
+/// Ποιο πακέτο έχει το ξέρει η τιμή, ακόμα κι αν άλλαξε μέσα από τη σελίδα του Stripe.
+#[tokio::test]
+async fn the_yearly_plan_is_recognised_from_its_price() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = subscriber(&app, &state, &stripe).await;
+    assert_eq!(me(&app, &token).await["subscription"]["plan"], "monthly");
+
+    let mut changed = subscription(&id, "active", "paid", in_days(365));
+    changed["metadata"]["plan"] = json!("monthly");
+    changed["items"]["data"][0]["price"] = json!({ "id": "price_yearly" });
+    stripe.set_subscription("sub_1", changed);
+    let invoice = paid_invoice("in_2", "pi_2");
+    stripe_event(&app, "evt_paid_2", "invoice.paid", invoice).await;
+    let account = me(&app, &token).await;
+    assert_eq!(account["subscription"]["plan"], "yearly");
+    assert!(unix(&account["plan_expires_at"]) > in_days(360));
+    let booked: Vec<String> = sqlx::query_scalar(
+        "SELECT plan FROM billing_events WHERE payment_intent IS NOT NULL ORDER BY created_at, rowid",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(booked, ["monthly", "yearly"]);
+
+    // Χωρίς γνωστή τιμή μετρά το όνομα της αγοράς, αλλιώς το μηνιαίο.
+    for (metadata, expected) in [(json!("yearly"), "yearly"), (json!("gone"), "monthly")] {
+        let mut other = subscription(&id, "active", "paid", in_days(365));
+        other["metadata"]["plan"] = metadata;
+        stripe.set_subscription("sub_1", other);
+        let event = json!({ "id": "sub_1" });
+        let kind = "customer.subscription.updated";
+        stripe_event(&app, &format!("evt_{expected}"), kind, event).await;
+        assert_eq!(me(&app, &token).await["subscription"]["plan"], expected);
+    }
+}
+
+#[tokio::test]
+async fn the_trial_reminder_is_sent_once_and_only_when_it_helps() {
+    let (app, mut state, _stripe, _dir) = test_app_with_billing().await;
+    state.email = Some(email_config());
+    state.outbox = Some(Default::default());
+    // Μέρες από την εγγραφή → δοκιμή 14 ημερών, ειδοποίηση στις 3 τελευταίες.
+    for (name, days) in [
+        ("fresh", 5),
+        ("ending", 12),
+        ("over", 20),
+        ("payer", 12),
+        ("gone", 12),
+    ] {
+        let (token, id) = new_account(&app, &format!("{name}@example.com")).await;
+        age_account(&state, &id, days).await;
+        call_in(&app, "GET", "/api/me", Some(&token), Some("el"), None).await;
+    }
+    for change in [
+        "UPDATE accounts SET plan = 'pro', plan_expires_at = NULL WHERE email = 'payer@example.com'",
+        "UPDATE accounts SET disabled = 1 WHERE email = 'gone@example.com'",
+        "UPDATE accounts SET email_verified_at = created_at",
+    ] {
+        sqlx::query(change).execute(&state.pool).await.unwrap();
+    }
+
+    assert_eq!(trial_notice::send_due(&state).await.unwrap(), 1);
+    let mail = sent_mail(&state).pop().unwrap();
+    assert_eq!(mail.to, "ending@example.com");
+    assert!(
+        mail.subject
+            .starts_with("Οι δωρεάν μέρες σου τελειώνουν στις"),
+        "{}",
+        mail.subject
+    );
+    assert!(mail.text.contains("https://anabasis.axonos.dev/plans"));
+    assert_eq!(trial_notice::send_due(&state).await.unwrap(), 0, "μία φορά");
+
+    sqlx::query("UPDATE accounts SET trial_notice_at = NULL")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let mut quiet = state.clone();
+    quiet.access.plans_from = PlansFrom::Later;
+    assert_eq!(trial_notice::send_due(&quiet).await.unwrap(), 0);
+    let mut open = state.clone();
+    open.access.require_plan = false;
+    assert_eq!(trial_notice::send_due(&open).await.unwrap(), 0);
+
+    // Αν το email δεν φύγει, ξαναδοκιμάζει την επόμενη ώρα.
+    let mut broken = state.clone();
+    broken.outbox = None;
+    assert_eq!(trial_notice::send_due(&broken).await.unwrap(), 0);
+    assert_eq!(trial_notice::send_due(&state).await.unwrap(), 1);
 }
 
 #[tokio::test]
@@ -475,7 +662,7 @@ async fn refunding_an_old_purchase_does_not_touch_a_newer_one() {
     let kind = "checkout.session.completed";
     let remaining = || async {
         let (_, config) = call(&app, "GET", "/api/billing/config", None, None).await;
-        config["plans"][1]["remaining"].as_i64().unwrap()
+        config["plans"][2]["remaining"].as_i64().unwrap()
     };
     let founding = lifetime_checkout(&id, "founding", 1499);
     stripe_event(&app, "evt_1", kind, founding).await;
@@ -530,20 +717,26 @@ async fn closing_an_account_as_admin_also_stops_the_charges() {
 #[tokio::test]
 async fn the_same_event_counts_once_and_forged_events_never() {
     let (app, _state, _stripe, _dir) = test_app_with_billing().await;
-    let (token, id) = new_account(&app, "legacy@example.com").await;
-    let session = json!({
-        "id": "cs_legacy", "client_reference_id": id, "payment_status": "paid",
-        "amount_total": 700, "currency": "eur", "metadata": { "days": "60" }
-    });
+    let (token, id) = new_account(&app, "once@example.com").await;
     let kind = "checkout.session.completed";
-    assert_eq!(
-        stripe_event(&app, "evt_1", kind, session.clone()).await,
-        StatusCode::OK
-    );
-    let first = me(&app, &token).await["plan_expires_at"].clone();
-    assert!((unix(&first) - in_days(60)).abs() < 60);
-    stripe_event(&app, "evt_1", kind, session).await;
-    assert_eq!(me(&app, &token).await["plan_expires_at"], first);
+    let sold = || async {
+        let (_, config) = call(&app, "GET", "/api/billing/config", None, None).await;
+        250 - config["plans"][2]["remaining"].as_i64().unwrap()
+    };
+
+    // Κάτι άλλο που πουλιέται από τον ίδιο λογαριασμό Stripe δεν δίνει πρόσβαση.
+    let other = lifetime_checkout(&id, "poster", 700);
+    let status = stripe_event(&app, "evt_0", kind, other).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me(&app, &token).await["plan"], "free");
+
+    for _ in 0..2 {
+        let bought = lifetime_checkout(&id, "founding", 1499);
+        let status = stripe_event(&app, "evt_1", kind, bought).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(me(&app, &token).await["access"]["level"], "lifetime");
+        assert_eq!(sold().await, 1);
+    }
 
     let forged = br#"{"id":"evt_2","type":"checkout.session.completed"}"#;
     let timestamp = now().unix_timestamp();

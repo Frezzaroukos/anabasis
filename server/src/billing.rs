@@ -1,4 +1,4 @@
-//! Πληρωμές με Stripe: μηνιαία συνδρομή και αγορά για πάντα.
+//! Πληρωμές με Stripe: μηνιαία ή ετήσια συνδρομή και αγορά για πάντα.
 //!
 //! Ανενεργό χωρίς `ANABASIS_STRIPE_SECRET_KEY`, `ANABASIS_STRIPE_WEBHOOK_SECRET` και
 //! τουλάχιστον μία τιμή. Πρόσβαση δίνει μόνο το webhook, ποτέ η επιστροφή του
@@ -31,11 +31,20 @@ type HmacSha256 = Hmac<Sha256>;
 /// Όριο του Stripe για ημερομηνία πρώτης χρέωσης στο Checkout, με λίγο περιθώριο.
 const MIN_TRIAL_AHEAD: TimeDuration = TimeDuration::hours(49);
 
-const DEFAULT_MONTHLY_DAYS: i64 = 31;
 const DEFAULT_FOUNDING_LIMIT: i64 = 250;
 const FOUNDING_ID: &str = "founding";
 const MONTHLY_ID: &str = "monthly";
+const YEARLY_ID: &str = "yearly";
 const STANDARD_ID: &str = "standard";
+
+/// Τα πακέτα με τη σειρά που φαίνονται. Πωλείται όποιο έχει τιμή στο Stripe
+/// (`ANABASIS_STRIPE_PRICE_<ΟΝΟΜΑ>`).
+const PLANS: [(&str, PlanKind, i64); 4] = [
+    (MONTHLY_ID, PlanKind::Subscription, 499),
+    (YEARLY_ID, PlanKind::Subscription, 2999),
+    (FOUNDING_ID, PlanKind::Lifetime, 4999),
+    (STANDARD_ID, PlanKind::Lifetime, 9999),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanKind {
@@ -59,9 +68,8 @@ pub struct PlanConfig {
     pub id: String,
     pub price_id: String,
     pub kind: PlanKind,
+    /// Σε λεπτά του ευρώ. Το επιβεβαιώνει το Stripe στην εκκίνηση (`check_prices`).
     pub amount: i64,
-    pub price_label: String,
-    pub days: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -70,9 +78,7 @@ pub struct BillingConfig {
     pub webhook_secret: String,
     pub public_url: String,
     pub plans: Vec<PlanConfig>,
-    pub legacy_days: i64,
     pub founding_limit: i64,
-    pub price_label: Option<String>,
     /// Το Stripe ως έμπορος (merchant of record): αποδίδει εκείνο τον ΦΠΑ κάθε
     /// χώρας. Θέλει πρώτα ενεργοποίηση και έγκριση στο Dashboard.
     pub managed_payments: bool,
@@ -88,62 +94,30 @@ impl BillingConfig {
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty())
         };
-        let amount = |key: &str, default: i64| -> i64 {
-            pick(key)
-                .and_then(|v| v.parse::<i64>().ok())
-                .unwrap_or(default)
-                .clamp(1, 1_000_000)
-        };
-
         let secret_key = pick("ANABASIS_STRIPE_SECRET_KEY")?;
         let webhook_secret = pick("ANABASIS_STRIPE_WEBHOOK_SECRET")?;
         let public_url =
             pick("ANABASIS_PUBLIC_URL").unwrap_or_else(|| "https://anabasis.axonos.dev".into());
-        let legacy_days = pick("ANABASIS_STRIPE_DAYS")
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(DEFAULT_MONTHLY_DAYS)
-            .clamp(1, 3650);
         let founding_limit = pick("ANABASIS_STRIPE_FOUNDING_LIMIT")
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(DEFAULT_FOUNDING_LIMIT)
             .clamp(1, 10_000);
 
-        let mut plans = Vec::new();
-        if let Some(price_id) =
-            pick("ANABASIS_STRIPE_PRICE_MONTHLY").or_else(|| pick("ANABASIS_STRIPE_PRICE_ID"))
-        {
-            plans.push(PlanConfig {
-                id: MONTHLY_ID.into(),
-                price_id,
-                kind: PlanKind::Subscription,
-                amount: amount("ANABASIS_STRIPE_AMOUNT_MONTHLY", 1099),
-                price_label: pick("ANABASIS_STRIPE_LABEL_MONTHLY")
-                    .unwrap_or_else(|| "€10.99 / month".into()),
-                days: Some(DEFAULT_MONTHLY_DAYS),
-            });
-        }
-        if let Some(price_id) = pick("ANABASIS_STRIPE_PRICE_FOUNDING") {
-            plans.push(PlanConfig {
-                id: FOUNDING_ID.into(),
-                price_id,
-                kind: PlanKind::Lifetime,
-                amount: amount("ANABASIS_STRIPE_AMOUNT_FOUNDING", 4999),
-                price_label: pick("ANABASIS_STRIPE_LABEL_FOUNDING")
-                    .unwrap_or_else(|| "€49.99 once".into()),
-                days: None,
-            });
-        }
-        if let Some(price_id) = pick("ANABASIS_STRIPE_PRICE_STANDARD") {
-            plans.push(PlanConfig {
-                id: STANDARD_ID.into(),
-                price_id,
-                kind: PlanKind::Lifetime,
-                amount: amount("ANABASIS_STRIPE_AMOUNT_STANDARD", 9999),
-                price_label: pick("ANABASIS_STRIPE_LABEL_STANDARD")
-                    .unwrap_or_else(|| "€99.99 once".into()),
-                days: None,
-            });
-        }
+        let plans: Vec<PlanConfig> = PLANS
+            .iter()
+            .filter_map(|&(id, kind, default_amount)| {
+                let name = id.to_uppercase();
+                Some(PlanConfig {
+                    id: id.into(),
+                    price_id: pick(&format!("ANABASIS_STRIPE_PRICE_{name}"))?,
+                    kind,
+                    amount: pick(&format!("ANABASIS_STRIPE_AMOUNT_{name}"))
+                        .and_then(|v| v.parse::<i64>().ok())
+                        .filter(|amount| (1..=1_000_000).contains(amount))
+                        .unwrap_or(default_amount),
+                })
+            })
+            .collect();
         if plans.is_empty() {
             return None;
         }
@@ -153,16 +127,68 @@ impl BillingConfig {
             webhook_secret,
             public_url,
             plans,
-            legacy_days,
             founding_limit,
-            price_label: pick("ANABASIS_STRIPE_PRICE_LABEL"),
             managed_payments: pick("ANABASIS_STRIPE_MANAGED_PAYMENTS").as_deref() == Some("1"),
             api_base: stripe::API_BASE.into(),
         })
     }
 
+    /// Παίρνει τα ποσά από το ίδιο το Stripe, ώστε αυτό που γράφει η εφαρμογή να είναι
+    /// πάντα αυτό που χρεώνεται. Τιμή που δεν ταιριάζει με το πακέτο της δεν πωλείται.
+    pub async fn check_prices(&mut self, state: &AppState) {
+        let mut checked = Vec::new();
+        for mut plan in std::mem::take(&mut self.plans) {
+            let path = format!("prices/{}", plan.price_id);
+            match stripe::request(state, self, Method::GET, &path, &[]).await {
+                Ok(price) => {
+                    let interval = match plan.id.as_str() {
+                        MONTHLY_ID => json!("month"),
+                        YEARLY_ID => json!("year"),
+                        _ => Value::Null,
+                    };
+                    let amount = price["unit_amount"].as_i64().filter(|_| {
+                        price["active"] == true
+                            && price["currency"] == "eur"
+                            && price["recurring"]["interval"] == interval
+                    });
+                    let Some(amount) = amount else {
+                        tracing::error!(
+                            plan = plan.id,
+                            "stripe price does not fit, not selling it"
+                        );
+                        continue;
+                    };
+                    plan.amount = amount;
+                }
+                Err(err) if err.is_missing() => {
+                    tracing::error!(
+                        plan = plan.id,
+                        "stripe price does not exist, not selling it"
+                    );
+                    continue;
+                }
+                Err(_) => tracing::warn!(plan = plan.id, "stripe price not checked"),
+            }
+            checked.push(plan);
+        }
+        self.plans = checked;
+    }
+
     fn plan(&self, id: &str) -> Option<&PlanConfig> {
         self.plans.iter().find(|plan| plan.id == id)
+    }
+
+    /// Πακέτο μιας συνδρομής. Η τιμή προηγείται: όποιος αλλάξει πακέτο από τη σελίδα
+    /// του Stripe κρατά τα metadata της αρχικής αγοράς.
+    fn plan_of(&self, subscription: &Subscription) -> &str {
+        let by_price = self
+            .plans
+            .iter()
+            .find(|plan| subscription.price_id.as_deref() == Some(&plan.price_id));
+        let by_name = || self.plan(subscription.plan.as_deref()?);
+        by_price
+            .or_else(by_name)
+            .map_or(MONTHLY_ID, |plan| plan.id.as_str())
     }
 }
 
@@ -170,19 +196,18 @@ impl BillingConfig {
 struct PlanResponse {
     id: String,
     kind: &'static str,
-    price_label: String,
     amount: i64,
     currency: &'static str,
-    days: Option<i64>,
     available: bool,
     remaining: Option<i64>,
 }
 
 #[derive(Serialize)]
 pub struct BillingConfigResponse {
+    /// Μπορεί να αγοράσει κάποιος τώρα.
     enabled: bool,
-    price_label: Option<String>,
-    days: i64,
+    /// Πότε ανοίγουν οι συνδρομές· `None` = είναι ανοιχτές ή δεν έχει οριστεί.
+    opens_at: Option<String>,
     plans: Vec<PlanResponse>,
     /// Public campaign cap — the landing counter uses this, not a hardcoded 250.
     founding_limit: i64,
@@ -194,8 +219,7 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
     let Some(cfg) = state.billing.as_ref() else {
         return Json(BillingConfigResponse {
             enabled: false,
-            price_label: None,
-            days: DEFAULT_MONTHLY_DAYS,
+            opens_at: None,
             plans: Vec::new(),
             founding_limit: 0,
             trial_days: state.access.trial_days,
@@ -212,23 +236,18 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
             PlanResponse {
                 id: plan.id.clone(),
                 kind: plan.kind.as_str(),
-                price_label: plan.price_label.clone(),
                 amount: plan.amount,
                 currency: "eur",
-                days: plan.days,
                 available: !is_founding || remaining > 0,
                 remaining: is_founding.then_some(remaining),
             }
         })
         .collect();
 
+    let plans_from = state.access.plans_from;
     Json(BillingConfigResponse {
-        enabled: true,
-        price_label: cfg
-            .price_label
-            .clone()
-            .or_else(|| cfg.plans.first().map(|p| p.price_label.clone())),
-        days: cfg.legacy_days,
+        enabled: plans_from.has_come(now()) && !cfg.plans.is_empty(),
+        opens_at: plans_from.upcoming(now()).map(format_iso),
         plans,
         founding_limit: cfg.founding_limit,
         trial_days: state.access.trial_days,
@@ -266,6 +285,12 @@ pub async fn checkout(
     AppJson(body): AppJson<CheckoutRequest>,
 ) -> Result<Json<HostedPage>, AppError> {
     let cfg = require_config(&state)?;
+    if !state.access.plans_from.has_come(now()) {
+        return Err(AppError::conflict(
+            "payments_closed",
+            "Οι συνδρομές δεν έχουν ανοίξει ακόμα.",
+        ));
+    }
     let plan = cfg
         .plan(body.plan.as_deref().unwrap_or(MONTHLY_ID))
         .ok_or_else(|| AppError::bad_request("unknown_plan", "Άγνωστο πλάνο πληρωμής."))?;
@@ -327,7 +352,6 @@ pub async fn checkout(
         param("line_items[0][quantity]", "1"),
         param("metadata[account_id]", &auth.account_id),
         param("metadata[plan]", &plan.id),
-        param("metadata[days]", plan.days.unwrap_or(0).to_string()),
     ];
     match &customer {
         Some(customer) => params.push(param("customer", customer)),
@@ -547,19 +571,12 @@ async fn checkout_completed(
     ) {
         return Ok(());
     }
-    let plan_id = session["metadata"]["plan"]
+    let Some(plan) = session["metadata"]["plan"]
         .as_str()
-        .filter(|id| !id.is_empty())
-        .unwrap_or("legacy");
-    let grant = if plan_id == FOUNDING_ID || plan_id == STANDARD_ID {
-        Grant::Lifetime
-    } else {
-        let days = session["metadata"]["days"]
-            .as_str()
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(cfg.legacy_days)
-            .clamp(1, 3650);
-        Grant::Until(now() + TimeDuration::days(days))
+        .filter(|plan| [FOUNDING_ID, STANDARD_ID].contains(plan))
+    else {
+        tracing::warn!("paid checkout for something we do not sell");
+        return Ok(());
     };
 
     let payment = Payment {
@@ -568,26 +585,20 @@ async fn checkout_completed(
         reference: session["id"].as_str(),
         amount: session["amount_total"].as_i64(),
         currency: session["currency"].as_str(),
-        plan: plan_id,
-        kind: match grant {
-            Grant::Lifetime => PlanKind::Lifetime,
-            Grant::Until(_) => PlanKind::Subscription,
-        },
+        plan,
+        kind: PlanKind::Lifetime,
         subscription_id: None,
         payment_intent: id_of(&session["payment_intent"]),
     };
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if payment.record(&mut tx).await? {
-        grant.apply(&mut tx, account_id).await?;
+        Grant::Lifetime.apply(&mut tx, account_id).await?;
     }
     tx.commit().await?;
 
-    // Όποιος αγόρασε για πάντα δεν ξαναχρεώνεται μήνα. Αν αποτύχει, το Stripe
-    // ξαναστέλνει το event και συνεχίζει από εδώ.
-    if matches!(grant, Grant::Lifetime) {
-        cancel_all_subscriptions(state, account_id).await?;
-    }
-    Ok(())
+    // Όποιος αγόρασε για πάντα δεν ξαναχρεώνεται. Αν αποτύχει, το Stripe ξαναστέλνει
+    // το event και συνεχίζει από εδώ.
+    cancel_all_subscriptions(state, account_id).await
 }
 
 async fn invoice_paid(
@@ -602,6 +613,11 @@ async fn invoice_paid(
     let Some(account_id) = sync_subscription(state, cfg, subscription_id, None).await? else {
         return Ok(());
     };
+    let plan: String =
+        sqlx::query_scalar("SELECT plan FROM billing_subscriptions WHERE subscription_id = ?")
+            .bind(subscription_id)
+            .fetch_one(&state.pool)
+            .await?;
     let amount = invoice["amount_paid"].as_i64().unwrap_or(0);
     let Some(invoice_id) = invoice["id"].as_str().filter(|_| amount > 0) else {
         return Ok(());
@@ -625,7 +641,7 @@ async fn invoice_paid(
         reference: Some(invoice_id),
         amount: Some(amount),
         currency: invoice["currency"].as_str(),
-        plan: MONTHLY_ID,
+        plan: &plan,
         kind: PlanKind::Subscription,
         subscription_id: Some(subscription_id),
         payment_intent,
@@ -750,10 +766,11 @@ async fn sync_subscription(
     sqlx::query(
         "INSERT INTO billing_subscriptions
          (subscription_id, account_id, status, cancel_at_period_end, current_period_end,
-          created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+          created_at, updated_at, plan)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)
          ON CONFLICT(subscription_id) DO UPDATE SET
            status = excluded.status,
+           plan = excluded.plan,
            cancel_at_period_end = excluded.cancel_at_period_end,
            current_period_end = COALESCE(excluded.current_period_end, current_period_end),
            updated_at = excluded.updated_at",
@@ -764,6 +781,7 @@ async fn sync_subscription(
     .bind(subscription.ends)
     .bind(period_end.map(format_iso))
     .bind(&ts)
+    .bind(cfg.plan_of(&subscription))
     .execute(&mut *tx)
     .await?;
     if let Some(until) = subscription.paid_through().and_then(from_unix) {
@@ -1019,20 +1037,35 @@ mod tests {
     }
 
     #[test]
-    fn resolves_monthly_and_lifetime_plans() {
-        let cfg = BillingConfig::resolve(|key| match key {
-            "ANABASIS_STRIPE_SECRET_KEY" => Some("sk_test".into()),
-            "ANABASIS_STRIPE_WEBHOOK_SECRET" => Some("whsec_test".into()),
-            "ANABASIS_STRIPE_PRICE_MONTHLY" => Some("price_monthly".into()),
-            "ANABASIS_STRIPE_PRICE_FOUNDING" => Some("price_founding".into()),
-            "ANABASIS_STRIPE_PRICE_STANDARD" => Some("price_standard".into()),
-            _ => None,
-        })
+    fn sells_only_what_has_a_price() {
+        let resolve = |keys: &[(&str, &str)]| {
+            BillingConfig::resolve(|key| match key {
+                "ANABASIS_STRIPE_SECRET_KEY" => Some("sk_test".into()),
+                "ANABASIS_STRIPE_WEBHOOK_SECRET" => Some("whsec_test".into()),
+                _ => keys
+                    .iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, v)| v.to_string()),
+            })
+        };
+        assert!(resolve(&[]).is_none());
+        let cfg = resolve(&[
+            ("ANABASIS_STRIPE_PRICE_YEARLY", "price_y"),
+            ("ANABASIS_STRIPE_PRICE_MONTHLY", " price_m "),
+            ("ANABASIS_STRIPE_AMOUNT_MONTHLY", "599"),
+            ("ANABASIS_STRIPE_PRICE_FOUNDING", "price_f"),
+            ("ANABASIS_STRIPE_AMOUNT_FOUNDING", "free"),
+        ])
         .unwrap();
-        assert_eq!(cfg.plans.len(), 3);
-        assert_eq!(cfg.plan(MONTHLY_ID).unwrap().amount, 1099);
-        assert_eq!(cfg.plan(FOUNDING_ID).unwrap().amount, 4999);
-        assert_eq!(cfg.plan(STANDARD_ID).unwrap().amount, 9999);
+        let plans: Vec<_> = cfg
+            .plans
+            .iter()
+            .map(|p| (p.price_id.as_str(), p.amount))
+            .collect();
+        assert_eq!(
+            plans,
+            [("price_m", 599), ("price_y", 2999), ("price_f", 4999)]
+        );
         assert_eq!(cfg.founding_limit, 250);
     }
 }

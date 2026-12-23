@@ -170,6 +170,80 @@ async fn a_failed_send_is_reported_and_leaves_no_code_behind() {
     assert_eq!(left, 0);
 }
 
+/// Λογαριασμός με αποδεδειγμένο email και κωδικό.
+async fn member(app: &Router, state: &AppState, email: &str) -> String {
+    start(app, email).await;
+    let (_, body) = verify(app, email, &last_code(state)).await;
+    let token = body["token"].as_str().unwrap().to_string();
+    let password = Some(json!({ "new_password": PASSWORD }));
+    let uri = "/api/auth/set_password";
+    let (status, _) = call(app, "POST", uri, Some(&token), password).await;
+    assert_eq!(status, StatusCode::OK);
+    token
+}
+
+async fn change_email(app: &Router, token: &str, step: &str, body: Value) -> (StatusCode, Value) {
+    let uri = format!("/api/auth/email/change/{step}");
+    call(app, "POST", &uri, Some(token), Some(body)).await
+}
+
+#[tokio::test]
+async fn the_email_changes_only_after_the_new_address_is_proven() {
+    let (app, state, _dir) = test_app_with_email().await;
+    let token = member(&app, &state, "old@example.com").await;
+    call_in(&app, "GET", "/api/me", Some(&token), Some("el"), None).await;
+    let new = "new@example.com";
+
+    let (_, err) = change_email(&app, &token, "start", json!({ "email": new })).await;
+    assert_eq!(
+        err["error"], "wrong_password",
+        "έχει κωδικό, άρα τον ζητάμε"
+    );
+    let start = json!({ "email": " New@Example.com ", "password": PASSWORD, "lang": "el" });
+    let (status, body) = change_email(&app, &token, "start", start).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mail = sent_mail(&state).pop().unwrap();
+    assert_eq!(mail.to, new);
+    assert!(mail.subject.contains("νέου σου email"), "{}", mail.subject);
+    let code = last_code(&state);
+
+    // Ο κωδικός δεν συνδέει κανέναν και δεν δουλεύει σε άλλον λογαριασμό.
+    let (_, err) = verify(&app, new, &code).await;
+    assert_eq!(err["error"], "expired_code");
+    let stranger = member(&app, &state, "stranger@example.com").await;
+    let proof = |code: &str| json!({ "email": new, "code": code });
+    let (_, err) = change_email(&app, &stranger, "verify", proof(&code)).await;
+    assert_eq!(err["error"], "expired_code");
+    let wrong = wrong_code_for(&code);
+    let (_, err) = change_email(&app, &token, "verify", proof(wrong)).await;
+    assert_eq!(err["error"], "wrong_code");
+    assert_eq!(me(&app, &token).await["email"], "old@example.com");
+
+    let (status, account) = change_email(&app, &token, "verify", proof(&code)).await;
+    assert_eq!(status, StatusCode::OK, "{account}");
+    assert_eq!(account["email"], new);
+    let notice = sent_mail(&state).pop().unwrap();
+    assert_eq!(notice.to, "old@example.com");
+    assert_eq!(notice.subject, "Το email σου στο Anabasis άλλαξε");
+    assert_eq!(login(&app, new, PASSWORD).await.0, StatusCode::OK);
+    let (status, _) = login(&app, "old@example.com", PASSWORD).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_address_with_an_account_cannot_be_taken_over() {
+    let (app, state, _dir) = test_app_with_email().await;
+    let token = member(&app, &state, "me@example.com").await;
+    member(&app, &state, "other@example.com").await;
+    let start = json!({ "email": "other@example.com", "password": PASSWORD });
+    let (status, _) = change_email(&app, &token, "start", start).await;
+    assert_eq!(status, StatusCode::OK, "δεν λέμε αν υπάρχει");
+    let proof = json!({ "email": "other@example.com", "code": last_code(&state) });
+    let (_, err) = change_email(&app, &token, "verify", proof).await;
+    assert_eq!(err["error"], "email_taken");
+    assert_eq!(me(&app, &token).await["email"], "me@example.com");
+}
+
 #[tokio::test]
 async fn bad_addresses_and_missing_smtp_are_refused() {
     let (app, state, _dir) = test_app_with_email().await;
@@ -543,7 +617,7 @@ async fn trial_then_wall_but_never_a_locked_door_to_your_own_data() {
     let (session, id) = new_account(&app, "trial@example.com").await;
     let token = Some(session.as_str());
     let push = |row: &str| Some(workout(&id, row));
-    let board = "/api/social/leaderboard";
+    let board = "/api/social/friends";
 
     let account = me(&app, &session).await;
     assert_eq!(account["access"]["level"], "trial");
