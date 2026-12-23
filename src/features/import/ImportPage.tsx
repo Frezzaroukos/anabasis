@@ -13,6 +13,7 @@ import type { BadRow, ImportedWorkout } from '@/lib/importers/types';
 import { importBodyMetrics } from '@/lib/db/queries';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
+import { formatDay } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
@@ -307,19 +308,19 @@ function DailyPreview({
     <section className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium">
-          {t('import.preview')} · {rows.length} {t('import.days')}
+          {t('import.preview')} · {t('import.days', { count: rows.length })}
         </h2>
         <span className="flex items-center gap-3 text-xs">
           {reviewCount > 0 && (
             <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-3 w-3" />
-              {reviewCount} {t('import.needReview')}
+              {t('import.needReview', { count: reviewCount })}
             </span>
           )}
           {invalidCount > 0 && (
             <span className="flex items-center gap-1 text-destructive">
               <Ban className="h-3 w-3" />
-              {invalidCount} {t('import.invalidDates')}
+              {t('import.invalidDates', { count: invalidCount })}
             </span>
           )}
         </span>
@@ -343,7 +344,9 @@ function DailyPreview({
               className="h-5 w-5 shrink-0 accent-primary"
               aria-label={r.date}
             />
-            <span className="w-24 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{r.date}</span>
+            <span className="w-24 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+              {r.invalidDate ? r.date : formatDay(r.date)}
+            </span>
             <span className="w-16 shrink-0 font-mono tabular-nums">{r.display}</span>
             {r.invalidDate ? (
               <span className="flex min-w-0 items-center gap-1 text-xs text-destructive">
@@ -396,13 +399,13 @@ function WorkoutsPreview({
     <section className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium">
-          {t('import.preview')} · {workouts.length} {t('import.workouts')} · {selectedSetCount}{' '}
-          {t('import.sets')}
+          {t('import.preview')} · {t('import.workouts', { count: workouts.length })} ·{' '}
+          {t('workout.summary.sets', { count: selectedSetCount })}
         </h2>
         {badRows.length > 0 && (
           <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
             <AlertTriangle className="h-3 w-3" />
-            {badRows.length} {t('import.badRows')}
+            {t('import.badRows', { count: badRows.length })}
           </span>
         )}
       </div>
@@ -432,11 +435,11 @@ function WorkoutsPreview({
                   aria-label={w.date}
                 />
                 <span className="w-24 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                  {w.date}
+                  {formatDay(w.date)}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{w.name ?? '—'}</span>
                 <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                  {w.exercises.length}×{setCount}
+                  {t('workout.summary.sets', { count: setCount })}
                 </span>
               </div>
               {suspects.length > 0 && !excluded.has(w.key) && (

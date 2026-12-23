@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { RouteError } from '@/components/ErrorBoundary';
 import { RootLayout } from './layouts/RootLayout';
 
 /**
@@ -54,6 +55,7 @@ export const router = createBrowserRouter([
   {
     path: '/',
     element: <RootLayout />,
+    errorElement: <RouteError />,
     children: [
       // Το «μια ματιά» είναι η αρχική: ο χρήστης θέλει πρώτα να δει πού
       // βρίσκεται, και μετά να πατήσει έναρξη προπόνησης.

@@ -7,15 +7,21 @@ import { useSessionServices } from '@/app/useSessionServices';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
 import { landingPath } from '@/i18n';
 import { hasAccess, useAccount } from '@/lib/api/session';
+import type { Workout } from '@/lib/db/types';
+import { isStillTraining } from '@/lib/domain/workoutSession';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { ToastProvider } from '@/components/ui/toast';
 import { AppShell } from './AppShell';
 import { PublicShell } from './PublicShell';
 
 const PlansPage = lazy(() =>
   import('@/features/account/PlansPage').then((m) => ({ default: m.PlansPage })),
 );
-
-/** Τόσο αφήνουμε ανοιχτή μια προπόνηση που άρχισε πριν λήξει η πρόσβαση. */
-const FINISH_WORKOUT_MS = 6 * 60 * 60_000;
+const ActiveWorkoutView = lazy(() =>
+  import('@/features/workout/components/ActiveWorkoutView').then((m) => ({
+    default: m.ActiveWorkoutView,
+  })),
+);
 
 /**
  * Τρεις καταστάσεις, ένα σημείο που αποφασίζει: επισκέπτης, συνδεδεμένος χωρίς
@@ -62,9 +68,33 @@ function ToLanding() {
 function NoAccess({ open, ready }: { open: boolean; ready: boolean }) {
   const active = useActiveWorkout();
   if (!ready || active === undefined) return <PageFallback />;
-  // Όποιος έχει μπάρα στα χέρια του τελειώνει την προπόνηση και πληρώνει μετά.
-  if (active && Date.now() - Date.parse(active.started_at) < FINISH_WORKOUT_MS) {
-    return <AppShell />;
+  if (open) {
+    return (
+      <PublicShell>
+        <Outlet />
+      </PublicShell>
+    );
   }
-  return <PublicShell>{open ? <Outlet /> : <PlansPage />}</PublicShell>;
+  // Όποιος έχει μπάρα στα χέρια του τελειώνει την προπόνηση και πληρώνει μετά.
+  if (active && isStillTraining(active)) return <LastWorkout workout={active} />;
+  return (
+    <PublicShell>
+      <PlansPage />
+    </PublicShell>
+  );
+}
+
+/** Μόνο η καταγραφή, χωρίς την υπόλοιπη εφαρμογή γύρω της. */
+function LastWorkout({ workout }: { workout: Workout }) {
+  return (
+    <ToastProvider>
+      <main id="main" className="fixed inset-0">
+        <ErrorBoundary>
+          <Suspense fallback={<PageFallback />}>
+            <ActiveWorkoutView workout={workout} />
+          </Suspense>
+        </ErrorBoundary>
+      </main>
+    </ToastProvider>
+  );
 }

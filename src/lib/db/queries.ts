@@ -64,6 +64,7 @@ import type {
 } from './types';
 import { inUserLanguage } from '@/lib/activityName';
 import { bodyweightLookup } from './bodyweightLoad';
+import { recomputeBodyweightExercisePRs } from './bodyweightPRs';
 
 const now = () => new Date().toISOString();
 
@@ -2137,7 +2138,6 @@ export async function saveBodyMetric(
   // Νέο/διορθωμένο σωματικό βάρος αλλάζει τα ρεκόρ συνολικού φορτίου (σώμα +
   // πρόσθετο) των BW ασκήσεων — π.χ. μέτρηση με παλιά ημερομηνία γεμίζει το ιστορικό.
   if ('weight_kg' in patch) {
-    const { recomputeBodyweightExercisePRs } = await import('./bodyweightPRs');
     await recomputeBodyweightExercisePRs();
   }
 }
@@ -2237,7 +2237,6 @@ export async function importBodyMetrics(
     }
   }
   if (added + updated > 0) {
-    const { recomputeBodyweightExercisePRs } = await import('./bodyweightPRs');
     await recomputeBodyweightExercisePRs();
   }
   return { added, updated };

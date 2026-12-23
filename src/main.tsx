@@ -16,6 +16,7 @@ import { initI18n } from '@/i18n';
 import { applyTheme, getStoredTheme } from '@/lib/theme';
 import { IS_DESKTOP_APP } from '@/lib/api/client';
 import { keepUpdated } from '@/lib/pwa';
+import { isStillTraining } from '@/lib/domain/workoutSession';
 import { initSession } from '@/lib/db/session';
 
 const root = document.getElementById('root');
@@ -31,7 +32,8 @@ if (import.meta.env.PROD && !IS_DESKTOP_APP && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     void keepUpdated(async () => {
       const { getActiveWorkout } = await import('@/lib/db/queries');
-      return (await getActiveWorkout()) != null;
+      const workout = await getActiveWorkout();
+      return workout != null && isStillTraining(workout);
     }).catch(() => {
       /* ιδιωτική περιήγηση: δουλεύει, απλώς όχι χωρίς σύνδεση */
     });

@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
+import { ToastProvider } from '@/components/ui/toast';
 import en from '@/i18n/en.json';
 import { chooseAction } from '@/test/menu';
 import { ProgramDetailPage } from './ProgramDetailPage';
@@ -124,9 +125,11 @@ beforeAll(async () => {
 const wrap = (ui: React.ReactNode, path: string) => (
   <I18nextProvider i18n={i18next}>
     <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/programs/:programId" element={ui} />
-      </Routes>
+      <ToastProvider>
+        <Routes>
+          <Route path="/programs/:programId" element={ui} />
+        </Routes>
+      </ToastProvider>
     </MemoryRouter>
   </I18nextProvider>
 );

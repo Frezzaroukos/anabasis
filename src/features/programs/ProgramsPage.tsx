@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -35,6 +35,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
+import { useToast } from '@/components/ui/toast-context';
 import { moveItem } from '@/lib/utils';
 import { ActivityChip } from '@/components/ActivityChip';
 
@@ -46,6 +47,7 @@ import { ActivityChip } from '@/components/ActivityChip';
 export function ProgramsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
   const programs = useLiveQuery(() => listPrograms(), [], []);
   // Οι δραστηριότητες του ΧΡΗΣΤΗ (καμία σταθερή λίστα) — ίδια πηγή με τον
@@ -145,15 +147,22 @@ export function ProgramsPage() {
 
   // Δομημένο πρόγραμμα → συνέχισε τον κύκλο από τη λιγότερο εκτελεσμένη μέρα
   // κατευθείαν στο logger. Ο editor παραμένει διαθέσιμος πατώντας το πρόγραμμα.
+  const starting = useRef(false);
   const onStart = async (programId: string) => {
-    if ((programDays.get(programId)?.length ?? 0) > 0) {
-      const nextDay = await getNextProgramDay(programId);
-      const started = nextDay ? await startWorkoutFromProgramDay(nextDay.id) : null;
+    // Διπλό πάτημα: το δεύτερο θα έβρισκε ανοιχτή την προπόνηση που άνοιξε το πρώτο.
+    if (starting.current) return;
+    starting.current = true;
+    try {
+      const hasDays = (programDays.get(programId)?.length ?? 0) > 0;
+      const nextDay = hasDays ? await getNextProgramDay(programId) : null;
+      const started = nextDay
+        ? await startWorkoutFromProgramDay(nextDay.id)
+        : await startWorkoutFromProgram(programId);
       if (started) navigate('/workout/active');
-      return;
+      else showToast({ message: t('workout.alreadyOpen') });
+    } finally {
+      starting.current = false;
     }
-    const started = await startWorkoutFromProgram(programId);
-    if (started) navigate('/workout/active');
   };
 
   // Fork: «Upper A» → «Upper A (2)», μετά ανοίγει τον editor για μετονομασία/αλλαγές.

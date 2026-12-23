@@ -81,7 +81,7 @@ export function ActivitiesPage() {
   const onStart = async (a: Activity) => {
     const result = await startAdHocWorkout(a.key, undefined, a.label);
     if (!result) {
-      showToast({ message: t('activities.startBlocked') });
+      showToast({ message: t('workout.alreadyOpen') });
       return;
     }
     navigate('/workout/active');

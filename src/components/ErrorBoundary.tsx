@@ -1,55 +1,68 @@
 import { Component, type ReactNode } from 'react';
-import { Logo } from './Logo';
+import { useTranslation } from 'react-i18next';
+import { useRouteError } from 'react-router-dom';
+import { Button } from './ui/button';
 
-interface Props {
-  children: ReactNode;
-  /** Μήνυμα fallback — δίνεται μεταφρασμένο από τον γονέα. */
-  message: string;
-  retryLabel: string;
-}
+/** Ένα σφάλμα σε μία σελίδα δεν ρίχνει όλη την εφαρμογή. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
 
-interface State {
-  error: Error | null;
-}
-
-/**
- * Ένα crash σε μία σελίδα δεν πρέπει να ρίχνει όλο το app. Το boundary
- * πιάνει render errors, δείχνει fallback με «δοκίμασε ξανά», και το reset
- * ξαναπροσπαθεί το render (χρήσιμο όταν το σφάλμα ήταν παροδικό, π.χ. δεδομένα
- * υπό φόρτωση). Class component γιατί τα error boundaries ΔΕΝ γίνονται με hooks.
- */
-export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
-
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error) {
     return { error };
   }
 
-  reset = () => this.setState({ error: null });
-
   render() {
-    if (this.state.error) {
-      return (
-        // Borderless: το tint bg-destructive/5 αρκεί ως σήμα σφάλματος· το
-        // σήμα (mark) ξεθωριασμένο στο βάθος δίνει ταυτότητα χωρίς να
-        // ανταγωνίζεται το μήνυμα.
-        <div className="relative flex flex-col items-center gap-3 overflow-hidden rounded-lg bg-destructive/5 p-8 text-center">
-          <span aria-hidden className="pointer-events-none absolute -bottom-4 -right-4">
-            <Logo className="h-24 w-24 text-destructive opacity-[0.06]" />
-          </span>
-          <p className="relative text-sm font-medium">{this.props.message}</p>
-          <p className="relative max-w-xs font-mono text-xs text-muted-foreground">
-            {this.state.error.message}
-          </p>
-          <button
-            onClick={this.reset}
-            className="relative rounded-md bg-gradient-to-b from-primary to-primary/85 px-4 py-2 text-sm font-medium text-primary-foreground transition-transform active:scale-[0.98]"
-          >
-            {this.props.retryLabel}
-          </button>
-        </div>
-      );
-    }
-    return this.props.children;
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return <ErrorNotice error={error} onRetry={() => this.setState({ error: null })} />;
   }
+}
+
+/** Το αρχείο της σελίδας δεν κατέβηκε. Κάθε browser το λέει αλλιώς. */
+const NOT_LOADED = /dynamically imported module|importing a module script failed|preload css/i;
+
+const reload = () => window.location.reload();
+
+export function ErrorNotice({
+  error,
+  kind = NOT_LOADED.test(error.message) ? 'pageNotLoaded' : 'pageError',
+  onRetry = reload,
+}: {
+  error: Error;
+  kind?: 'pageError' | 'pageNotLoaded' | 'dataNotOpened';
+  onRetry?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alert"
+      className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl bg-card p-8 text-center shadow-elevated"
+    >
+      <p className="font-display text-xl font-semibold">{t(`common.${kind}`)}</p>
+      <p className="text-sm text-muted-foreground">{t(`common.${kind}Hint`)}</p>
+      {kind !== 'pageNotLoaded' && (
+        <p className="max-w-full break-words font-mono text-xs text-muted-foreground">
+          {error.message}
+        </p>
+      )}
+      {/* Ο browser θυμάται ποιο αρχείο απέτυχε: το ξαναζητά μόνο σε νέα φόρτωση. */}
+      <Button className="mt-2" onClick={kind === 'pageNotLoaded' ? reload : onRetry}>
+        {t('common.retry')}
+      </Button>
+    </div>
+  );
+}
+
+/** Όταν δεν έμεινε τίποτα άλλο να δείξουμε: ολόκληρη η οθόνη, αντί για λευκή σελίδα. */
+export function ErrorScreen(props: { error: Error; kind?: 'dataNotOpened' }) {
+  return (
+    <main className="safe-top safe-bottom grid min-h-dvh place-items-center p-5">
+      <ErrorNotice {...props} />
+    </main>
+  );
+}
+
+/** Για ό,τι σκάσει έξω από τις σελίδες: το πλαίσιο της εφαρμογής ή η είσοδος. */
+export function RouteError() {
+  return <ErrorScreen error={useRouteError() as Error} />;
 }

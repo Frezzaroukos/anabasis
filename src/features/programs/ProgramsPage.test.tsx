@@ -3,9 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
+import { ToastProvider } from '@/components/ui/toast';
 import en from '@/i18n/en.json';
 import { ProgramsPage } from './ProgramsPage';
 import { db, LOCAL_USER_ID } from '@/lib/db';
+import { startWorkout } from '@/lib/db/queries';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
 import { chooseAction } from '@/test/menu';
 import type { Program, ProgramDay, ProgramExercise } from '@/lib/db/types';
@@ -75,8 +77,10 @@ function LocationProbe() {
 const wrap = (ui: React.ReactNode, withLocation = false) => (
   <I18nextProvider i18n={i18next}>
     <MemoryRouter>
-      {ui}
-      {withLocation && <LocationProbe />}
+      <ToastProvider>
+        {ui}
+        {withLocation && <LocationProbe />}
+      </ToastProvider>
     </MemoryRouter>
   </I18nextProvider>
 );
@@ -105,6 +109,18 @@ describe('ProgramsPage', () => {
     expect(workouts[0]!.program_id).toBe(PROGRAM.id);
     expect(workouts[0]!.program_day_id).toBe(PROGRAM_DAY.id);
     expect(workouts[0]!.workout_type).toBe('Upper #1');
+  });
+
+  it('με ανοιχτή προπόνηση το λέει και δεν ξεκινά δεύτερη', async () => {
+    await db.workouts.clear();
+    const open = await startWorkout();
+    render(wrap(<ProgramsPage />, true));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start: Push A' }));
+
+    expect(await screen.findByText(en.workout.alreadyOpen)).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/');
+    expect((await db.workouts.toArray()).map((w) => w.id)).toEqual([open.id]);
   });
 
   it('η αλλαγή σειράς γράφεται στη βάση και κλείνει με το «Done»', async () => {

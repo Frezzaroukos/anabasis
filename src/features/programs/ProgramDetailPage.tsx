@@ -41,6 +41,7 @@ import { Input, Textarea } from '@/components/ui/input';
 import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
+import { useToast } from '@/components/ui/toast-context';
 import { ExercisePickerSheet } from './components/ExercisePickerSheet';
 import { ProgramExerciseRow } from './components/ProgramExerciseRow';
 import { flattenGroupOrder, groupProgramExercises, type ProgramGroup } from './utils';
@@ -63,6 +64,7 @@ import { LoadingState } from '@/components/ui/loading-state';
 export function ProgramDetailPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const { programId = '' } = useParams();
 
   const data = useLiveQuery(() => getProgramWithExercises(programId), [programId]);
@@ -213,6 +215,7 @@ export function ProgramDetailPage() {
     try {
       const started = await startWorkoutFromProgram(program.id);
       if (started) navigate('/workout/active');
+      else showToast({ message: t('workout.alreadyOpen') });
     } finally {
       setStarting(false);
     }
@@ -224,6 +227,7 @@ export function ProgramDetailPage() {
     try {
       const started = await startWorkoutFromProgramDay(activeDayId);
       if (started) navigate('/workout/active');
+      else showToast({ message: t('workout.alreadyOpen') });
     } finally {
       setStarting(false);
     }

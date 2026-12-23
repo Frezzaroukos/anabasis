@@ -131,7 +131,7 @@ export function CalendarPage() {
     try {
       const result = await startWorkoutFromProgramDay(dayId, selected === today ? undefined : selected);
       if (!result) {
-        setStartError(t('calendar.startBlocked'));
+        setStartError(t('workout.alreadyOpen'));
         return;
       }
       setAddOpen(false);
@@ -151,7 +151,7 @@ export function CalendarPage() {
     try {
       const result = await startWorkoutFromProgram(programId, selected === today ? undefined : selected);
       if (!result) {
-        setStartError(t('calendar.startBlocked'));
+        setStartError(t('workout.alreadyOpen'));
         return;
       }
       setAddOpen(false);
@@ -182,7 +182,7 @@ export function CalendarPage() {
         label,
       );
       if (!result) {
-        setStartError(t('calendar.startBlocked'));
+        setStartError(t('workout.alreadyOpen'));
         return;
       }
       setAddOpen(false);
@@ -203,7 +203,7 @@ export function CalendarPage() {
         selected === today ? undefined : selected,
       );
       if (!result) {
-        setStartError(t('calendar.startBlocked'));
+        setStartError(t('workout.alreadyOpen'));
         return;
       }
       navigate('/workout/active');
@@ -225,7 +225,7 @@ export function CalendarPage() {
         label,
       );
       if (!result) {
-        setStartError(t('calendar.startBlocked'));
+        setStartError(t('workout.alreadyOpen'));
         return;
       }
       setAddOpen(false);
@@ -256,7 +256,7 @@ export function CalendarPage() {
     try {
       const result = await startScheduledSession(session);
       if (!result) {
-        setStartError(t('calendar.startBlocked'));
+        setStartError(t('workout.alreadyOpen'));
         return false;
       }
       setScheduleOpen(false);

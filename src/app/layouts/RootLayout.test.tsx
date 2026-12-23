@@ -24,6 +24,9 @@ vi.mock('@/app/routeAccess', async (original) => ({
 }));
 vi.mock('./AppShell', () => ({ AppShell: () => <p>η εφαρμογή</p> }));
 vi.mock('@/features/account/PlansPage', () => ({ PlansPage: () => <p>τα πλάνα</p> }));
+vi.mock('@/features/workout/components/ActiveWorkoutView', () => ({
+  ActiveWorkoutView: () => <p>η καταγραφή</p>,
+}));
 
 const originalLocation = window.location;
 
@@ -100,12 +103,20 @@ describe('συνδεδεμένος', () => {
   });
 
   it.each([
-    [1, 'η εφαρμογή'],
+    [1, 'η καταγραφή'],
     [7, 'τα πλάνα'],
-  ])('προπόνηση που άρχισε πριν %s ώρες: %s', async (hours, shown) => {
+  ])('προπόνηση που άνοιξε πριν %s ώρες: μόνο %s', async (hours, shown) => {
     state.account = expired();
-    state.active = { started_at: new Date(Date.now() - hours * 3_600_000).toISOString() };
+    state.active = { created_at: new Date(Date.now() - hours * 3_600_000).toISOString() };
     open('/');
     expect(await screen.findByText(shown)).toBeTruthy();
+    expect(screen.queryByText('η εφαρμογή')).toBeNull();
+  });
+
+  it('και με ανοιχτή προπόνηση φτάνει στα πλάνα και στον λογαριασμό του', async () => {
+    state.account = expired();
+    state.active = { created_at: new Date().toISOString() };
+    open('/plans');
+    expect(await screen.findByText('η σελίδα')).toBeTruthy();
   });
 });

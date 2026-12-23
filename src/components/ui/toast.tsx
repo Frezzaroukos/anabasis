@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ToastContext, type ToastOptions } from './toast-context';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 /**
  * Ένα ελάχιστο toast με ΠΡΟΑΙΡΕΤΙΚΗ ενέργεια («Αναίρεση»).
@@ -16,7 +17,8 @@ interface ToastState extends ToastOptions {
   id: number;
 }
 
-export function ToastProvider({ children }: { children: ReactNode }) {
+/** `raised`: κάτω υπάρχει και η μπάρα της ανοιχτής προπόνησης. */
+export function ToastProvider({ children, raised }: { children: ReactNode; raised?: boolean }) {
   const { t } = useTranslation();
   const [toast, setToast] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -53,7 +55,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toast &&
         createPortal(
           <div
-            className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[80] flex justify-center px-4"
+            className={cn(
+              'pointer-events-none fixed inset-x-0 z-[80] flex justify-center px-4',
+              raised ? 'bottom-[calc(var(--tabs)+5.25rem)]' : 'bottom-[calc(var(--tabs)+2rem)]',
+            )}
             role="status"
             aria-live="polite"
           >

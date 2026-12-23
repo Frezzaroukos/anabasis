@@ -40,7 +40,7 @@ export function ScheduledTodayCard({ hideSingle = false }: { hideSingle?: boolea
     try {
       const result = await startScheduledSession(session);
       if (!result) {
-        setError(t('dashboard.scheduledStartError'));
+        setError(t(active ? 'workout.alreadyOpen' : 'dashboard.scheduledStartError'));
         return;
       }
       navigate('/workout/active');

@@ -186,7 +186,7 @@ export function ScheduledSessionSheet({
     setError(null);
     try {
       const ok = await onStart(session);
-      if (!ok) setError(t('calendar.startBlocked'));
+      if (!ok) setError(t('workout.alreadyOpen'));
     } finally {
       setBusy(false);
     }

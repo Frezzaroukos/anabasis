@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ClipboardPaste, Link2, Plus, Save, Timer, Trash2, Weight } from 'lucide-react';
+import {
+  ChevronDown,
+  ClipboardPaste,
+  Link2,
+  Plus,
+  Save,
+  Timer,
+  Trash2,
+  Weight,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
@@ -72,9 +81,13 @@ function clearPendingIds(workoutId: string): void {
 
 interface ActiveWorkoutViewProps {
   workout: Workout;
+  /** Κρυμμένη όσο ο χρήστης κοιτά άλλη σελίδα· δεν ξεστήνεται, για να μη χαθεί ό,τι έγραφε. */
+  visible?: boolean;
+  /** Πίσω στην υπόλοιπη εφαρμογή, με την προπόνηση ανοιχτή. */
+  onMinimize?: () => void;
 }
 
-export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
+export function ActiveWorkoutView({ workout, visible = true, onMinimize }: ActiveWorkoutViewProps) {
   const { t } = useTranslation();
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
@@ -108,8 +121,8 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
   const exercisesQuery = useExercises();
   const exercises = useMemo(() => exercisesQuery ?? [], [exercisesQuery]);
 
-  // Η οθόνη δεν πρέπει να κλειδώνει ανάμεσα σε σετ — όσο υπάρχει ενεργό workout.
-  useWakeLock(true);
+  // Η οθόνη δεν πρέπει να κλειδώνει ανάμεσα σε σετ.
+  useWakeLock(visible);
   // Ανοιχτό πληκτρολόγιο: η λίστα παίρνει από κάτω χώρο ίσο με αυτό, ώστε το
   // «Προσθήκη σετ» της τελευταίας άσκησης να μπορεί να ανέβει πάνω από τα πλήκτρα.
   const keyboardInsetPx = useKeyboardInset();
@@ -239,7 +252,9 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
       for (const ex of seeded) if (!(ex.id in next)) next[ex.id] = !ex.is_bodyweight;
       return next;
     });
-  }, [exercises, location.state, orderedIds]);
+    // Μία φορά: με refresh ή «πίσω» θα ξαναγύριζαν και όσες αφαίρεσε ο χρήστης.
+    navigate(location.pathname, { replace: true });
+  }, [exercises, location.pathname, location.state, navigate, orderedIds]);
 
   useEffect(() => {
     if (!bodyweightOpen) return;
@@ -347,7 +362,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-background safe-top">
+    <div className="flex h-full flex-col bg-background safe-top">
       {/* Βάθος αντί για γραμμή: bg-card πάνω στο bg-background του γονιού — η
           κεφαλίδα «ανεβαίνει», με μια hairline από κάτω για να κόβεται καθαρά
           από το scroll content. */}
@@ -356,7 +371,19 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
         {/* Ο χρόνος είναι ένα μικρό, μουντό detail δίπλα στον τίτλο, ΟΧΙ κυρίαρχο ρολόι
             (owner feedback). Στα πολύ στενά ο τίτλος μένει μόνο για screen readers. */}
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-xs font-normal uppercase tracking-wider text-muted-foreground max-[374px]:sr-only">
+          {onMinimize && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-2 h-9 w-9 shrink-0 p-0 text-muted-foreground tap:w-11"
+              aria-label={t('workout.minimize')}
+              title={t('workout.minimize')}
+              onClick={onMinimize}
+            >
+              <ChevronDown className="h-5 w-5" />
+            </Button>
+          )}
+          <h1 className="truncate text-xs font-normal uppercase tracking-wider text-muted-foreground max-[429px]:sr-only">
             {t('workout.active')}
           </h1>
           <SessionTimer workoutId={workout.id} />

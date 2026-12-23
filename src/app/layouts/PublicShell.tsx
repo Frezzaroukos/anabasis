@@ -47,11 +47,7 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-5 py-8 md:px-8 md:py-12">
-        <ErrorBoundary
-          key={pathname}
-          message={t('common.pageError')}
-          retryLabel={t('common.retry')}
-        >
+        <ErrorBoundary key={pathname}>
           <Suspense fallback={<PageFallback />}>{children}</Suspense>
         </ErrorBoundary>
       </main>

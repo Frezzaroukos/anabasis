@@ -5,6 +5,7 @@ import { bootstrapDB } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/db/session';
 import { readStoredAuth } from '@/lib/api/client';
 import { AppBootContext } from '@/app/BootContext';
+import { ErrorScreen } from '@/components/ErrorBoundary';
 
 /** Ανοίγει τη βάση, και σε αυτήν το προφίλ του συνδεδεμένου λογαριασμού. */
 async function boot(): Promise<void> {
@@ -18,28 +19,19 @@ async function boot(): Promise<void> {
 
 export default function App() {
   const [ready, setReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     boot().then(
       () => setReady(true),
-      (err: unknown) => {
+      (err: Error) => {
         console.error('[bootstrap]', err);
-        setError(err instanceof Error ? err.message : 'Unknown DB error');
+        setError(err);
       },
     );
   }, []);
 
-  if (error) {
-    return (
-      <div className="flex h-full items-center justify-center p-6 text-center">
-        <div>
-          <p className="text-sm font-semibold text-destructive">DB error</p>
-          <p className="mt-2 text-xs text-muted-foreground">{error}</p>
-        </div>
-      </div>
-    );
-  }
+  if (error) return <ErrorScreen error={error} kind="dataNotOpened" />;
 
   return (
     <AppBootContext.Provider value={ready}>

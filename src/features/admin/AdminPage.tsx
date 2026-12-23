@@ -679,7 +679,7 @@ function UserCard({
         <p className="min-w-0 flex-1 truncate font-mono text-sm">{user.email}</p>
         {isSelf && <Tag>{t('admin.you')}</Tag>}
         {level !== 'open' && (
-          <Tag className={user.access.allowed && level !== 'trial' ? 'bg-primary/15 text-primary' : ''}>
+          <Tag className={user.access.allowed && level !== 'trial' ? 'bg-primary/10 text-primary' : ''}>
             {t(`admin.level.${level}`)}
           </Tag>
         )}
@@ -688,7 +688,7 @@ function UserCard({
         )}
       </div>
 
-      <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Field label={t('admin.colCreated')} value={formatDay(user.created_at)} />
         {/* Ποτέ συγχρονισμένος ≠ συγχρονισμένος τώρα — «—», όχι σημερινή ημερομηνία. */}
         <Field
@@ -824,7 +824,7 @@ function Field({ label, value }: { label: string; value: string | null }) {
     <div className="rounded-md bg-elevated px-2.5 py-2">
       <dt className="text-xs uppercase tracking-wide text-muted-foreground">{label}</dt>
       {/* null = δεν υπάρχει τιμή. «—», ποτέ ψεύτικο μηδέν/σημερινή ώρα. */}
-      <dd className="mt-0.5 truncate font-mono text-xs tabular-nums">{value ?? '—'}</dd>
+      <dd className="mt-0.5 break-words font-mono text-xs tabular-nums">{value ?? '—'}</dd>
     </div>
   );
 }

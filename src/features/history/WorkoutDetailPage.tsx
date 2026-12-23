@@ -105,7 +105,7 @@ export function WorkoutDetailPage() {
   const onRepeat = async () => {
     const res = await startWorkoutFromCompleted(workout.id);
     if (!res) {
-      showToast({ message: t('history.repeatBlocked') });
+      showToast({ message: t('workout.alreadyOpen') });
       return;
     }
     // Ο logger διαβάζει `seedExercises` από το location.state και τις

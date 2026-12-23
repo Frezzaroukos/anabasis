@@ -142,6 +142,7 @@ export function QuickPasteWorkoutSheet({
     () => selectedLines.reduce((sum, l) => sum + l.sets.length, 0),
     [selectedLines],
   );
+  const setsLabel = t('workout.summary.sets', { count: totalSets });
 
   const pickDate = (day: string) => {
     setDateTouched(true);
@@ -506,13 +507,10 @@ export function QuickPasteWorkoutSheet({
           >
             <Check className="h-4 w-4" />
             {isMultiSession
-              ? t('workout.pasteNotesSaveMulti', {
-                  workouts: activeSessionCount,
-                  sets: totalSets,
-                })
+              ? t('workout.pasteNotesSaveMulti', { count: activeSessionCount, sets: setsLabel })
               : t('workout.pasteNotesSave', {
-                  sets: totalSets,
-                  exercises: selectedLines.length,
+                  sets: setsLabel,
+                  exercises: t('workout.summary.exercises', { count: selectedLines.length }),
                 })}
           </Button>
         </div>

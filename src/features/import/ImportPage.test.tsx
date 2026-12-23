@@ -9,46 +9,13 @@ import { setCurrentUserId } from '@/lib/db/session';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
 import { ImportPage } from './ImportPage';
 
-/**
- * Τα νέα import.* κλειδιά περνιούνται εδώ inline μέχρι να μπουν στα
- * en/el.json από τον orchestrator (τα json είναι εκτός ownership αυτής της
- * αλλαγής) — το test τεκμηριώνει ταυτόχρονα ΠΟΙΑ κλειδιά χρειάζονται.
- */
-const NEW_KEYS = {
-  subtitle: 'Import history from Notion, Strong, or Hevy — preview first, then confirm.',
-  source: 'Source',
-  sourceNotionCalories: 'Notion calories',
-  sourceNotionWeights: 'Notion weight',
-  sourceStrong: 'Strong CSV',
-  sourceHevy: 'Hevy CSV',
-  weightPlaceholder: 'Paste from Notion here…\n\nΟκτώβριος:\n- [x] 04-10-2025: 71,5\n…',
-  csvPlaceholder: 'Paste the CSV export here…',
-  chooseFile: 'Choose CSV file',
-  weightHint:
-    'The month comes from the Greek header, same as calories. Decimals with comma or dot, with or without “kg”.',
-  strongHint:
-    'Strong: Settings → Export Data. Both dialects work (iOS commas, Android semicolons) — lbs are converted to kg.',
-  hevyHint: 'Hevy: Profile → Settings → Export & Import Data. Weights are already in kg.',
-  workouts: 'workouts',
-  sets: 'sets',
-  badRows: 'unreadable rows',
-  invalidDate: 'impossible date — will not be imported',
-  invalidDates: 'impossible dates',
-  willCreateExercises: '{{count}} new exercises will be created:',
-  doImportWorkouts: 'Import {{count}} workouts',
-  workoutsDone:
-    'Done — {{workouts}} workouts, {{sets}} sets, {{exercises}} new exercises, {{duplicates}} duplicates skipped.',
-};
-
 let i18nTest: I18n;
 
 beforeAll(async () => {
   i18nTest = i18next.createInstance();
   await i18nTest.init({
     lng: 'en',
-    resources: {
-      en: { translation: { ...en, import: { ...en.import, ...NEW_KEYS } } },
-    },
+    resources: { en: { translation: en } },
     interpolation: { escapeValue: false },
   });
 });
@@ -84,16 +51,16 @@ describe('ImportPage — Strong CSV flow', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: STRONG_CSV } });
 
     // preview με counts + ποιες ασκήσεις θα δημιουργηθούν (async lookup)
-    await waitFor(() => expect(screen.getByText(/1 workouts · 2 sets/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/1 workout · 2 sets/)).toBeTruthy());
     await waitFor(() =>
       expect(screen.getByText('Zercher Squat', { selector: 'span' })).toBeTruthy(),
     );
-    expect(screen.getByText(/1 new exercises will be created/)).toBeTruthy();
+    expect(screen.getByText(/1 new exercise will be created/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Import 1 workouts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 workout' }));
     await waitFor(() =>
       expect(
-        screen.getByText('Done — 1 workouts, 2 sets, 1 new exercises, 0 duplicates skipped.'),
+        screen.getByText('Done. Workouts: 1 · sets: 2 · new exercises: 1 · duplicates skipped: 0'),
       ).toBeTruthy(),
     );
     expect(await db.workouts.count()).toBe(1);
@@ -122,7 +89,7 @@ describe('ImportPage — Notion daily flows', () => {
 
     await waitFor(() => expect(screen.getByText(/Preview · 2 days/)).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Import 2 days' }));
-    await waitFor(() => expect(screen.getByText(/Done — 2 added/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Added: 2/)).toBeTruthy());
 
     const metrics = await db.body_metrics.toArray();
     expect(metrics.map((m) => m.weight_kg).sort()).toEqual([71.2, 71.5]);
