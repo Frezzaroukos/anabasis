@@ -264,11 +264,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     introKey: 'guide.sections.sync.intro',
     stepKeys: [1, 2, 3, 4].map((n) => `guide.sections.sync.step${n}`),
     labelKeys: [
-      'settings.account',
-      'settings.deviceProfiles',
+      'account.title',
+      'account.syncNow',
       'common.offline',
       'common.offlineHint',
-      'account.title',
     ],
   },
   {
@@ -279,13 +278,11 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     labelKeys: [
       'settings.data',
       'settings.exportProfile',
-      'settings.exportAllProfiles',
       'settings.exportWorkoutsCsv',
       'settings.exportSetsCsv',
       'settings.import',
       'settings.integrityCheck',
       'settings.deleteAll',
-      'profile.delete',
     ],
     noteKey: 'guide.sections.backup.note',
   },

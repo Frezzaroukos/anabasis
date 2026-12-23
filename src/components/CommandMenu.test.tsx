@@ -107,7 +107,7 @@ describe('CommandMenu', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/settings/profiles'),
+      expect(screen.getByTestId('location').textContent).toBe('/settings/account'),
     );
   });
 

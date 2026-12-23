@@ -1,10 +1,12 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import en from '@/i18n/en.json';
 import { AppBootContext } from '@/app/BootContext';
+import { hasOnboarded, setOnboarded } from '@/lib/onboarding';
+import { createMemoryStorage } from '@/test/fakeServer';
 import { AppShell } from './AppShell';
 
 vi.mock('@/hooks/useActiveWorkout', () => ({ useActiveWorkout: () => null }));
@@ -67,5 +69,34 @@ describe('AppShell boot rendering', () => {
     // Ο στόχος υπάρχει και είναι το landmark <main>.
     const main = screen.getByRole('main');
     expect(main.id).toBe('main');
+  });
+});
+
+describe('πρώτο άνοιγμα', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('νέος λογαριασμός: στήσιμο με τη σημείωση ασφάλειας μέσα του, και μετά η εφαρμογή', async () => {
+    renderShell(true);
+    const start = await screen.findByRole('button', { name: en.onboarding.start });
+    expect(screen.queryByText(en.legal.safety.banner)).toBeNull();
+
+    fireEvent.click(start);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(hasOnboarded()).toBe(true);
+    // Τη δέχτηκε μόλις τώρα: δεν την ξαναβλέπει ως ειδοποίηση.
+    expect(screen.queryByText(en.legal.safety.banner)).toBeNull();
+    expect(screen.getByText('Database-backed page')).toBeTruthy();
+  });
+
+  it('όποιος έχει στήσει ήδη δεν ξαναβλέπει την οθόνη', async () => {
+    setOnboarded();
+    renderShell(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -51,8 +51,8 @@ export const SECONDARY_NAV: NavItem[] = [
   { to: '/skills', labelKey: 'nav.skills', Icon: Layers },
   { to: '/achievements', labelKey: 'gami.title', Icon: Mountain },
   { to: '/body', labelKey: 'body.title', Icon: Scale },
-  { to: '/settings/profiles', labelKey: 'nav.profile', Icon: User },
-  // end: το /settings/profiles είναι ξεχωριστό στοιχείο — χωρίς αυτό θα
+  { to: '/settings/account', labelKey: 'nav.account', Icon: User },
+  // end: το /settings/account είναι ξεχωριστό στοιχείο — χωρίς αυτό θα
   // φωτίζονταν δύο γραμμές ταυτόχρονα.
   { to: '/settings', labelKey: 'nav.settings', Icon: Settings, end: true },
 ];

@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
-import { AppShell } from './layouts/AppShell';
+import { RootLayout } from './layouts/RootLayout';
 
 /**
  * Κάθε σελίδα φορτώνεται lazy: το recharts (~χαμηλά εκατοντάδες KB) και οι
@@ -27,13 +27,14 @@ const ProgressPage = lazyPage(() => import('@/features/progress/ProgressPage'), 
 const SkillsPage = lazyPage(() => import('@/features/skills/SkillsPage'), 'SkillsPage');
 const SkillDetailPage = lazyPage(() => import('@/features/skills/SkillDetailPage'), 'SkillDetailPage');
 const SettingsPage = lazyPage(() => import('@/features/settings/SettingsPage'), 'SettingsPage');
-const AccountSettingsPage = lazyPage(() => import('@/features/settings/pages/AccountSettingsPage'), 'AccountSettingsPage');
+const AccountPage = lazyPage(() => import('@/features/account/AccountPage'), 'AccountPage');
+const LoginPage = lazyPage(() => import('@/features/account/LoginPage'), 'LoginPage');
+const PlansPage = lazyPage(() => import('@/features/account/PlansPage'), 'PlansPage');
 const PasswordResetPage = lazyPage(() => import('@/features/account/PasswordResetPage'), 'PasswordResetPage');
 const AppearanceSettingsPage = lazyPage(() => import('@/features/settings/pages/AppearanceSettingsPage'), 'AppearanceSettingsPage');
 const TrainingSettingsPage = lazyPage(() => import('@/features/settings/pages/TrainingSettingsPage'), 'TrainingSettingsPage');
 const DataSettingsPage = lazyPage(() => import('@/features/settings/pages/DataSettingsPage'), 'DataSettingsPage');
 const AboutSettingsPage = lazyPage(() => import('@/features/settings/pages/AboutSettingsPage'), 'AboutSettingsPage');
-const ProfilePage = lazyPage(() => import('@/features/profile/ProfilePage'), 'ProfilePage');
 const ImportPage = lazyPage(() => import('@/features/import/ImportPage'), 'ImportPage');
 const GoalsPage = lazyPage(() => import('@/features/goals/GoalsPage'), 'GoalsPage');
 const WorkoutDetailPage = lazyPage(() => import('@/features/history/WorkoutDetailPage'), 'WorkoutDetailPage');
@@ -43,6 +44,7 @@ const AchievementsPage = lazyPage(() => import('@/features/achievements/Achievem
 const CommunityPage = lazyPage(() => import('@/features/community/CommunityPage'), 'CommunityPage');
 const PublicProfilePage = lazyPage(() => import('@/features/achievements/PublicProfilePage'), 'PublicProfilePage');
 const LegalPage = lazyPage(() => import('@/features/legal/LegalPage'), 'LegalPage');
+const WithdrawPage = lazyPage(() => import('@/features/legal/WithdrawPage'), 'WithdrawPage');
 const HelpPage = lazyPage(() => import('@/features/support/HelpPage'), 'HelpPage');
 const GuidePage = lazyPage(() => import('@/features/guide/GuidePage'), 'GuidePage');
 const ChangelogPage = lazyPage(() => import('@/features/support/ChangelogPage'), 'ChangelogPage');
@@ -60,11 +62,15 @@ export const router = createBrowserRouter(
   [
   {
     path: '/',
-    element: <AppShell />,
+    element: <RootLayout />,
     children: [
       // Το «μια ματιά» είναι η αρχική: ο χρήστης θέλει πρώτα να δει πού
       // βρίσκεται, και μετά να πατήσει έναρξη προπόνησης.
       { index: true, element: <DashboardPage /> },
+      // Στη ρίζα ο server δίνει το landing· οι συνδεδεμένοι έρχονται από εδώ.
+      { path: 'home', element: <Navigate to="/" replace /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: 'plans', element: <PlansPage /> },
       // Η έναρξη/καταγραφή προπόνησης γίνεται πλέον από το Calendar (v4).
       // Το /workout μένει ως legacy redirect (PWA shortcuts, παλιά links).
       { path: 'workout', element: <Navigate to="/calendar" replace /> },
@@ -88,18 +94,23 @@ export const router = createBrowserRouter(
       // Οι Ρυθμίσεις είναι hub + υποσελίδες: η μία μακριά στήλη είχε γίνει
       // αδιάβαστη. Το /profile μένει ως redirect — παλιά links & PWA shortcuts.
       { path: 'settings', element: <SettingsPage /> },
-      { path: 'settings/account', element: <AccountSettingsPage /> },
+      { path: 'settings/account', element: <AccountPage /> },
       { path: 'reset-password', element: <PasswordResetPage /> },
-      { path: 'settings/profiles', element: <ProfilePage /> },
+      { path: 'settings/profiles', element: <Navigate to="/settings/account" replace /> },
       { path: 'settings/appearance', element: <AppearanceSettingsPage /> },
       { path: 'settings/training', element: <TrainingSettingsPage /> },
       { path: 'settings/data', element: <DataSettingsPage /> },
       { path: 'settings/about', element: <AboutSettingsPage /> },
-      { path: 'profile', element: <Navigate to="/settings/profiles" replace /> },
+      { path: 'profile', element: <Navigate to="/settings/account" replace /> },
       { path: 'goals', element: <GoalsPage /> },
       { path: 'import', element: <ImportPage /> },
       { path: 'branding', element: <BrandingPage /> },
       { path: 'legal/:doc', element: <LegalPage /> },
+      { path: 'withdraw', element: <WithdrawPage /> },
+      ...['privacy', 'terms', 'refund'].map((doc) => ({
+        path: doc,
+        element: <Navigate to={`/legal/${doc}`} replace />,
+      })),
       { path: 'help', element: <HelpPage /> },
       { path: 'guide', element: <GuidePage /> },
       { path: 'whats-new', element: <ChangelogPage /> },

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { Plus, Target, ChevronDown, Archive } from 'lucide-react';
@@ -15,7 +14,6 @@ import { listTrackers } from '@/lib/db/trackers';
 import type { Goal } from '@/lib/db/types';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { useIsPro } from '@/lib/api/auth';
 import { cn } from '@/lib/utils';
 import { GoalFormSheet } from './components/GoalFormSheet';
 import { GoalRow } from './components/GoalRow';
@@ -33,7 +31,6 @@ const VIRTUALIZE_THRESHOLD = 50;
  */
 export function GoalsPage() {
   const { t } = useTranslation();
-  const isPro = useIsPro();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Goal | null>(null);
   const [showIntro, setShowIntro] = useState(false);
@@ -41,7 +38,7 @@ export function GoalsPage() {
   const [showArchived, setShowArchived] = useState(false);
 
   // Φέρνουμε ΚΑΙ τα αρχειοθετημένα (true) μία φορά, ώστε το toggle να μη
-  // ξανατρέχει το query· το όριο του free plan μετράει μόνο τα ΕΝΕΡΓΑ.
+  // ξανατρέχει το query.
   const progressQuery = useLiveQuery(() => getAllGoalProgress(new Date(), true));
   const allProgress = progressQuery ?? [];
   const activeProgress = allProgress.filter((p) => !p.goal.is_archived);
@@ -51,7 +48,6 @@ export function GoalsPage() {
   const exercises = useLiveQuery(() => listExercises(), [], []);
   const skills = useLiveQuery(() => listSkills(true), [], []);
   const trackers = useLiveQuery(() => listTrackers(true), [], []);
-  const atLimit = !isPro && activeProgress.length >= 3;
   const virtualized = progress.length > VIRTUALIZE_THRESHOLD;
   const virtualListRef = useRef<HTMLDivElement>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
@@ -111,7 +107,6 @@ export function GoalsPage() {
   };
 
   const openCreate = () => {
-    if (atLimit) return;
     setEditing(null);
     setFormOpen(true);
   };
@@ -130,31 +125,19 @@ export function GoalsPage() {
           <p className="mt-1 text-sm text-muted-foreground">{t('goals.intro')}</p>
         </div>
         {progress.length > 0 && (
-          <Button variant="outline" className="shrink-0" disabled={atLimit} onClick={openCreate}>
+          <Button variant="outline" className="shrink-0" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             {t('goals.new')}
           </Button>
         )}
       </header>
 
-      {atLimit && (
-        <div className="flex flex-col gap-2 rounded-xl border border-primary/20 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">{t('goals.freeLimit')}</p>
-          <Link
-            to="/settings/account"
-            className="shrink-0 text-sm font-semibold text-primary hover:underline"
-          >
-            {t('account.upgrade')}
-          </Link>
-        </div>
-      )}
-
       {progress.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border bg-card p-8 text-center">
           <Target className="h-8 w-8 text-muted-foreground" />
           <p className="text-sm font-medium">{t('goals.emptyTitle')}</p>
           <p className="max-w-xs text-xs text-muted-foreground">{t('goals.emptyHint')}</p>
-          <Button className="mt-1" disabled={atLimit} onClick={openCreate}>
+          <Button className="mt-1" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             {t('goals.new')}
           </Button>

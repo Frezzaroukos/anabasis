@@ -1,38 +1,25 @@
 /**
- * Auth store — reactive πάνω από localStorage['anabasis.auth'] (client.ts).
- *
- * useSyncExternalStore με tiny subscribe/getSnapshot: ίδιο μοτίβο με τα
- * υπόλοιπα module-level stores του app (π.χ. src/lib/db/session.ts), απλά
- * reactive ώστε τα components να ξαναρενταρίζουν όταν αλλάζει η σύνδεση
- * (login/signup/logout/expired token) χωρίς manual reload.
+ * Είσοδος, έξοδος και διαγραφή λογαριασμού — μαζί με ό,τι σημαίνουν για τα
+ * δεδομένα της συσκευής. Ποιος είναι συνδεδεμένος: session.ts.
  */
 
-import { useSyncExternalStore } from 'react';
 import {
   api,
+  clearStoredAuth,
+  PLAN_REQUIRED_EVENT,
   readStoredAuth,
-  AUTH_CHANGED_EVENT,
-  ApiError,
-  setPendingOAuthToken,
-  completeOAuthLogin,
-  clearPendingOAuthToken,
   updateStoredAccount,
-  type StoredAuth,
 } from './client';
 import { createProfile } from '../db/queries';
-import {
-  deleteProfile,
-  isAccountProfile,
-  markAccountProfile,
-  migrateProfileUserId,
-} from '../db/profileData';
+import { isAccountProfile, markAccountProfile } from '../db/accountProfiles';
+import { deleteProfile, migrateProfileUserId } from '../db/profileData';
 import { db } from '../db/schema';
 import { trustSyncedRecords } from '../db/prDatesMigration';
-import { getCurrentUserId, setCurrentUserId } from '../db/session';
+import { getCurrentUserId, initSession, setCurrentUserId } from '../db/session';
 import { countPendingChanges, flushUnsynced, fullResync } from '../sync';
 import { resetCursors } from '../sync/cursors';
 import { clearPersonalStorage } from '../personalStorage';
-import type { Account } from './types';
+import type { Account, SignInResponse } from './types';
 
 /**
  * Πετιέται όταν ένα logout/deleteAccount θα έσβηνε τοπικές αλλαγές που ΔΕΝ
@@ -46,278 +33,169 @@ export class UnsyncedChangesError extends Error {
   }
 }
 
-export type { StoredAuth, Account };
-export { ApiError };
-
-let state: StoredAuth | null = readStoredAuth();
-const listeners = new Set<() => void>();
-
-function emit(): void {
-  for (const l of listeners) l();
-}
-
-if (typeof window !== 'undefined') {
-  window.addEventListener(AUTH_CHANGED_EVENT, () => {
-    state = readStoredAuth();
-    emit();
-  });
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-function getSnapshot(): StoredAuth | null {
-  return state;
-}
-
-/** Ποιος είναι συνδεδεμένος (ή null) — reactive, ασφαλές για SSR (server snapshot = client). */
-export function useAuth(): StoredAuth | null {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
-
-/** Reactive Pro flag — `plan_active` counts only while the paid plan is valid. */
-export function useIsPro(): boolean {
-  const auth = useAuth();
-  return auth?.account?.role === 'admin' || auth?.account?.plan_active === true;
-}
-
-export function isLoggedIn(): boolean {
-  return readStoredAuth() != null;
-}
+type SyncOrder = 'push-first' | 'pull-first';
 
 /**
- * Ανοίγει στη συσκευή το προφίλ του λογαριασμού και ρίχνει πλήρες sync —
- * server API-CONTRACT.md «Binding κατά το login/signup».
+ * Ανοίγει στη συσκευή το προφίλ του λογαριασμού. Επιστρέφει true όταν ήταν
+ * ανοιχτό κάποιο άλλο, οπότε χρειάζεται πλήρες sync.
  *
  * Δεδομένα επισκέπτη περνούν στον λογαριασμό. Δεδομένα ΑΛΛΟΥ λογαριασμού (η
  * σύνδεσή του έληξε χωρίς αποσύνδεση) ποτέ: φεύγουν από τη συσκευή αν τα έχει
  * ήδη το cloud, αλλιώς μένουν στην άκρη μέχρι να ξαναμπεί εκείνος.
  */
-async function bindLocalProfileAndResync(
-  accountId: string,
-  order: 'push-first' | 'pull-first',
-): Promise<void> {
-  const localId = getCurrentUserId();
-  if (localId !== accountId) {
-    if (isAccountProfile(localId)) {
-      const pending = await countPendingChanges();
-      const known = await db.users.get(accountId);
-      setCurrentUserId(known ? accountId : (await createProfile('')).id);
-      if (pending === 0) await deleteProfile(localId);
+async function openAccountProfile(accountId: string, order: SyncOrder): Promise<boolean> {
+  const open = async () => {
+    initSession(); // Μπορεί να πρόλαβε άλλο tab όσο περιμέναμε.
+    const localId = getCurrentUserId();
+    if (localId !== accountId) {
+      if (isAccountProfile(localId)) {
+        const pending = await countPendingChanges();
+        const known = await db.users.get(accountId);
+        setCurrentUserId(known ? accountId : (await createProfile('')).id);
+        if (pending === 0) await deleteProfile(localId);
+      }
+      resetCursors();
+      await migrateProfileUserId(getCurrentUserId(), accountId, {
+        intoExisting: order === 'pull-first',
+      });
     }
-    resetCursors();
-    await migrateProfileUserId(getCurrentUserId(), accountId, {
-      intoExisting: order === 'pull-first',
-    });
-  }
-  markAccountProfile(accountId);
+    markAccountProfile(accountId);
+    return localId !== accountId;
+  };
+  // Ένα tab τη φορά: η είσοδος στο ένα ξαναφορτώνει και τα υπόλοιπα, που θα
+  // ξεκινούσαν την ίδια μετακίνηση πάνω στα ίδια δεδομένα.
+  return navigator.locks ? navigator.locks.request('anabasis.profile', open) : open();
+}
+
+async function syncAccountProfile(accountId: string, order: SyncOrder): Promise<void> {
   await fullResync(order);
   if (order === 'pull-first') await trustSyncedRecords(accountId);
 }
 
 /**
  * Στην εκκίνηση, συνδεδεμένος χρήστης = ανοιχτό το δικό του προφίλ. Αποκλίνει
- * όταν καθαρίστηκε μέρος του storage, ή όταν η παλιά σελίδα «Προφίλ συσκευής»
- * είχε αφήσει ανοιχτό άλλο τοπικό προφίλ (που δεν συγχρονιζόταν ποτέ).
+ * όταν καθαρίστηκε μέρος του storage, όταν κόπηκε στη μέση μια είσοδος, ή όταν η
+ * παλιά σελίδα «Προφίλ συσκευής» είχε αφήσει ανοιχτό άλλο τοπικό προφίλ.
+ *
+ * Επιστρέφει το πλήρες sync που ξεκίνησε, αν χρειάστηκε.
  */
-export async function repairMissingProfileBinding(): Promise<void> {
-  const account = readStoredAuth()?.account;
-  if (!account) return;
-  if (getCurrentUserId() === account.id) {
-    markAccountProfile(account.id);
-    return;
-  }
-  await bindLocalProfileAndResync(account.id, 'pull-first');
+export async function resumeAccount(account: Account): Promise<{ synced?: Promise<void> }> {
+  const moved = await openAccountProfile(account.id, 'pull-first');
+  return moved ? { synced: syncAccountProfile(account.id, 'pull-first') } : {};
 }
 
-export async function login(email: string, password: string): Promise<Account> {
-  const res = await api.login(email, password);
-  // pull-first: η συγχρονισμένη αλήθεια του λογαριασμού προηγείται των
-  // default rows μιας φρέσκιας συσκευής (βλ. fullResync).
-  await bindLocalProfileAndResync(res.account.id, 'pull-first');
-  return res.account;
+/** Κοινό τέλος κάθε εισόδου: ανοίγει το προφίλ του λογαριασμού και συγχρονίζεται. */
+async function enter(res: SignInResponse): Promise<SignInResponse> {
+  // Νέος λογαριασμός: ό,τι υπάρχει στη συσκευή είναι η αλήθεια. Παλιός: προηγείται
+  // ό,τι έχει ο server, όχι οι προεπιλογές μιας άδειας συσκευής.
+  const order = res.is_new ? 'push-first' : 'pull-first';
+  await openAccountProfile(res.account.id, order);
+  await syncAccountProfile(res.account.id, order);
+  return res;
 }
 
-export async function signup(email: string, password: string): Promise<Account> {
-  const res = await api.signup(email, password);
-  await bindLocalProfileAndResync(res.account.id, 'push-first');
-  return res.account;
+export async function signInWithCode(email: string, code: string): Promise<SignInResponse> {
+  return enter(await api.emailVerify(email, code));
+}
+
+export async function finishGoogleSignIn(): Promise<SignInResponse> {
+  return enter(await api.googleExchange());
+}
+
+export async function login(email: string, password: string): Promise<SignInResponse> {
+  return enter(await api.login(email, password));
+}
+
+export async function signup(email: string, password: string): Promise<SignInResponse> {
+  return enter(await api.signup(email, password));
 }
 
 /**
- * Shared-device protection: το logout είναι ΠΡΑΓΜΑΤΙΚΟ όριο ιδιωτικότητας —
- * μεταπηδάμε σε φρέσκο, άδειο προφίλ ΚΑΙ σβήνουμε τα τοπικά δεδομένα του
- * λογαριασμού που αποσυνδέεται.
- *
- * Χωρίς το σβήσιμο, σε κοινόχρηστη συσκευή τα δεδομένα του λογαριασμού που
- * έφυγε έμεναν φυσικά στο IndexedDB: ορατά μέσω του profile switcher, εξαγώγιμα
- * από το «export all profiles», και υλικό για σιωπηλό «δώρισμα» σε επόμενο
- * login (migrateProfileUserId πάνω στο τρέχον προφίλ). Το μόνο που κρατούσε
- * ήταν ότι δεν ήταν «ενεργό» — ανεπαρκές (Codex audit §2).
- *
- * Ασφαλές ως προς απώλεια: ένας cloud λογαριασμός κρατά την αλήθεια στον
- * server· το επόμενο login κατεβάζει ξανά τα πάντα (fullResync pull-first).
- * Δημιουργούμε ΠΡΩΤΑ το φρέσκο προφίλ και το κάνουμε ενεργό, μετά σβήνουμε το
- * παλιό — ώστε να μη μείνει ποτέ η συσκευή χωρίς έγκυρο ενεργό προφίλ. Το
- * reload είναι απαραίτητο ώστε τα liveQueries (που παρακολουθούν πίνακες, όχι
- * τη μεταβλητή session) να μη δείξουν στιγμιαία τα παλιά δεδομένα.
+ * Αποσύνδεση = άδεια συσκευή. Αν τα δεδομένα έμεναν, θα τα έβλεπε ο επόμενος που
+ * τη χρησιμοποιεί, ή θα περνούσαν στον δικό του λογαριασμό. Το cloud τα έχει όλα,
+ * οπότε πρώτα στέλνεται ό,τι εκκρεμεί. Αν δεν φτάσει (χωρίς δίκτυο, ληγμένη
+ * συνδρομή), πετά `UnsyncedChangesError` και αποφασίζει ο χρήστης με `force`.
  */
 export async function logout(opts: { force?: boolean } = {}): Promise<void> {
-  const previous = getCurrentUserId();
-  // Σπρώξε ό,τι εκκρεμεί ΠΡΙΝ χαθεί το token (api.logout) ή τα δεδομένα (purge).
-  // Αν δεν προλάβει (offline) και ο χρήστης δεν έχει πει ρητά «ούτως ή άλλως»,
-  // σταμάτα και άσε το UI να προειδοποιήσει — αλλιώς οι αλλαγές χάνονται σιωπηλά.
   const pending = await flushUnsynced();
   if (pending > 0 && !opts.force) throw new UnsyncedChangesError(pending);
   try {
     await api.logout();
   } catch {
-    // client.ts καθάρισε ήδη το τοπικό token ό,τι κι αν έγινε το δίκτυο —
-    // συνεχίζουμε το τοπικό logout ούτως ή άλλως.
+    /* χωρίς δίκτυο η σύνδεση μένει στον server ώσπου να λήξει· η συσκευή αδειάζει */
   }
-  await leaveDevice(previous);
+  await leaveDevice();
 }
 
-/** Καθαρή συσκευή: φρέσκο προφίλ πρώτα, μετά σβήσιμο όσων άφησε ο προηγούμενος. */
-async function leaveDevice(previous: string): Promise<void> {
-  const fresh = await createProfile('');
-  setCurrentUserId(fresh.id);
+/** Ο server σβήνει τα πάντα, άρα φεύγει και το αντίγραφο αυτής της συσκευής. */
+export async function deleteAccount(confirmEmail: string): Promise<void> {
+  await api.deleteAccount(confirmEmail);
+  await leaveDevice();
+}
+
+/**
+ * Φρέσκο προφίλ πρώτα, μετά σβήσιμο: η συσκευή έχει πάντα έγκυρο ανοιχτό προφίλ.
+ * Στο τέλος νέο φόρτωμα, γιατί τα liveQueries παρακολουθούν πίνακες και όχι ποιο
+ * προφίλ είναι ανοιχτό.
+ */
+async function leaveDevice(): Promise<void> {
+  const previous = getCurrentUserId();
+  setCurrentUserId((await createProfile('')).id);
   try {
     await deleteProfile(previous);
   } catch (err) {
-    // Το ενεργό προφίλ είναι ήδη το φρέσκο/κενό — δεν αφήνουμε τον χρήστη
-    // χωρίς session, κι ας μείνει (σπάνια) ορφανό data.
     console.warn('[auth] local purge failed', err);
   }
   resetCursors();
   clearPersonalStorage();
-  if (typeof window !== 'undefined') window.location.reload();
+  clearStoredAuth();
+  window.location.assign(`${import.meta.env.BASE_URL}login`);
 }
 
-/**
- * Διαγραφή cloud λογαριασμού: ο server σβήνει την αλήθεια, άρα το τοπικό
- * αντίγραφο πρέπει οπωσδήποτε να φύγει κι αυτό (δεν υπάρχει πια πηγή για
- * επαναφορά). Ίδιο μοτίβο με το logout — φρέσκο προφίλ πρώτα, μετά σβήσιμο.
- */
-export async function deleteAccount(confirmEmail: string): Promise<void> {
-  const previous = getCurrentUserId();
-  await api.deleteAccount(confirmEmail);
-  await leaveDevice(previous);
-}
-
-export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  await api.changePassword(currentPassword, newPassword);
-}
-
-/** Passwordless account (Google/magic-link) adds its first password. */
-export async function setPassword(newPassword: string): Promise<void> {
-  await api.setPassword(newPassword);
-}
-
-/** Re-read `/api/me` and update the cached account (plan/role changes). */
+/** Ξαναδιαβάζει τον λογαριασμό: πρόσβαση, συνδρομή, ρόλος, κωδικός. */
 export async function refreshAccount(): Promise<Account> {
-  const me = await api.me();
-  const account: Account = {
-    id: me.id,
-    email: me.email,
-    role: me.role,
-    created_at: me.created_at,
-    auth_provider: me.auth_provider,
-    password_set: me.password_set,
-    plan: me.plan,
-    plan_expires_at: me.plan_expires_at,
-    plan_source: me.plan_source ?? null,
-    plan_active: me.plan_active,
-  };
+  const token = readStoredAuth()?.token;
+  const account = await api.me();
+  // Αν όσο ρωτούσαμε έγινε έξοδος ή άλλη είσοδος, η απάντηση αφορά τον προηγούμενο.
+  if (readStoredAuth()?.token === token) updateStoredAccount(account);
+  return account;
+}
+
+export async function redeemCode(code: string): Promise<Account> {
+  const account = await api.redeemCode(code);
   updateStoredAccount(account);
   return account;
 }
 
-/** Ακυρώνει όλες τις άλλες συσκευές· επιστρέφει πόσες sessions έκλεισαν. */
-export async function logoutOtherDevices(): Promise<number> {
-  const { revoked } = await api.logoutOthers();
-  return revoked;
-}
-
-/** Ζητά magic-link στο email του χρήστη. Ο server επιστρέφει πάντα ok (no
- * enumeration)· το component δείχνει «τσέκαρε το email σου» ό,τι κι αν ισχύει. */
-export async function requestMagicLink(email: string): Promise<void> {
-  await api.magicRequest(email.trim());
-}
+const REFRESH_MIN_GAP_MS = 10_000;
 
 /**
- * Εξαργυρώνει ένα magic-link token → session, με ΤΟ ΙΔΙΟ bind+resync flow με
- * το κανονικό login (pull-first). Το `api.magicConsume` έχει ήδη γράψει το
- * StoredAuth (isAuthCall + writeStoredAuth), οπότε εδώ μένει μόνο το binding.
+ * Ρωτά τον server για την πρόσβαση στην εκκίνηση, σε κάθε επιστροφή στην
+ * εφαρμογή ή στο δίκτυο, και όταν ένα αίτημα απαντηθεί με 402.
  */
-export async function magicLogin(token: string): Promise<Account> {
-  const res = await api.magicConsume(token);
-  await bindLocalProfileAndResync(res.account.id, 'pull-first');
-  return res.account;
-}
+export function watchSession(): () => void {
+  let lastRefresh = 0;
+  const refresh = (force = false) => {
+    const t = Date.now();
+    if (!readStoredAuth() || (!force && t - lastRefresh < REFRESH_MIN_GAP_MS)) return;
+    lastRefresh = t;
+    refreshAccount().catch(() => {
+      lastRefresh = 0; // Χωρίς δίκτυο: ξαναδοκίμασε στην επόμενη ευκαιρία.
+    });
+  };
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') refresh();
+  };
+  const onOnline = () => refresh();
+  const onPlanRequired = () => refresh(true);
 
-const MAGIC_FRAGMENT_RE = /(?:^#|&)magic=([^&]+)/;
-
-/**
- * Boot-time (App.tsx, δίπλα στο initOAuthFragment): αν το URL fragment κουβαλά
- * `#magic=<token>` (το link του email), το εξαργυρώνει και καθαρίζει αμέσως το
- * token από τη γραμμή διεύθυνσης/ιστορικό. No-op χωρίς fragment. Fragment (όχι
- * query) ώστε το token να μη φτάνει ποτέ σε server/proxy access logs.
- */
-export async function initMagicLink(): Promise<void> {
-  if (typeof window === 'undefined') return;
-  const match = MAGIC_FRAGMENT_RE.exec(window.location.hash);
-  if (!match) return;
-
-  const token = decodeURIComponent(match[1]!);
-  window.history.replaceState(null, '', window.location.pathname + window.location.search);
-
-  try {
-    await magicLogin(token);
-  } catch (err) {
-    console.error('[magic-link]', err);
-  }
-}
-
-const OAUTH_FRAGMENT_RE = /(?:^#|&)oauth=([^&]+)/;
-
-/**
- * Boot-time (App.tsx, δίπλα στο initAutoSync): αν το URL fragment κουβαλάει
- * `#oauth=<token>` (μετά το redirect από server oauth/google/callback), το
- * καθαρίζει ΑΜΕΣΩΣ από τη γραμμή διεύθυνσης/ιστορικό — ό,τι κι αν ακολουθήσει
- * — μετά ολοκληρώνει το login: /api/me για το account, StoredAuth, και το
- * ΙΔΙΟ bind+resync flow με login/signup. No-op χωρίς fragment.
- */
-export async function initOAuthFragment(): Promise<void> {
-  if (typeof window === 'undefined') return;
-  const match = OAUTH_FRAGMENT_RE.exec(window.location.hash);
-  if (!match) return;
-
-  const token = decodeURIComponent(match[1]!);
-  window.history.replaceState(null, '', window.location.pathname + window.location.search);
-
-  setPendingOAuthToken(token);
-  try {
-    const me = await api.me();
-    const account: Account = {
-      id: me.id,
-      email: me.email,
-      role: me.role,
-      created_at: me.created_at,
-      auth_provider: me.auth_provider,
-      password_set: me.password_set,
-      plan: me.plan,
-      plan_expires_at: me.plan_expires_at,
-      plan_source: me.plan_source ?? null,
-      plan_active: me.plan_active,
-    };
-    completeOAuthLogin(token, account);
-    // pull-first — ίδια λογική με το κανονικό login (server API-CONTRACT.md).
-    await bindLocalProfileAndResync(account.id, 'pull-first');
-  } catch (err) {
-    clearPendingOAuthToken();
-    console.error('[oauth]', err);
-  }
+  refresh(true);
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', onOnline);
+  window.addEventListener(PLAN_REQUIRED_EVENT, onPlanRequired);
+  return () => {
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', onOnline);
+    window.removeEventListener(PLAN_REQUIRED_EVENT, onPlanRequired);
+  };
 }

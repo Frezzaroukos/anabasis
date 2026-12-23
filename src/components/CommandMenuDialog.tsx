@@ -61,7 +61,7 @@ const SETTINGS_ENTRIES: CommandEntry[] = [
   {
     id: 'settings-account',
     to: '/settings/account',
-    labelKey: 'settings.account',
+    labelKey: 'account.title',
     Icon: Cloud,
     group: 'settings',
     keywords: 'account email sync login συνδεση λογαριασμος',

@@ -1,20 +1,15 @@
 /**
- * Anabasis API client — thin fetch wrapper πάνω στο server/API-CONTRACT.md.
+ * Anabasis API client — λεπτό περίβλημα του fetch πάνω στο server/API-CONTRACT.md.
  *
- * Base URL: VITE_API_BASE αν οριστεί (CI/deploy override)· αλλιώς '/api' στο
- * web app (same-origin πίσω από το Cloudflare tunnel) ή localhost:8121/api
- * μέσα στο Tauri desktop app (μιλάει κατευθείαν στον τοπικό server, όχι μέσω
- * webview origin).
- *
- * Το localStorage['anabasis.auth'] είναι η ΜΟΝΗ πηγή αλήθειας για το token —
- * ζει εδώ (όχι στο auth store) ώστε το fetch wrapper να μπορεί να διαβάσει/
- * καθαρίσει το token χωρίς κυκλικό import προς src/lib/api/auth.ts.
+ * Το localStorage['anabasis.auth'] είναι η ΜΟΝΗ πηγή αλήθειας για τη σύνδεση.
+ * Ζει εδώ (όχι στο session store) ώστε το request() να τη διαβάζει και να την
+ * καθαρίζει χωρίς κυκλικό import.
  */
 
 import type {
   Account,
-  AuthResponse,
-  Me,
+  SignInResponse,
+  SignInMethods,
   SyncPullRequest,
   SyncPullResponse,
   SyncPushRequest,
@@ -25,8 +20,6 @@ import type {
   BillingConfig,
   BillingPlanId,
   AdminTableBreakdown,
-  HealthResponse,
-  OAuthProviders,
   SocialMe,
   FriendRow,
   SocialSearchResult,
@@ -35,19 +28,24 @@ import type {
   PublishStatsBody,
   ReportReason,
   AdminReport,
+  AdminWithdrawal,
+  Purchase,
+  WithdrawalReceipt,
 } from './types';
 
 export * from './types';
 
-const AUTH_STORAGE_KEY = 'anabasis.auth';
+export const AUTH_STORAGE_KEY = 'anabasis.auth';
 
-/** (CustomEvent<StoredAuth | null>) — login/signup/logout/expired-token. Το
- * auth store (src/lib/api/auth.ts) ακούει εδώ αντί να ξέρει για fetch/storage. */
+/** Άλλαξε η αποθηκευμένη σύνδεση (είσοδος, έξοδος, λήξη, νέα στοιχεία). */
 export const AUTH_CHANGED_EVENT = 'anabasis:auth-changed';
+
+/** Ο server απάντησε 402: η πρόσβαση έληξε χωρίς να το ξέρει η συσκευή. */
+export const PLAN_REQUIRED_EVENT = 'anabasis:plan-required';
 
 export interface StoredAuth {
   token: string;
-  account: Account | null;
+  account: Account;
 }
 
 function safeLocalStorage(): Storage | null {
@@ -61,7 +59,8 @@ function safeLocalStorage(): Storage | null {
 export function readStoredAuth(): StoredAuth | null {
   try {
     const raw = safeLocalStorage()?.getItem(AUTH_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as StoredAuth) : null;
+    const auth = raw ? (JSON.parse(raw) as Partial<StoredAuth>) : null;
+    return auth?.token && auth.account ? (auth as StoredAuth) : null;
   } catch {
     return null;
   }
@@ -77,40 +76,14 @@ function writeStoredAuth(auth: StoredAuth | null): void {
   globalThis.dispatchEvent?.(new CustomEvent(AUTH_CHANGED_EVENT, { detail: auth }));
 }
 
-/**
- * OAuth-fragment flow (src/lib/api/auth.ts initOAuthFragment) μόνο: γράφει το
- * token ΧΩΡΙΣ account και ΧΩΡΙΣ AUTH_CHANGED_EVENT — απλά ώστε το επόμενο
- * request() να στείλει το Authorization header για το /api/me fetch που θα
- * συμπληρώσει το account. `account: null` περνάει τον runtime-only έλεγχο του
- * request() (διαβάζει μόνο `stored?.token`)· το πλήρες StoredAuth γράφεται
- * στο completeOAuthLogin παρακάτω.
- */
-export function setPendingOAuthToken(token: string): void {
-  try {
-    safeLocalStorage()?.setItem(
-      AUTH_STORAGE_KEY,
-      JSON.stringify({ token, account: null }),
-    );
-  } catch {
-    /* private mode */
-  }
+export function clearStoredAuth(): void {
+  writeStoredAuth(null);
 }
 
-/** Refresh the cached account after `/api/me` (plan/role/password changes). */
+/** Νέα στοιχεία λογαριασμού από τον server, με την ίδια σύνδεση. */
 export function updateStoredAccount(account: Account): void {
   const auth = readStoredAuth();
   if (auth) writeStoredAuth({ ...auth, account });
-}
-
-/** Ολοκληρώνει το OAuth-fragment flow: πλήρες StoredAuth + κανονικό
- * AUTH_CHANGED_EVENT — ίδιο exit point με login/signup. */
-export function completeOAuthLogin(token: string, account: Account): void {
-  writeStoredAuth({ token, account });
-}
-
-/** Καθαρίζει ένα ημιτελές OAuth token (π.χ. το /api/me μετά το redirect απέτυχε). */
-export function clearPendingOAuthToken(): void {
-  writeStoredAuth(null);
 }
 
 export class ApiError extends Error {
@@ -132,11 +105,14 @@ export class NetworkError extends Error {
   }
 }
 
+/** Η εφαρμογή υπολογιστή (Tauri): τα αρχεία της είναι τοπικά, ο server όχι. */
+export const IS_DESKTOP_APP = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
 function resolveBaseUrl(): string {
   const fromEnv = import.meta.env.VITE_API_BASE as string | undefined;
   if (fromEnv) return fromEnv;
-  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-  return isTauri ? 'http://localhost:8121/api' : '/api';
+  if (!IS_DESKTOP_APP) return '/api';
+  return import.meta.env.DEV ? 'http://localhost:8121/api' : 'https://anabasis.axonos.dev/api';
 }
 
 /** Τα social payloads επιστρέφουν API-relative avatar paths. Το <img> δεν
@@ -151,18 +127,16 @@ export function resolveAssetUrl(path: string | null | undefined): string | null 
   return path;
 }
 
-/** Πλήρες URL για "Sign in with Google" — browser navigation
- * (`window.location.href = googleStart()`), ΟΧΙ fetch (302 redirect). */
-export function googleStart(): string {
+/** Σύνδεση με Google: πλοήγηση της σελίδας, όχι fetch (ο server κάνει redirect). */
+export function googleSignInUrl(): string {
   return `${resolveBaseUrl()}/auth/oauth/google/start`;
 }
 
 interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
-  /** login/signup: ΜΗΝ καθαρίσεις αποθηκευμένη σύνδεση σε 401 — δεν υπάρχει
-   * ήδη κάποια να ακυρωθεί, το 401 εδώ σημαίνει απλώς "λάθος κωδικός". */
-  isAuthCall?: boolean;
+  /** Αίτημα εισόδου: το 401 σημαίνει «λάθος κωδικός», όχι «έληξε η σύνδεση». */
+  isSignIn?: boolean;
   timeoutMs?: number;
 }
 
@@ -211,12 +185,16 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     } catch {
       /* κενό/μη-JSON σώμα σφάλματος */
     }
-    // 401 = καθάρισε το session — ΕΚΤΟΣ αν είναι λάθος τρέχων κωδικός
-    // (change_password επιστρέφει 401/bad_credentials· δεν πρέπει να σε βγάζει
-    // έξω) ή αν είναι το ίδιο το login/signup (isAuthCall).
-    if (res.status === 401 && !opts.isAuthCall && code !== 'bad_credentials') {
+    // Έληξε η σύνδεση ΑΥΤΟΥ του αιτήματος· αν στο μεταξύ μπήκε νέα, μένει.
+    if (
+      res.status === 401 &&
+      !opts.isSignIn &&
+      stored &&
+      readStoredAuth()?.token === stored.token
+    ) {
       writeStoredAuth(null);
     }
+    if (code === 'plan_required') globalThis.dispatchEvent?.(new Event(PLAN_REQUIRED_EVENT));
     throw new ApiError(res.status, code, message);
   }
 
@@ -224,46 +202,54 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Όλοι οι τρόποι εισόδου καταλήγουν εδώ: ίδια απάντηση, ίδια αποθήκευση. */
+async function signIn(path: string, body: unknown): Promise<SignInResponse> {
+  const res = await request<SignInResponse>(path, { method: 'POST', body, isSignIn: true });
+  writeStoredAuth({ token: res.token, account: res.account });
+  return res;
+}
+
 export const api = {
-  async signup(email: string, password: string): Promise<AuthResponse> {
-    const res = await request<AuthResponse>('/auth/signup', {
-      method: 'POST',
-      body: { email, password },
-      isAuthCall: true,
-    });
-    writeStoredAuth(res);
-    return res;
+  signInMethods(): Promise<SignInMethods> {
+    return request<SignInMethods>('/auth/oauth/providers');
   },
 
-  async login(email: string, password: string): Promise<AuthResponse> {
-    const res = await request<AuthResponse>('/auth/login', {
-      method: 'POST',
-      body: { email, password },
-      isAuthCall: true,
-    });
-    writeStoredAuth(res);
-    return res;
+  /** Στέλνει εξαψήφιο κωδικό· `resend_in` = δευτερόλεπτα ως τον επόμενο. */
+  emailStart(email: string, lang: string): Promise<{ resend_in: number }> {
+    return request('/auth/email/start', { method: 'POST', body: { email, lang } });
   },
 
-  async logout(): Promise<void> {
-    try {
-      await request('/auth/logout', { method: 'POST' });
-    } finally {
-      // τοπικό logout πάντα, ακόμα κι αν το δίκτυο/session-revoke απέτυχε
-      writeStoredAuth(null);
-    }
+  emailVerify(email: string, code: string): Promise<SignInResponse> {
+    return signIn('/auth/email/verify', { email, code });
   },
 
-  async deleteAccount(confirmEmail: string): Promise<void> {
-    await request('/auth/delete_account', {
+  /** Μετά το Google: το cookie μίας χρήσης γίνεται σύνδεση. */
+  googleExchange(): Promise<SignInResponse> {
+    return signIn('/auth/oauth/exchange', {});
+  },
+
+  login(email: string, password: string): Promise<SignInResponse> {
+    return signIn('/auth/login', { email, password });
+  },
+
+  signup(email: string, password: string): Promise<SignInResponse> {
+    return signIn('/auth/signup', { email, password });
+  },
+
+  /** Ακυρώνει τη σύνδεση στον server. Τη συσκευή την αδειάζει το auth.ts. */
+  logout(): Promise<void> {
+    return request('/auth/logout', { method: 'POST' });
+  },
+
+  deleteAccount(confirmEmail: string): Promise<void> {
+    return request('/auth/delete_account', {
       method: 'POST',
       body: { confirm_email: confirmEmail },
     });
-    writeStoredAuth(null);
   },
 
-  me(): Promise<Me> {
-    return request<Me>('/me');
+  me(): Promise<Account> {
+    return request<Account>('/me');
   },
 
   changePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -296,14 +282,6 @@ export const api = {
       method: 'POST',
       body: {},
     });
-  },
-
-  async claimAdmin(code: string): Promise<void> {
-    await request('/auth/claim_admin', { method: 'POST', body: { code } });
-    // Ο ρόλος άλλαξε server-side — ενημέρωσε το cached account ώστε το UI
-    // (badge, admin link) να αντιδράσει χωρίς logout/login.
-    const auth = readStoredAuth();
-    if (auth && auth.account) writeStoredAuth({ ...auth, account: { ...auth.account, role: 'admin' } });
   },
 
   syncPush(body: SyncPushRequest): Promise<SyncPushResponse> {
@@ -407,38 +385,32 @@ export const api = {
     return request<{ url: string }>('/billing/portal', { method: 'POST' });
   },
 
-  health(): Promise<HealthResponse> {
-    return request<HealthResponse>('/health');
+  /** Δήλωση υπαναχώρησης· δουλεύει και χωρίς σύνδεση. */
+  withdraw(body: {
+    name: string;
+    email: string;
+    plan: Purchase;
+    lang: string;
+  }): Promise<WithdrawalReceipt> {
+    return request<WithdrawalReceipt>('/billing/withdrawal', { method: 'POST', body });
   },
 
-  oauthProviders(): Promise<OAuthProviders> {
-    return request<OAuthProviders>('/auth/oauth/providers');
+  adminWithdrawals(): Promise<AdminWithdrawal[]> {
+    return request<AdminWithdrawal[]>('/admin/withdrawals');
   },
 
-  /** Ζητά magic-link στο email. Ο server επιστρέφει πάντα {ok:true} όταν το
-   * feature είναι ενεργό (no enumeration) — δεν αποκαλύπτει αν υπάρχει account. */
-  magicRequest(email: string): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>('/auth/magic/request', {
-      method: 'POST',
-      body: { email },
-    });
+  adminWithdrawalDone(id: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(`/admin/withdrawals/${id}/done`, { method: 'POST' });
   },
 
-  /** Password reset link: always ok for a configured mail server (no enumeration). */
-  redeemCompCode(code: string): Promise<{
-    ok: boolean;
-    plan: 'free' | 'pro';
-    plan_expires_at: string | null;
-    plan_active: boolean;
-  }> {
-    return request('/auth/redeem_code', { method: 'POST', body: { code } });
+  /** Κωδικός δώρου → τα νέα στοιχεία του λογαριασμού. */
+  redeemCode(code: string): Promise<Account> {
+    return request<Account>('/auth/redeem_code', { method: 'POST', body: { code } });
   },
 
-  passwordResetRequest(email: string): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>('/auth/password/reset/request', {
-      method: 'POST',
-      body: { email },
-    });
+  /** Πάντα ok όταν ο server στέλνει email: δεν λέει αν υπάρχει λογαριασμός. */
+  passwordResetRequest(email: string, lang: string): Promise<void> {
+    return request('/auth/password/reset/request', { method: 'POST', body: { email, lang } });
   },
 
   /** Consume a single-use reset token and set a new password; no session issued. */
@@ -447,18 +419,6 @@ export const api = {
       method: 'POST',
       body: { token, password },
     });
-  },
-
-  /** Εξαργυρώνει το token του magic-link → session (ίδιο AuthResponse & flow
-   * με το password login: isAuthCall + writeStoredAuth). */
-  async magicConsume(token: string): Promise<AuthResponse> {
-    const res = await request<AuthResponse>('/auth/magic/consume', {
-      method: 'POST',
-      body: { token },
-      isAuthCall: true,
-    });
-    writeStoredAuth(res);
-    return res;
   },
 
   // ── Social ──────────────────────────────────────────────────────────────────

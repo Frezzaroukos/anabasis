@@ -21,6 +21,7 @@ export function ConsistencyHeatmap() {
   if (cells.length === 0) return null;
   const trainedCount = cells.filter((c) => c.trained).length;
   if (trainedCount === 0) return null;
+  const trained = t('dashboard.trainedDays', { trained: trainedCount, total: cells.length });
 
   // Ευθυγράμμιση σε πραγματικά όρια εβδομάδας (Δευτ…Κυρ) — βλ. heatmapMath.ts.
   const weeks = chunkIntoWeeks(alignToWeekday(cells));
@@ -30,7 +31,7 @@ export function ConsistencyHeatmap() {
       <SectionTitle
         action={
           <span className="font-mono text-xs text-muted-foreground">
-            {trainedCount}/91 {t('profile.workouts')}
+            {trained}
           </span>
         }
       >
@@ -40,7 +41,7 @@ export function ConsistencyHeatmap() {
       <div
         className="flex gap-1 overflow-x-auto pb-0.5"
         role="img"
-        aria-label={`${t('dashboard.last91days')}: ${trainedCount}/${cells.length} ${t('profile.workouts')}`}
+        aria-label={`${t('dashboard.last91days')}: ${trained}`}
       >
         {weeks.map((week, wi) => (
           <div key={wi} className="flex flex-col gap-1">

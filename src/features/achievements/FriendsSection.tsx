@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import { getGamificationInput } from '@/lib/db/queries';
 import { api, resolveAssetUrl } from '@/lib/api/client';
-import { useAuth } from '@/lib/api/auth';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { BottomSheet } from '@/components/ui/sheet';
@@ -40,22 +39,8 @@ import type { FriendRow, LeaderboardRow } from '@/lib/api/types';
 
 export function FriendsSection({ showHeading = true }: { showHeading?: boolean } = {}) {
   const { t } = useTranslation();
-  const auth = useAuth();
-  const enabled = auth != null;
   const input = useLiveQuery(() => getGamificationInput(), [], null);
-  const [state, actions] = useSocial(enabled, input);
-
-  if (!enabled) {
-    return (
-      <section className="rounded-xl bg-card p-6 text-center">
-        <Users className="mx-auto h-8 w-8 text-muted-foreground" />
-        <p className="mt-3 text-sm text-muted-foreground">{t('social.signInPrompt')}</p>
-        <Button asChild variant="outline" size="sm" className="mt-4">
-          <Link to="/settings/account">{t('social.signInCta')}</Link>
-        </Button>
-      </section>
-    );
-  }
+  const [state, actions] = useSocial(input);
 
   return (
     <div className="space-y-4 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start lg:gap-4 lg:space-y-0">

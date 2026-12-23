@@ -1,6 +1,5 @@
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft } from 'lucide-react';
+import { BackLink } from '@/components/BackLink';
 import { Card } from '@/components/ui/Section';
 
 interface Release {
@@ -24,13 +23,7 @@ export function ChangelogPage() {
   return (
     <div className="space-y-6">
       <header className="space-y-2">
-        <Link
-          to="/settings"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground tap:min-h-11"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t('changelog.back')}
-        </Link>
+        <BackLink to="/settings">{t('changelog.back')}</BackLink>
         <h1 className="font-display text-2xl font-semibold tracking-tight">
           {t('changelog.title')}
         </h1>

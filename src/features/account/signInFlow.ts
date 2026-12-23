@@ -1,0 +1,52 @@
+/** Ό,τι πρέπει να θυμάται η σελίδα εισόδου όταν ο χρήστης φεύγει για λίγο από αυτήν. */
+
+const NEXT_KEY = 'anabasis.login.next';
+const PENDING_KEY = 'anabasis.login.pending';
+const CODE_LIFETIME_MS = 10 * 60_000;
+
+/** Μόνο διαδρομές της εφαρμογής: ένα «//αλλού» θα έβγαζε τον χρήστη έξω. */
+export function safePath(path: string | null): string | null {
+  return path && /^\/(?![/\\])/.test(path) ? path : null;
+}
+
+/** `?plan=` από το landing, `?next=` από σελίδα που ζήτησε είσοδο. */
+function requestedPath(params: URLSearchParams): string | null {
+  const plan = params.get('plan');
+  return plan ? `/plans?buy=${encodeURIComponent(plan)}` : safePath(params.get('next'));
+}
+
+/** Πού πάει μετά την είσοδο. Ζει και μέσα από τη διαδρομή προς το Google. */
+export function rememberNext(params: URLSearchParams): void {
+  const next = requestedPath(params);
+  if (next) sessionStorage.setItem(NEXT_KEY, next);
+}
+
+export function takeNext(params = new URLSearchParams()): string {
+  const next = requestedPath(params) ?? safePath(sessionStorage.getItem(NEXT_KEY)) ?? '/';
+  sessionStorage.removeItem(NEXT_KEY);
+  return next;
+}
+
+/**
+ * Στο κινητό ο κωδικός διαβάζεται σε άλλη εφαρμογή, και το iOS κλείνει συχνά αυτή
+ * εδώ στο μεταξύ. Στην επιστροφή συνεχίζει από το πεδίο του κωδικού.
+ */
+export function savePendingEmail(email: string | null, now = Date.now()): void {
+  if (email) {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ email, until: now + CODE_LIFETIME_MS }));
+  } else {
+    localStorage.removeItem(PENDING_KEY);
+  }
+}
+
+export function readPendingEmail(now = Date.now()): string | null {
+  try {
+    const pending = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as {
+      email: string;
+      until: number;
+    } | null;
+    return pending && pending.until > now ? pending.email : null;
+  } catch {
+    return null;
+  }
+}

@@ -1,530 +1,232 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from '../db';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryStorage, FakeServer } from '../../test/fakeServer';
+import { db, queries } from '../db';
 import { bootstrapDB } from '../db/bootstrap';
-import { DEFAULT_USER_ID, getCurrentUserId, setCurrentUserId } from '../db/session';
+import { getCurrentUserId, resetSession, setCurrentUserId } from '../db/session';
 import {
   deleteAccount,
-  initMagicLink,
-  initOAuthFragment,
+  finishGoogleSignIn,
   logout,
-  repairMissingProfileBinding,
+  refreshAccount,
+  resumeAccount,
+  signInWithCode,
   UnsyncedChangesError,
+  watchSession,
 } from './auth';
-import { completeOAuthLogin, readStoredAuth } from './client';
-import { queries } from '../db';
+import { api, PLAN_REQUIRED_EVENT, readStoredAuth } from './client';
 
-/**
- * initOAuthFragment() — OAuth-redirect fragment (server oauth/google/callback
- * → `#oauth=<token>`, βλ. server/API-CONTRACT.md). Mocked fetch (ίδιο μοτίβο
- * με src/lib/sync/index.test.ts): ελέγχουμε το ΣΥΜΒΟΛΑΙΟ — fragment
- * καθαρίζεται πάντα πρώτα, StoredAuth γράφεται/καθαρίζεται σωστά — όχι το
- * πραγματικό δίκτυο.
- */
+const EMAIL = 'user@example.com';
+const EXPIRED = { allowed: false, level: 'expired', until: '2026-01-01T00:00:00.000Z' } as const;
 
-const ME_RESPONSE = {
-  id: DEFAULT_USER_ID, // ίδιο μοτίβο με sync/index.test.ts: no-op migration.
-  email: 'oauth@example.com',
-  role: 'user' as const,
-  created_at: '2026-01-01T00:00:00.000Z',
-  last_sync_at: null,
-  auth_provider: 'google',
-  password_set: false,
-  plan: 'free' as const,
-  plan_expires_at: null,
-  plan_active: false,
-};
+let server: FakeServer;
+const originalLocation = window.location;
 
-interface FetchCall {
-  url: string;
-  init?: RequestInit;
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-function stubFetch(handlers: { me?: (call: FetchCall) => Response }): {
-  fn: ReturnType<typeof vi.fn>;
-  calls: FetchCall[];
-} {
-  const calls: FetchCall[] = [];
-  const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const call: FetchCall = { url, init };
-    calls.push(call);
-    if (url.includes('/me')) return handlers.me ? handlers.me(call) : jsonResponse(ME_RESPONSE);
-    if (url.includes('/sync/push')) return jsonResponse({ cursor: 1 });
-    if (url.includes('/sync/pull')) return jsonResponse({ changes: [], cursor: 0, has_more: false });
-    throw new Error(`unexpected fetch: ${url}`);
-  });
-  vi.stubGlobal('fetch', fn);
-  return { fn, calls };
-}
-
-/** Ίδιο polyfill με sync/index.test.ts — αυτό το vitest env δεν έχει πάντα
- * globalThis.localStorage έτοιμο για τα module-level stores. */
-function createMemoryStorage(): Storage {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-    removeItem: (key: string) => {
-      store.delete(key);
-    },
-    clear: () => store.clear(),
-    key: (index: number) => Array.from(store.keys())[index] ?? null,
-    get length() {
-      return store.size;
-    },
-  } as Storage;
-}
-
-beforeAll(async () => {
+beforeEach(async () => {
+  server = new FakeServer();
+  server.install();
+  // @ts-expect-error -- η έξοδος φορτώνει νέα σελίδα· το jsdom δεν το υποστηρίζει
+  delete window.location;
+  window.location = { ...originalLocation, assign: vi.fn() } as unknown as Location;
+  await Promise.all(db.tables.map((t) => t.clear()));
+  vi.stubGlobal('localStorage', createMemoryStorage());
+  resetSession();
   await bootstrapDB();
 });
 
-beforeEach(() => {
-  vi.stubGlobal('localStorage', createMemoryStorage());
-  setCurrentUserId(DEFAULT_USER_ID);
-  window.location.hash = '';
-});
-
 afterEach(() => {
+  window.location = originalLocation;
   vi.unstubAllGlobals();
-  window.location.hash = '';
 });
 
-describe('repairMissingProfileBinding', () => {
-  it('binds a cached account when the activeProfile key was lost', async () => {
-    const accountId = 'account-repair-missing-profile';
-    const profile = await queries.createProfile('repair');
-    setCurrentUserId(profile.id);
-    completeOAuthLogin('tok-repair', {
-      id: accountId,
-      email: 'repair@example.com',
-      role: 'user',
-      created_at: '2026-01-01T00:00:00.000Z',
-      auth_provider: 'google',
-      password_set: false,
-      plan: 'free',
-      plan_expires_at: null,
-      plan_active: false,
-    });
-    localStorage.removeItem('anabasis.activeProfile');
-    stubFetch({});
+async function signIn(email = EMAIL) {
+  await api.emailStart(email, 'el');
+  return signInWithCode(email, '123456');
+}
 
-    await repairMissingProfileBinding();
+const localWorkouts = (userId: string) => db.workouts.where('user_id').equals(userId).count();
 
-    expect(getCurrentUserId()).toBe(accountId);
-    expect(localStorage.getItem('anabasis.activeProfile')).toBe(accountId);
-    expect(await db.users.get(accountId)).toBeTruthy();
-    expect(await db.users.get(profile.id)).toBeUndefined();
+describe('είσοδος με κωδικό στο email', () => {
+  it('φτιάχνει λογαριασμό και του δίνει ό,τι υπήρχε στη συσκευή', async () => {
+    await queries.startWorkout('strength');
 
-    await queries.deleteProfile(accountId);
-    setCurrentUserId(DEFAULT_USER_ID);
-    await bootstrapDB();
+    const { is_new, account } = await signIn();
+
+    expect(is_new).toBe(true);
+    expect(getCurrentUserId()).toBe(account.id);
+    expect(readStoredAuth()?.account.email).toBe(EMAIL);
+    expect(server.live(account.id, 'workouts')).toHaveLength(1);
   });
 
-  it('returns to the account profile and leaves another local profile untouched', async () => {
-    const accountId = 'account-repair-explicit';
-    const mine = await queries.createProfile('mine');
-    await queries.migrateProfileUserId(mine.id, accountId);
-    const other = await queries.createProfile('someone else');
-    setCurrentUserId(other.id);
-    await queries.createExercise({ name: 'Theirs' });
-    completeOAuthLogin('tok-explicit', {
-      id: accountId,
-      email: 'explicit@example.com',
-      role: 'user',
-      created_at: '2026-01-01T00:00:00.000Z',
-      auth_provider: 'google',
-      password_set: false,
-      plan: 'free',
-      plan_expires_at: null,
-      plan_active: false,
-    });
-    stubFetch({});
-
-    await repairMissingProfileBinding();
-
-    expect(getCurrentUserId()).toBe(accountId);
-    expect(await db.exercises.where('user_id').equals(other.id).count()).toBe(1);
-    expect(await db.exercises.where('user_id').equals(accountId).count()).toBe(0);
-  });
-});
-
-describe('initOAuthFragment', () => {
-  it('no-op όταν δεν υπάρχει #oauth= fragment — καθόλου fetch/localStorage write', async () => {
-    const { fn } = stubFetch({});
-
-    await initOAuthFragment();
-
-    expect(fn).not.toHaveBeenCalled();
-    expect(readStoredAuth()).toBeNull();
-  });
-
-  it('διαβάζει το token, καθαρίζει το fragment, και γράφει το StoredAuth από /api/me', async () => {
-    window.location.hash = '#oauth=tok-abc-123';
-    const { calls } = stubFetch({});
-
-    await initOAuthFragment();
-
-    expect(window.location.hash).toBe('');
-
-    const stored = readStoredAuth();
-    expect(stored?.token).toBe('tok-abc-123');
-    expect(stored?.account?.email).toBe('oauth@example.com');
-    expect(stored?.account?.id).toBe(DEFAULT_USER_ID);
-
-    // Το /api/me στάλθηκε με το fragment token ως bearer.
-    const meCall = calls.find((c) => c.url.includes('/me'));
-    const authHeader = (meCall?.init?.headers as Record<string, string> | undefined)?.Authorization;
-    expect(authHeader).toBe('Bearer tok-abc-123');
-  });
-
-  it('βρίσκει το token ανάμεσα σε άλλα fragment κομμάτια (π.χ. #foo=1&oauth=tok-xyz)', async () => {
-    window.location.hash = '#foo=1&oauth=tok-xyz';
-    stubFetch({});
-
-    await initOAuthFragment();
-
-    expect(readStoredAuth()?.token).toBe('tok-xyz');
-  });
-
-  it('καθαρίζει το pending token αν το /api/me αποτύχει (π.χ. ληγμένο token)', async () => {
-    window.location.hash = '#oauth=bad-token';
-    stubFetch({
-      me: () => jsonResponse({ error: 'unauthorized', message: 'nope' }, 401),
-    });
-
-    await initOAuthFragment();
-
-    expect(window.location.hash).toBe('');
-    expect(readStoredAuth()).toBeNull();
-  });
-});
-
-/**
- * initMagicLink() — magic-link email login (server /auth/magic/consume →
- * fragment `#magic=<token>`). Το consume επιστρέφει κατευθείαν AuthResponse
- * (token+account), οπότε ΔΕΝ γίνεται δεύτερο /api/me (σε αντίθεση με το OAuth).
- */
-describe('initMagicLink', () => {
-  const CONSUME_RESPONSE = {
-    token: 'sess-from-magic',
-    account: {
-      id: DEFAULT_USER_ID, // no-op migration, ίδιο μοτίβο με πάνω.
-      email: 'magic@example.com',
-      role: 'user' as const,
-      created_at: '2026-01-01T00:00:00.000Z',
-    },
-  };
-
-  function stubMagicFetch(): { calls: FetchCall[] } {
-    const calls: FetchCall[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        calls.push({ url, init });
-        if (url.includes('/auth/magic/consume')) return jsonResponse(CONSUME_RESPONSE);
-        if (url.includes('/sync/push')) return jsonResponse({ cursor: 1 });
-        if (url.includes('/sync/pull'))
-          return jsonResponse({ changes: [], cursor: 0, has_more: false });
-        throw new Error(`unexpected fetch: ${url}`);
-      }),
-    );
-    return { calls };
-  }
-
-  it('no-op όταν δεν υπάρχει #magic= fragment', async () => {
-    const { calls } = stubMagicFetch();
-    await initMagicLink();
-    expect(calls).toHaveLength(0);
-    expect(readStoredAuth()).toBeNull();
-  });
-
-  it('εξαργυρώνει το token, καθαρίζει το fragment, γράφει το StoredAuth', async () => {
-    window.location.hash = '#magic=tok-magic-1';
-    const { calls } = stubMagicFetch();
-
-    await initMagicLink();
-
-    expect(window.location.hash).toBe('');
-    const stored = readStoredAuth();
-    expect(stored?.token).toBe('sess-from-magic');
-    expect(stored?.account?.email).toBe('magic@example.com');
-
-    const consumeCall = calls.find((c) => c.url.includes('/auth/magic/consume'));
-    expect(consumeCall?.init?.body).toContain('tok-magic-1');
-  });
-});
-
-/**
- * Item #2 του backlog + Codex audit §2: shared-device leak. Το logout πρέπει να
- * είναι ΠΡΑΓΜΑΤΙΚΟ όριο ιδιωτικότητας — όχι μόνο να αλλάζει ενεργό προφίλ, αλλά
- * να ΣΒΗΝΕΙ τα τοπικά δεδομένα του λογαριασμού που αποσυνδέεται (η αλήθεια ζει
- * στον server, ξανακατεβαίνει στο επόμενο login).
- */
-describe('logout — shared-device protection', () => {
-  function stubLogoutFetch(): void {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes('/auth/logout')) return jsonResponse({});
-        throw new Error(`unexpected fetch: ${url}`);
-      }),
-    );
-  }
-
-  // jsdom's Location δεν επιτρέπει spy/redefine στο reload απευθείας —
-  // αντικαθιστούμε ολόκληρο το window.location με ένα ελεγχόμενο stub, μόνο
-  // για αυτό το describe block.
-  const originalLocation = window.location;
-
-  beforeEach(() => {
-    // @ts-expect-error -- jsdom Location, επίτηδες αντικαθίσταται για το test
-    delete window.location;
-    window.location = { ...originalLocation, reload: vi.fn() } as unknown as Location;
-  });
-
-  afterEach(() => {
-    window.location = originalLocation;
-  });
-
-  it('μεταπηδά σε ΦΡΕΣΚΟ προφίλ ΚΑΙ σβήνει τα τοπικά δεδομένα του λογαριασμού που έφυγε', async () => {
-    const accountId = 'account-a-boundlocalprofile';
-    setCurrentUserId(accountId);
-    await db.workouts.add({
-      id: 'w-account-a',
-      user_id: accountId,
-      started_at: new Date().toISOString(),
-      ended_at: new Date().toISOString(),
-      duration_seconds: 60,
-      notes: null,
-      workout_type: null,
-      activity_kind: 'strength',
-      program_id: null,
-      program_day_id: null,
-      distance_km: null,
-      feel: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+  it('σε υπάρχοντα λογαριασμό φέρνει τα δεδομένα του', async () => {
+    const existing = server.addAccount('acc-existing', EMAIL);
+    const at = '2026-12-01T10:00:00.000Z';
+    server.seed(existing.id, 'exercises', {
+      id: 'ex-1',
+      user_id: existing.id,
+      name: 'Ring row',
+      created_at: at,
+      updated_at: at,
       deleted_at: null,
     });
 
-    stubLogoutFetch();
-    await logout();
+    const { is_new } = await signIn();
 
-    const afterId = getCurrentUserId();
-    expect(afterId).not.toBe(accountId);
+    expect(is_new).toBe(false);
+    expect((await db.exercises.get('ex-1'))?.name).toBe('Ring row');
+  });
 
-    // Το φρέσκο προφίλ είναι κενό.
-    const visible = await db.workouts.where('user_id').equals(afterId).count();
-    expect(visible).toBe(0);
+  it('με λάθος κωδικό δεν αλλάζει τίποτα στη συσκευή', async () => {
+    const before = getCurrentUserId();
+    await api.emailStart(EMAIL, 'el');
 
-    // Και το κρίσιμο: τα δεδομένα του λογαριασμού που αποσυνδέθηκε ΔΕΝ μένουν
-    // πίσω στη συσκευή — ούτε ορατά, ούτε εξαγώγιμα, ούτε «δωρίσιμα».
-    const oldPurged = await db.workouts.where('user_id').equals(accountId).count();
-    expect(oldPurged).toBe(0);
+    await expect(signInWithCode(EMAIL, '000000')).rejects.toMatchObject({ code: 'wrong_code' });
+
+    expect(readStoredAuth()).toBeNull();
+    expect(getCurrentUserId()).toBe(before);
+  });
+
+  it('δεν παραδίδει σε νέο χρήστη ό,τι άφησε στη συσκευή κάποιος άλλος', async () => {
+    const first = await signIn('first@example.com');
+    await queries.startWorkout('strength');
+    // Η σύνδεση του πρώτου έληξε χωρίς αποσύνδεση: τα δεδομένα του είναι ακόμα εδώ.
+    localStorage.removeItem('anabasis.auth');
+
+    const second = await signIn('second@example.com');
+
+    expect(server.all(second.account.id, 'workouts')).toHaveLength(0);
+    expect(await localWorkouts(second.account.id)).toBe(0);
+    // Δεν είχαν προλάβει να ανέβουν, άρα μένουν στην άκρη για τον πρώτο.
+    expect(await localWorkouts(first.account.id)).toBe(1);
   });
 });
 
-/**
- * Item (2) round-2: πριν το logout σβήσει τα τοπικά, οι ασυγχρόνιστες αλλαγές
- * πρέπει να φτάνουν στον server — αλλιώς χάνονται οριστικά. Αν δεν προλάβουν
- * (offline), ο χρήστης προειδοποιείται (UnsyncedChangesError) αντί σιωπηλής
- * απώλειας, και μπορεί να επιμείνει με `{ force: true }`.
- */
-describe('logout — flush unsynced πριν το purge', () => {
-  const originalLocation = window.location;
-
-  beforeEach(() => {
-    // @ts-expect-error -- jsdom Location, επίτηδες αντικαθίσταται για το test
-    delete window.location;
-    window.location = { ...originalLocation, reload: vi.fn() } as unknown as Location;
+describe('είσοδος με Google', () => {
+  it('ανταλλάσσει το cookie με σύνδεση', async () => {
+    server.googleEmail = EMAIL;
+    const { account } = await finishGoogleSignIn();
+    expect(readStoredAuth()?.account.id).toBe(account.id);
+    expect(getCurrentUserId()).toBe(account.id);
   });
 
-  afterEach(() => {
-    window.location = originalLocation;
+  it('χωρίς cookie δεν μπαίνει κανείς', async () => {
+    await expect(finishGoogleSignIn()).rejects.toMatchObject({ code: 'invalid_state' });
+    expect(readStoredAuth()).toBeNull();
+  });
+});
+
+describe('resumeAccount', () => {
+  it('ξαναβρίσκει το προφίλ του λογαριασμού όταν χάθηκε ποιο ήταν ανοιχτό', async () => {
+    const { account } = await signIn();
+    await queries.startWorkout('strength');
+    setCurrentUserId((await queries.createProfile('άλλο')).id);
+
+    const { synced } = await resumeAccount(account);
+    await synced;
+
+    expect(getCurrentUserId()).toBe(account.id);
+    expect(await localWorkouts(account.id)).toBe(1);
   });
 
-  function newWorkout(id: string, userId: string) {
-    const ts = new Date().toISOString();
-    return {
-      id,
-      user_id: userId,
-      started_at: ts,
-      ended_at: ts,
-      duration_seconds: 60,
-      notes: null,
-      workout_type: null,
-      activity_kind: 'strength' as const,
-      program_id: null,
-      program_day_id: null,
-      distance_km: null,
-      feel: null,
-      created_at: ts,
-      updated_at: ts,
-      deleted_at: null,
-    };
-  }
+  it('δεν κάνει τίποτα όταν είναι ήδη ανοιχτό', async () => {
+    const { account } = await signIn();
+    expect(await resumeAccount(account)).toEqual({});
+  });
+});
 
-  function stubSyncFetch(onPush?: (call: FetchCall) => Response): FetchCall[] {
-    const calls: FetchCall[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        const call: FetchCall = { url, init };
-        calls.push(call);
-        if (url.includes('/auth/logout')) return jsonResponse({});
-        if (url.includes('/sync/push')) return onPush ? onPush(call) : jsonResponse({ cursor: 1 });
-        if (url.includes('/sync/pull'))
-          return jsonResponse({ changes: [], cursor: 0, has_more: false });
-        throw new Error(`unexpected fetch: ${url}`);
-      }),
-    );
-    return calls;
-  }
+describe('αποσύνδεση', () => {
+  it('στέλνει ό,τι εκκρεμεί και μετά αδειάζει τη συσκευή', async () => {
+    const { account } = await signIn();
+    await queries.startWorkout('strength');
+    localStorage.setItem('anabasis.onboarded', '1');
 
-  function signIn(accountId: string): void {
-    localStorage.setItem(
-      'anabasis.auth',
-      JSON.stringify({
-        token: 'tok-flush',
-        account: {
-          id: accountId,
-          email: 'flush@example.com',
-          role: 'user',
-          created_at: '2026-01-01T00:00:00.000Z',
-        },
-      }),
-    );
-  }
-
-  it('σπρώχνει τις ασυγχρόνιστες αλλαγές ΠΡΙΝ σβήσει τα τοπικά (online)', async () => {
-    const accountId = 'account-flush-online';
-    setCurrentUserId(accountId);
-    signIn(accountId);
-    await db.workouts.add(newWorkout('w-flush', accountId));
-
-    const calls = stubSyncFetch();
     await logout();
 
-    const push = calls.find((c) => c.url.includes('/sync/push'));
-    expect(push).toBeTruthy();
-    // Η εκκρεμής αλλαγή έφυγε στον server ΠΡΙΝ το purge.
-    expect(push!.init?.body as string).toContain('w-flush');
-    // Και μετά σβήστηκε τοπικά (shared-device privacy διατηρείται).
-    expect(await db.workouts.where('user_id').equals(accountId).count()).toBe(0);
+    expect(server.live(account.id, 'workouts')).toHaveLength(1);
+    expect(await localWorkouts(account.id)).toBe(0);
+    expect(getCurrentUserId()).not.toBe(account.id);
+    expect(readStoredAuth()).toBeNull();
+    expect(localStorage.getItem('anabasis.onboarded')).toBeNull();
+    expect(window.location.assign).toHaveBeenCalledWith('/login');
   });
 
-  it('offline με εκκρεμείς αλλαγές: throw UnsyncedChangesError, ΔΕΝ σβήνει', async () => {
-    const accountId = 'account-flush-offline';
-    setCurrentUserId(accountId);
-    signIn(accountId);
-    await db.workouts.add(newWorkout('w-offline', accountId));
-
-    stubSyncFetch(() => {
-      throw new Error('network down');
-    });
+  it.each([
+    ['χωρίς δίκτυο', () => void (server.offline = true)],
+    ['με ληγμένη συνδρομή', (id: string) => server.setAccess(id, EXPIRED)],
+  ])('%s σταματά και προειδοποιεί αντί να χάσει προπονήσεις', async (_, block) => {
+    const { account } = await signIn();
+    await queries.startWorkout('strength');
+    block(account.id);
 
     await expect(logout()).rejects.toBeInstanceOf(UnsyncedChangesError);
-    // Τίποτα δεν σβήστηκε — ο χρήστης μπορεί να ξαναπροσπαθήσει online.
-    expect(await db.workouts.where('user_id').equals(accountId).count()).toBe(1);
-  });
-
-  it('force: αποσυνδέεται ούτως ή άλλως και σβήνει, ακόμη κι αν το push αποτύχει', async () => {
-    const accountId = 'account-flush-force';
-    setCurrentUserId(accountId);
-    signIn(accountId);
-    await db.workouts.add(newWorkout('w-force', accountId));
-
-    stubSyncFetch(() => {
-      throw new Error('network down');
-    });
+    expect(await localWorkouts(account.id)).toBe(1);
+    expect(readStoredAuth()).not.toBeNull();
 
     await logout({ force: true });
-    expect(await db.workouts.where('user_id').equals(accountId).count()).toBe(0);
+    expect(await localWorkouts(account.id)).toBe(0);
+    expect(readStoredAuth()).toBeNull();
   });
 });
 
-describe('deleteAccount — server deletion and local isolation', () => {
-  const originalLocation = window.location;
+describe('διαγραφή λογαριασμού', () => {
+  it('σβήνει και το αντίγραφο της συσκευής', async () => {
+    const { account } = await signIn();
+    await queries.startWorkout('strength');
 
-  beforeEach(() => {
-    // @ts-expect-error -- jsdom Location, επίτηδες αντικαθίσταται για το test
-    delete window.location;
-    window.location = { ...originalLocation, reload: vi.fn() } as unknown as Location;
-  });
+    await deleteAccount(EMAIL);
 
-  afterEach(() => {
-    window.location = originalLocation;
-  });
-
-  it('στέλνει bearer + email, καθαρίζει auth, αλλάζει σε φρέσκο προφίλ και σβήνει το τοπικό', async () => {
-    const accountId = 'account-to-delete';
-    setCurrentUserId(accountId);
-    await db.workouts.add({
-      id: 'w-account-delete',
-      user_id: accountId,
-      started_at: new Date().toISOString(),
-      ended_at: new Date().toISOString(),
-      duration_seconds: 60,
-      notes: null,
-      workout_type: null,
-      activity_kind: 'strength',
-      program_id: null,
-      program_day_id: null,
-      distance_km: null,
-      feel: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      deleted_at: null,
-    });
-    localStorage.setItem(
-      'anabasis.auth',
-      JSON.stringify({
-        token: 'delete-session-token',
-        account: {
-          id: accountId,
-          email: 'delete@example.com',
-          role: 'user',
-          created_at: '2026-01-01T00:00:00.000Z',
-        },
-      }),
-    );
-
-    const calls: FetchCall[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        calls.push({ url: String(input), init });
-        return jsonResponse({});
-      }),
-    );
-
-    await deleteAccount('delete@example.com');
-
-    const call = calls[0];
-    expect(call?.url).toContain('/api/auth/delete_account');
-    expect(call?.init?.method).toBe('POST');
-    expect(call?.init?.body).toBe(JSON.stringify({ confirm_email: 'delete@example.com' }));
-    expect((call?.init?.headers as Record<string, string>).Authorization).toBe(
-      'Bearer delete-session-token',
-    );
+    expect(server.accounts.has(account.id)).toBe(false);
+    expect(await localWorkouts(account.id)).toBe(0);
     expect(readStoredAuth()).toBeNull();
-    expect(getCurrentUserId()).not.toBe(accountId);
-    expect(window.location.reload).toHaveBeenCalledOnce();
+  });
 
-    // Ο server έσβησε τον λογαριασμό — το τοπικό αντίγραφο φεύγει κι αυτό.
-    expect(await db.workouts.where('user_id').equals(accountId).count()).toBe(0);
+  it('με λάθος email δεν σβήνει τίποτα', async () => {
+    const { account } = await signIn();
+    await queries.startWorkout('strength');
+
+    await expect(deleteAccount('other@example.com')).rejects.toMatchObject({
+      code: 'confirmation_mismatch',
+    });
+
+    expect(server.accounts.has(account.id)).toBe(true);
+    expect(await localWorkouts(account.id)).toBe(1);
+    expect(readStoredAuth()).not.toBeNull();
+  });
+});
+
+describe('έλεγχος πρόσβασης', () => {
+  it('φέρνει την απόφαση του server', async () => {
+    const { account } = await signIn();
+    server.setAccess(account.id, EXPIRED);
+    await refreshAccount();
+    expect(readStoredAuth()?.account.access).toEqual(EXPIRED);
+  });
+
+  it('ένα 402 αρκεί για να ξαναρωτήσει', async () => {
+    const { account } = await signIn();
+    const stop = watchSession();
+    await vi.waitFor(() => expect(readStoredAuth()?.account.access?.allowed).toBe(true));
+
+    server.setAccess(account.id, EXPIRED);
+    window.dispatchEvent(new Event(PLAN_REQUIRED_EVENT));
+
+    await vi.waitFor(() => expect(readStoredAuth()?.account.access?.allowed).toBe(false));
+    stop();
+  });
+
+  it('απάντηση που φτάνει μετά την έξοδο δεν ξανασυνδέει τον προηγούμενο', async () => {
+    await signIn();
+    const answer = refreshAccount();
+    localStorage.removeItem('anabasis.auth');
+    await answer;
+    expect(readStoredAuth()).toBeNull();
+  });
+
+  it('σύνδεση που ακυρώθηκε από άλλη συσκευή κλείνει και εδώ', async () => {
+    const { account } = await signIn();
+    server.expireSessions(account.id);
+    await expect(refreshAccount()).rejects.toMatchObject({ status: 401 });
+    expect(readStoredAuth()).toBeNull();
+    // Τα δεδομένα μένουν: δεν ήταν αποσύνδεση, και θα ξαναμπεί.
+    expect(getCurrentUserId()).toBe(account.id);
   });
 });

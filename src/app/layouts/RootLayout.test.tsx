@@ -1,0 +1,111 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import { Route, Routes } from 'react-router-dom';
+import type { Account } from '@/lib/api/types';
+import type { Workout } from '@/lib/db/types';
+import { renderAt, testAccount } from '@/test/render';
+import { RootLayout } from './RootLayout';
+
+const state = vi.hoisted(() => ({
+  account: null as Account | null,
+  active: null as Partial<Workout> | null,
+  installed: false,
+}));
+
+vi.mock('@/lib/api/session', async (original) => ({
+  ...(await original<typeof import('@/lib/api/session')>()),
+  useAccount: () => state.account,
+}));
+vi.mock('@/hooks/useActiveWorkout', () => ({ useActiveWorkout: () => state.active }));
+vi.mock('@/app/useSessionServices', () => ({ useSessionServices: () => {} }));
+vi.mock('@/app/routeAccess', async (original) => ({
+  ...(await original<typeof import('@/app/routeAccess')>()),
+  isInstalledApp: () => state.installed,
+}));
+vi.mock('./AppShell', () => ({ AppShell: () => <p>η εφαρμογή</p> }));
+vi.mock('@/features/account/PlansPage', () => ({ PlansPage: () => <p>τα πλάνα</p> }));
+
+const originalLocation = window.location;
+
+beforeEach(() => {
+  Object.assign(state, { account: null, active: null, installed: false });
+  // @ts-expect-error -- ελέγχουμε πού θα πήγαινε ο browser
+  delete window.location;
+  window.location = { ...originalLocation, replace: vi.fn() } as unknown as Location;
+});
+
+afterEach(() => {
+  window.location = originalLocation;
+});
+
+function open(path: string) {
+  renderAt(
+    path,
+    <Routes>
+      <Route path="/" element={<RootLayout />}>
+        <Route path="login" element={<p>σύνδεση</p>} />
+        <Route path="*" element={<p>η σελίδα</p>} />
+      </Route>
+    </Routes>,
+  );
+}
+const at = () => screen.getByTestId('location').textContent;
+const expired = () =>
+  testAccount({ access: { allowed: false, level: 'expired', until: '2026-12-01T00:00:00.000Z' } });
+
+describe('επισκέπτης', () => {
+  it('στη ρίζα βλέπει το landing', () => {
+    open('/');
+    expect(window.location.replace).toHaveBeenCalledWith('/landing.html');
+  });
+
+  it('στην εγκατεστημένη εφαρμογή βλέπει τη σύνδεση, όχι διαφήμιση', () => {
+    state.installed = true;
+    open('/');
+    expect(at()).toBe('/login');
+    expect(window.location.replace).not.toHaveBeenCalled();
+  });
+
+  it('από κλειδωμένη σελίδα πάει στη σύνδεση και θυμάται πού ήθελε να πάει', () => {
+    open('/calendar?day=2026-12-23');
+    expect(at()).toBe('/login?next=%2Fcalendar%3Fday%3D2026-12-23');
+    expect(screen.queryByText('η εφαρμογή')).toBeNull();
+  });
+
+  it('διαβάζει τις δημόσιες σελίδες', async () => {
+    open('/legal/terms');
+    expect(await screen.findByText('η σελίδα')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Withdraw from contract here' })).toBeTruthy();
+  });
+});
+
+describe('συνδεδεμένος', () => {
+  it('με πρόσβαση μπαίνει στην εφαρμογή', () => {
+    state.account = testAccount({ access: { allowed: true, level: 'lifetime', until: null } });
+    open('/calendar');
+    expect(screen.getByText('η εφαρμογή')).toBeTruthy();
+  });
+
+  it('χωρίς πρόσβαση βλέπει τα πλάνα, σε όποια σελίδα κι αν πάει', async () => {
+    state.account = expired();
+    open('/calendar');
+    expect(await screen.findByText('τα πλάνα')).toBeTruthy();
+    expect(screen.queryByText('η εφαρμογή')).toBeNull();
+  });
+
+  it('χωρίς πρόσβαση ανοίγει ακόμα τον λογαριασμό του', async () => {
+    state.account = expired();
+    open('/settings/account');
+    expect(await screen.findByText('η σελίδα')).toBeTruthy();
+  });
+
+  it.each([
+    [1, 'η εφαρμογή'],
+    [7, 'τα πλάνα'],
+  ])('προπόνηση που άρχισε πριν %s ώρες: %s', async (hours, shown) => {
+    state.account = expired();
+    state.active = { started_at: new Date(Date.now() - hours * 3_600_000).toISOString() };
+    open('/');
+    expect(await screen.findByText(shown)).toBeTruthy();
+  });
+});

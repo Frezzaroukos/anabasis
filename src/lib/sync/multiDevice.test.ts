@@ -25,12 +25,18 @@ import { createScheduledSession } from '../db/scheduledSessions';
 import { exportProfile, importAll, previewImport } from '../db/backup';
 import { addTrackerEntry, createTracker } from '../db/trackers';
 import { runPRDatesMigration } from '../db/prDatesMigration';
-import { login, logout, signup } from '../api/auth';
+import * as auth from '../api/auth';
 import { createMemoryStorage, FakeServer } from '../../test/fakeServer';
 import { syncNow } from './index';
 
 let server: FakeServer;
 const originalLocation = window.location;
+
+const { logout } = auth;
+const login = async (email: string, password: string) =>
+  (await auth.login(email, password)).account;
+const signup = async (email: string, password: string) =>
+  (await auth.signup(email, password)).account;
 
 /** Καινούργια (ή καθαρισμένη) συσκευή: άδεια βάση, άδειο localStorage. */
 async function freshDevice(): Promise<void> {
@@ -43,9 +49,9 @@ async function freshDevice(): Promise<void> {
 beforeEach(async () => {
   server = new FakeServer();
   server.install();
-  // @ts-expect-error -- το logout κάνει reload· το jsdom δεν το υποστηρίζει
+  // @ts-expect-error -- το logout φορτώνει νέα σελίδα· το jsdom δεν το υποστηρίζει
   delete window.location;
-  window.location = { ...originalLocation, reload: vi.fn() } as unknown as Location;
+  window.location = { ...originalLocation, assign: vi.fn() } as unknown as Location;
   await freshDevice();
 });
 

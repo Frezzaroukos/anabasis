@@ -4,9 +4,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, FileSpreadsheet, ShieldCheck, Trash2, Wrench } from 'lucide-react';
 import {
   exportAll,
-  exportProfile,
   getCurrentProfileDataCounts,
   importAll,
+  listProfiles,
   previewImport,
   type ImportPreview,
 } from '@/lib/db/queries';
@@ -18,7 +18,7 @@ import {
   type IntegrityReport,
 } from '@/lib/db/integrity';
 import { deleteCurrentProfileData } from '@/lib/db/wipe';
-import { getCurrentUserId } from '@/lib/db/session';
+import { downloadMyData, downloadText } from '@/lib/download';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -30,10 +30,9 @@ type Busy = 'export' | 'exportAll' | 'preview' | 'import' | 'csvWorkouts' | 'csv
 /**
  * Τα δεδομένα σου — τι υπάρχει και πώς φεύγει.
  *
- * Local-first σημαίνει ότι φεύγουν όποτε θες: η εξαγωγή δεν είναι κρυμμένη
- * λειτουργία αλλά η μισή σελίδα. Δίπλα στο JSON backup (επαναφορά) υπάρχει
- * CSV για Excel (ανάλυση), έλεγχος ακεραιότητας και — με διπλή επιβεβαίωση —
- * διαγραφή όλων των δεδομένων του ενεργού προφίλ.
+ * Η εξαγωγή δεν είναι κρυμμένη λειτουργία αλλά η μισή σελίδα. Δίπλα στο JSON
+ * backup (επαναφορά) υπάρχει CSV για Excel (ανάλυση), έλεγχος ακεραιότητας και,
+ * με διπλή επιβεβαίωση, διαγραφή όλων των δεδομένων.
  */
 export function DataSettingsPage() {
   const { t } = useTranslation();
@@ -64,38 +63,26 @@ export function DataSettingsPage() {
     scheduled: 0,
   });
 
-  const download = (content: string, name: string, type: string) => {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  // Τοπικά προφίλ από παλιότερη έκδοση, ή δεδομένα λογαριασμού που αποσυνδέθηκε
+  // χωρίς να προλάβει να συγχρονίσει.
+  const hasOtherProfiles = useLiveQuery(async () => (await listProfiles()).length > 1, [], false);
 
-
-  // Προεπιλογή = ΜΟΝΟ το ενεργό προφίλ — ακριβώς ό,τι δείχνει το «Τα δεδομένα σου»
-  // από πάνω. Σε κοινόχρηστη συσκευή δεν φεύγουν σιωπηλά τα άλλα προφίλ.
+  // Μόνο ο δικός του λογαριασμός: σε κοινόχρηστη συσκευή δεν φεύγουν σιωπηλά τα
+  // δεδομένα κάποιου άλλου.
   const onExport = async () => {
     setBusy('export');
     try {
-      download(await exportProfile(), `anabasis-backup-${exportFileDate()}.json`, 'application/json');
+      await downloadMyData();
       setStatus(t('settings.exported'));
     } finally {
       setBusy(null);
     }
   };
 
-  // Ρητή, ξεχωριστή ενέργεια: ΟΛΑ τα προφίλ αυτής της συσκευής (μετακόμιση).
   const onExportAllProfiles = async () => {
     setBusy('exportAll');
     try {
-      download(
-        await exportAll(),
-        `anabasis-all-profiles-${exportFileDate()}.json`,
-        'application/json',
-      );
+      downloadText(await exportAll(), `anabasis-all-profiles-${exportFileDate()}.json`);
       setStatus(t('settings.exported'));
     } finally {
       setBusy(null);
@@ -106,7 +93,7 @@ export function DataSettingsPage() {
     setBusy(kind === 'workouts' ? 'csvWorkouts' : 'csvSets');
     try {
       const csv = kind === 'workouts' ? await exportWorkoutsCsv() : await exportSetsCsv();
-      download(csv, `anabasis-${kind}-${exportFileDate()}.csv`, 'text/csv;charset=utf-8');
+      downloadText(csv, `anabasis-${kind}-${exportFileDate()}.csv`, 'text/csv;charset=utf-8');
       setStatus(t('settings.csvExported'));
     } finally {
       setBusy(null);
@@ -185,19 +172,13 @@ export function DataSettingsPage() {
     }
   };
 
-  const importProfileMismatch =
-    pending?.preview.scope === 'profile' &&
-    pending.preview.profileId != null &&
-    pending.preview.profileId !== getCurrentUserId();
-
   return (
     <div className="space-y-6">
       <SettingsHeader title={t('settings.data')} description={t('settings.dataDesc')} />
 
       <Card>
         <SectionTitle>{t('settings.yourData')}</SectionTitle>
-        <p className="-mt-2 text-xs text-muted-foreground">{t('settings.dataOfProfile')}</p>
-        <dl className="mt-3 grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
+        <dl className="grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
           {(
             [
               ['workouts', stats.workouts],
@@ -270,20 +251,21 @@ export function DataSettingsPage() {
           </div>
         </div>
 
-        {/* Ρητή, δευτερεύουσα διαδρομή: ΟΛΑ τα προφίλ της συσκευής. */}
-        <div className="mt-4 border-t border-border pt-3">
-          <Button
-            variant="outline"
-            size="sm"
-            loading={busy === 'exportAll'}
-            onClick={() => void onExportAllProfiles()}
-          >
-            {t('settings.exportAllProfiles')}
-          </Button>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t('settings.exportAllProfilesHint')}
-          </p>
-        </div>
+        {hasOtherProfiles && (
+          <div className="mt-4 border-t border-border pt-3">
+            <Button
+              variant="outline"
+              size="sm"
+              loading={busy === 'exportAll'}
+              onClick={() => void onExportAllProfiles()}
+            >
+              {t('settings.exportAllProfiles')}
+            </Button>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('settings.exportAllProfilesHint')}
+            </p>
+          </div>
+        )}
 
         <div ref={feedbackRef}>
         {/* Preview-before-import: ρητή επιβεβαίωση, με το τι ακριβώς θα γίνει. */}
@@ -297,11 +279,6 @@ export function DataSettingsPage() {
                   ? t('settings.importScopeProfile')
                   : t('settings.importScopeUnknown')}
             </p>
-            {importProfileMismatch && (
-              <p className="mt-1 rounded-md bg-amber-500/10 px-2 py-1.5 text-xs text-amber-600 dark:text-amber-400">
-                {t('settings.importScopeOtherProfile')}
-              </p>
-            )}
             <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
               <li>{t('settings.importAdd', { count: pending.preview.add })}</li>
               <li>{t('settings.importUpdate', { count: pending.preview.update })}</li>

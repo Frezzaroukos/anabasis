@@ -7,6 +7,7 @@
  * μια συσκευή, να ανοίξει άλλη και να δει τι έμεινε πραγματικά στο cloud.
  */
 import { vi } from 'vitest';
+import type { Access, BillingConfig, SignInMethods } from '../lib/api/types';
 
 type Row = Record<string, unknown> & { id: string; user_id: string; updated_at?: string };
 interface Stored {
@@ -19,6 +20,7 @@ interface FakeAccount {
   email: string;
   seq: number;
   rows: Map<string, Stored>;
+  access: Access;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -36,9 +38,23 @@ export class FakeServer {
   offline = false;
   /** Πόσες γραμμές έστειλαν συνολικά οι συσκευές (όχι πόσες γράφτηκαν). */
   receivedRows = 0;
+  /** Ο κωδικός που «στάλθηκε» με email σε κάθε διεύθυνση. */
+  readonly codes = new Map<string, string>();
+  methods: SignInMethods = { google: true, email_code: true, password_signup: false };
+  billing: BillingConfig = billingConfig();
+  /** Ποιος γύρισε μόλις από το Google (το cookie μίας χρήσης του πραγματικού server). */
+  googleEmail: string | null = null;
 
-  addAccount(id: string, email: string): void {
-    this.accounts.set(id, { id, email, seq: 0, rows: new Map() });
+  addAccount(id: string, email: string): FakeAccount {
+    const access: Access = { allowed: true, level: 'lifetime', until: null };
+    const account = { id, email, seq: 0, rows: new Map(), access };
+    this.accounts.set(id, account);
+    return account;
+  }
+
+  /** Σβήνει ο κανόνας του server: χωρίς πρόσβαση το push απαντά 402, το pull όχι. */
+  setAccess(accountId: string, access: Access): void {
+    this.accounts.get(accountId)!.access = access;
   }
 
   /** Ζωντανά rows ενός πίνακα στο cloud. */
@@ -76,29 +92,52 @@ export class FakeServer {
       plan_expires_at: null,
       plan_source: null,
       plan_active: false,
+      has_billing: false,
+      subscription: null,
+      access: acc.access,
     };
   }
 
-  private openSession(acc: FakeAccount): Response {
+  private openSession(acc: FakeAccount, isNew: boolean): Response {
     const token = `tok-${++this.tokenCounter}`;
     this.sessions.set(token, acc.id);
-    return json({ token, account: this.publicAccount(acc) });
+    return json({ token, account: this.publicAccount(acc), is_new: isNew });
+  }
+
+  /** Είσοδος με επιβεβαιωμένο email: ο λογαριασμός φτιάχνεται αν δεν υπάρχει. */
+  private enterByEmail(email: string): Response {
+    const existing = [...this.accounts.values()].find((a) => a.email === email);
+    return this.openSession(existing ?? this.addAccount(`acc-${email}`, email), !existing);
   }
 
   handle(url: string, init?: RequestInit): Response {
     if (this.offline) throw new TypeError('Failed to fetch');
     const body = init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {};
 
-    if (url.includes('/auth/signup')) {
-      const email = String(body.email);
-      const id = `acc-${email}`;
-      this.addAccount(id, email);
-      return this.openSession(this.accounts.get(id)!);
+    if (url.includes('/auth/oauth/providers')) return json(this.methods);
+    if (url.includes('/billing/config')) return json(this.billing);
+    if (url.includes('/auth/email/start')) {
+      this.codes.set(String(body.email), '123456');
+      return json({ ok: true, resend_in: 60 });
     }
+    if (url.includes('/auth/email/verify')) {
+      const email = String(body.email);
+      if (this.codes.get(email) !== body.code) {
+        return json({ error: 'wrong_code', message: 'x' }, 400);
+      }
+      this.codes.delete(email);
+      return this.enterByEmail(email);
+    }
+    if (url.includes('/auth/oauth/exchange')) {
+      const email = this.googleEmail;
+      this.googleEmail = null;
+      return email ? this.enterByEmail(email) : json({ error: 'invalid_state', message: 'x' }, 400);
+    }
+    if (url.includes('/auth/signup')) return this.enterByEmail(String(body.email));
     if (url.includes('/auth/login')) {
       const acc = [...this.accounts.values()].find((a) => a.email === body.email);
       if (!acc) return json({ error: 'bad_credentials', message: 'x' }, 401);
-      return this.openSession(acc);
+      return this.openSession(acc, false);
     }
 
     const token = ((init?.headers ?? {}) as Record<string, string>).Authorization?.slice(7) ?? '';
@@ -109,7 +148,16 @@ export class FakeServer {
       this.sessions.delete(token);
       return json({});
     }
+    if (url.includes('/auth/delete_account')) {
+      if (body.confirm_email !== acc.email) {
+        return json({ error: 'confirmation_mismatch', message: 'x' }, 400);
+      }
+      this.accounts.delete(acc.id);
+      this.expireSessions(acc.id);
+      return json({});
+    }
     if (url.includes('/sync/push')) {
+      if (!acc.access.allowed) return json({ error: 'plan_required', message: 'x' }, 402);
       const nowMs = Date.now();
       for (const { tbl, rows } of body.changes as { tbl: string; rows: Row[] }[]) {
         this.receivedRows += rows.length;
@@ -156,6 +204,24 @@ export class FakeServer {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => this.handle(String(input), init)),
     );
   }
+}
+
+/** Τα πλάνα όπως τα δίνει ο server, με ενδεικτικές τιμές. */
+export function billingConfig(founding: { remaining: number } = { remaining: 250 }): BillingConfig {
+  const available = founding.remaining > 0;
+  const plan = { currency: 'eur', days: null, remaining: null, available: true };
+  return {
+    enabled: true,
+    price_label: '€9 / month',
+    days: 31,
+    founding_limit: 250,
+    trial_days: 14,
+    plans: [
+      { ...plan, id: 'monthly', kind: 'subscription', price_label: '€9 / month', amount: 900, days: 31 },
+      { ...plan, id: 'founding', kind: 'lifetime', price_label: '€40', amount: 4000, available, remaining: founding.remaining },
+      { ...plan, id: 'standard', kind: 'lifetime', price_label: '€80', amount: 8000 },
+    ],
+  };
 }
 
 export function createMemoryStorage(): Storage {

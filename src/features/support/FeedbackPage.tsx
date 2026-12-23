@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Check, Copy, Mail } from 'lucide-react';
+import { Check, Copy, Mail } from 'lucide-react';
+import { BackLink } from '@/components/BackLink';
 import { Card } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -67,13 +67,7 @@ export function FeedbackPage() {
   return (
     <div className="space-y-6">
       <header className="space-y-2">
-        <Link
-          to="/settings"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground tap:min-h-11"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t('feedback.back')}
-        </Link>
+        <BackLink to="/settings">{t('feedback.back')}</BackLink>
         <h1 className="font-display text-2xl font-semibold tracking-tight">{t('feedback.title')}</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">{t('feedback.intro')}</p>
       </header>

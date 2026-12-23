@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
@@ -6,6 +6,12 @@ import { MemoryRouter } from 'react-router-dom';
 import en from '@/i18n/en.json';
 import { SettingsPage } from './SettingsPage';
 import { exportAll, importAll } from '@/lib/db/queries';
+import { testAccount } from '@/test/render';
+
+vi.mock('@/lib/api/session', async (original) => ({
+  ...(await original<typeof import('@/lib/api/session')>()),
+  useAccount: () => testAccount({ email: 'me@example.com' }),
+}));
 
 beforeAll(async () => {
   if (!i18next.isInitialized) {
@@ -38,8 +44,7 @@ describe('SettingsPage — hub', () => {
     const hrefFor = (label: string) =>
       Object.entries(links).find(([text]) => text.startsWith(label))?.[1];
 
-    expect(hrefFor('Account')).toBe('/settings/account');
-    expect(hrefFor('Device profiles')).toBe('/settings/profiles');
+    expect(hrefFor('me@example.com')).toBe('/settings/account');
     expect(hrefFor('Appearance')).toBe('/settings/appearance');
     expect(hrefFor('Training')).toBe('/settings/training');
     expect(hrefFor('Data & backups')).toBe('/settings/data');
@@ -53,17 +58,9 @@ describe('SettingsPage — hub', () => {
     expect(screen.getByText('Activities')).toBeTruthy();
   });
 
-  /**
-   * Η ΔΙΠΛΗ ΤΑΥΤΟΤΗΤΑ ήταν το πραγματικό πρόβλημα των Ρυθμίσεων: cloud
-   * λογαριασμός και τοπικά προφίλ συσκευής με σχεδόν ίδιο όνομα, σε δύο
-   * διαφορετικά σημεία. Τώρα στέκονται δίπλα-δίπλα με διακριτά ονόματα.
-   */
-  it('ξεχωρίζει τον λογαριασμό cloud από τα προφίλ συσκευής', async () => {
+  it('δείχνει με ποιο email είσαι συνδεδεμένος', async () => {
     renderHub();
-    await waitFor(() => expect(screen.getByText('Account')).toBeTruthy());
-    expect(screen.getByText('Device profiles')).toBeTruthy();
-    // Χωρίς σύνδεση δεν λέμε ψέματα ότι υπάρχει λογαριασμός.
-    expect(screen.getByText('Not signed in')).toBeTruthy();
+    expect(await screen.findByText('me@example.com')).toBeTruthy();
   });
 });
 

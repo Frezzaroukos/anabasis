@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, Users } from 'lucide-react';
-import { useAuth } from '@/lib/api/auth';
 import { useSocial } from '@/features/achievements/useSocial';
 import { SectionTitle } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
@@ -15,14 +14,13 @@ function rowName(row: { display_name?: string | null; username?: string | null }
 
 /**
  * Μικρή κάρτα της Αρχικής: οι πρώτοι τρεις της παρέας + δρόμος προς την
- * Κοινότητα. Χωρίς λογαριασμό/φίλους δεν αφήνει κενό κουτί — εξηγεί τι κερδίζει
+ * Κοινότητα. Χωρίς φίλους δεν αφήνει κενό κουτί — εξηγεί τι κερδίζει
  * κάποιος και δίνει μία καθαρή είσοδο. Τα δεδομένα έρχονται από το ίδιο social
  * hook (χωρίς publish — δεν χρειάζεται να ξαναστείλουμε stats για μια ματιά).
  */
 export function CommunityCard() {
   const { t } = useTranslation();
-  const auth = useAuth();
-  const [state] = useSocial(auth != null, null);
+  const [state] = useSocial(null);
   const top = state.leaderboard.slice(0, 3);
 
   return (
@@ -32,14 +30,7 @@ export function CommunityCard() {
         <Users className="h-4 w-4 text-muted-foreground" />
       </div>
 
-      {!auth ? (
-        <>
-          <p className="text-sm text-muted-foreground">{t('community.cardSignIn')}</p>
-          <Button asChild variant="outline" size="sm" className="mt-3 w-full">
-            <Link to="/community">{t('community.cardCta')}</Link>
-          </Button>
-        </>
-      ) : state.loading ? (
+      {state.loading ? (
         <div className="space-y-2 py-1">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-8 animate-pulse rounded-lg bg-elevated" />

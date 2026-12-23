@@ -5,13 +5,12 @@ import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import en from '@/i18n/en.json';
 import { api, type AdminReport, type AdminStats, type AdminUser } from '@/lib/api/client';
+import type { AdminWithdrawal } from '@/lib/api/types';
+import { testAccount } from '@/test/render';
 import { AdminPage } from './AdminPage';
 
-vi.mock('@/lib/api/auth', () => ({
-  useAuth: () => ({
-    token: 'token',
-    account: { id: 'admin-1', email: 'me@example.com', role: 'admin', created_at: '2026-01-01T00:00:00Z' },
-  }),
+vi.mock('@/lib/api/session', () => ({
+  useAccount: () => testAccount({ id: 'admin-1', email: 'me@example.com', role: 'admin' }),
 }));
 
 beforeAll(async () => {
@@ -87,6 +86,7 @@ function stub(users: AdminUser[], stats: AdminStats = STATS, reports: AdminRepor
   vi.spyOn(api, 'adminListUsers').mockResolvedValue(users);
   vi.spyOn(api, 'adminStats').mockResolvedValue(stats);
   vi.spyOn(api, 'adminReports').mockResolvedValue(reports);
+  vi.spyOn(api, 'adminWithdrawals').mockResolvedValue([]);
 }
 
 /**
@@ -99,6 +99,7 @@ describe('AdminPage — καταστάσεις φόρτωσης', () => {
     vi.spyOn(api, 'adminListUsers').mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, 'adminStats').mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, 'adminReports').mockResolvedValue([]);
+    vi.spyOn(api, 'adminWithdrawals').mockResolvedValue([]);
     renderPage();
     expect(screen.queryByText('No accounts yet.')).toBeNull();
     expect(screen.queryByText('me@example.com')).toBeNull();
@@ -108,6 +109,7 @@ describe('AdminPage — καταστάσεις φόρτωσης', () => {
     const list = vi.spyOn(api, 'adminListUsers').mockRejectedValue(new Error('boom'));
     vi.spyOn(api, 'adminStats').mockRejectedValue(new Error('boom'));
     vi.spyOn(api, 'adminReports').mockResolvedValue([]);
+    vi.spyOn(api, 'adminWithdrawals').mockResolvedValue([]);
     renderPage();
 
     await screen.findByText("Couldn't load admin data.");
@@ -248,5 +250,38 @@ describe('AdminPage — αναφορές', () => {
     stub(USERS, STATS, []);
     renderPage();
     expect(await screen.findByText('No reports here.')).toBeTruthy();
+  });
+});
+
+describe('AdminPage — υπαναχωρήσεις', () => {
+  const OPEN: AdminWithdrawal = {
+    id: 'W-1234ABCD',
+    name: 'Anna Papa',
+    email: 'anna@example.com',
+    plan: 'monthly',
+    created_at: '2026-12-20T10:00:00Z',
+    done_at: null,
+    last_payment_at: '2026-12-18T10:00:00Z',
+  };
+
+  it('δείχνει ποιος, τι και πότε, και κλείνει μετά την επιστροφή', async () => {
+    stub(USERS);
+    const list = vi.spyOn(api, 'adminWithdrawals').mockResolvedValue([OPEN]);
+    const done = vi.spyOn(api, 'adminWithdrawalDone').mockResolvedValue({ ok: true });
+    renderPage();
+    expect(await screen.findByText(/Anna Papa/)).toBeTruthy();
+    expect(screen.getByText(/Last payment/)).toBeTruthy();
+
+    list.mockResolvedValue([{ ...OPEN, done_at: '2026-12-23T10:00:00Z' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Refund done' }));
+    expect(await screen.findByText(/^Done /)).toBeTruthy();
+    expect(done).toHaveBeenCalledWith('W-1234ABCD');
+  });
+
+  it('δεν πιάνει χώρο όταν δεν υπάρχει καμία', async () => {
+    stub(USERS);
+    renderPage();
+    expect(await screen.findByText('friend@proton.me')).toBeTruthy();
+    expect(screen.queryByText('Withdrawals')).toBeNull();
   });
 });

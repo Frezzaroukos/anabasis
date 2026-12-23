@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Flame, Lock, UserPlus, Check, Send, X, Flag } from 'lucide-react';
 import { api, ApiError, resolveAssetUrl } from '@/lib/api/client';
-import { useAuth } from '@/lib/api/auth';
+import { useAccount } from '@/lib/api/session';
 import type { FriendshipState, PublicProfile, ReportReason } from '@/lib/api/types';
 import { levelProgress, BADGES } from '@/lib/gamification';
 import { BADGE_VISUALS, FALLBACK_BADGE_VISUAL } from './badgeIcons';
@@ -28,7 +28,7 @@ type State =
 export function PublicProfilePage() {
   const { t } = useTranslation();
   const { username = '' } = useParams();
-  const auth = useAuth();
+  const signedIn = useAccount() != null;
   const [state, setState] = useState<State>({ kind: 'loading' });
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export function PublicProfilePage() {
     setState({ kind: 'loading' });
     // Logged-in: friends μπορούν να δουν και ιδιωτικό προφίλ. Logged-out:
     // μόνο το public endpoint, δηλαδή μόνο ό,τι έχει share_profile=1.
-    const request = auth
+    const request = signedIn
       ? api.socialPublicProfile(username)
       : api.socialPublicProfilePublic(username);
     request
@@ -50,16 +50,18 @@ export function PublicProfilePage() {
     return () => {
       cancelled = true;
     };
-  }, [username, auth]);
+  }, [username, signedIn]);
 
   return (
     <div className="animate-rise-in space-y-6">
-      <Link
-        to={auth ? '/achievements' : '/'}
-        className="text-xs text-muted-foreground hover:text-foreground"
-      >
-        ← {auth ? t('gami.title') : t('nav.home')}
-      </Link>
+      {signedIn && (
+        <Link
+          to="/achievements"
+          className="text-xs text-muted-foreground hover:text-foreground"
+        >
+          ← {t('gami.title')}
+        </Link>
+      )}
 
       {state.kind === 'loading' ? (
         <Shell>
@@ -76,7 +78,7 @@ export function PublicProfilePage() {
       ) : (
         <>
           <ProfileView profile={state.profile} />
-          {auth ? (
+          {signedIn ? (
             <>
               <ProfileActions
                 profile={state.profile}
@@ -382,7 +384,7 @@ function JoinCta() {
       <p className="font-display text-lg font-semibold">{t('social.profile.publicCtaTitle')}</p>
       <p className="mt-1 text-sm text-muted-foreground">{t('social.profile.publicCtaBody')}</p>
       <Button asChild className="mt-4">
-        <Link to="/settings/account">{t('social.profile.publicCtaButton')}</Link>
+        <Link to="/login">{t('social.profile.publicCtaButton')}</Link>
       </Button>
     </section>
   );

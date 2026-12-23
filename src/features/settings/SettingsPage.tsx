@@ -1,9 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Activity,
   BookOpen,
-  Cloud,
   Database,
   Download,
   FileText,
@@ -18,12 +16,10 @@ import {
   Sparkle,
   Sparkles,
   Timer,
-  Users,
+  UserRound,
 } from 'lucide-react';
-import { listProfiles } from '@/lib/db/queries';
-import { getCurrentUserId } from '@/lib/db/session';
 import { useAppSettings } from '@/hooks/useAppSettings';
-import { useAuth } from '@/lib/api/auth';
+import { useAccount } from '@/lib/api/session';
 import { getStoredTheme } from '@/lib/theme';
 import { SettingsGroup, SettingsRow } from './components/SettingsList';
 
@@ -34,25 +30,11 @@ import { SettingsGroup, SettingsRow } from './components/SettingsList';
  * ρύθμιση για κάτι, έπρεπε να τη σκρολάρεις ολόκληρη. Τώρα είναι
  * περιεχόμενα — κάθε ομάδα δείχνει τι ρυθμίζεται ΚΑΙ πώς είναι ρυθμισμένο,
  * και το βάθος μπαίνει σε υποσελίδες.
- *
- * Η πρώτη ομάδα λύνει τη διπλή ταυτότητα: «Λογαριασμός» (cloud, email, sync)
- * και «Προφίλ συσκευής» (τοπικά σετ δεδομένων) στέκονται δίπλα-δίπλα με τις
- * τιμές τους, ώστε να φαίνεται με τη μία ότι είναι δύο διαφορετικά πράγματα.
  */
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
-  const auth = useAuth();
+  const account = useAccount();
   const settings = useAppSettings();
-  const activeId = getCurrentUserId();
-  const profiles = useLiveQuery(() => listProfiles(), [], []);
-
-  const activeProfile = profiles.find((p) => p.id === activeId);
-  // `undefined` = δεν ξέρουμε ακόμα (φορτώνει) → καμία τιμή, ΟΧΙ ψεύτικο κενό.
-  const profileValue =
-    profiles.length === 0
-      ? null
-      : (activeProfile?.display_name ?? t('profile.unnamed')) +
-        (profiles.length > 1 ? ` · ${profiles.length}` : '');
 
   // Το rest timer αφαιρέθηκε (820c2d5) — το «Προπόνηση» summary δείχνει πλέον
   // μόνο τη μονάδα βάρους.
@@ -67,18 +49,11 @@ export function SettingsPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <div className="min-w-0 space-y-6">
-          <SettingsGroup title={t('settings.hubAccountGroup')}>
+          <SettingsGroup title={t('account.title')}>
             <SettingsRow
               to="/settings/account"
-              Icon={Cloud}
-              label={t('settings.account')}
-              value={auth?.account?.email ?? t('settings.notSignedIn')}
-            />
-            <SettingsRow
-              to="/settings/profiles"
-              Icon={Users}
-              label={t('settings.deviceProfiles')}
-              value={profileValue}
+              Icon={UserRound}
+              label={account?.email ?? t('account.title')}
             />
           </SettingsGroup>
 

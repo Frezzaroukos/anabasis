@@ -21,7 +21,6 @@ import { PROGRAM_TEMPLATES } from '@/lib/programTemplates';
 import { db } from '@/lib/db';
 import type { ActivityKind, ProgramDay } from '@/lib/db/types';
 import { Button } from '@/components/ui/button';
-import { useIsPro } from '@/lib/api/auth';
 import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { ActivityChip } from '@/components/ActivityChip';
@@ -34,7 +33,6 @@ import { ActivityChip } from '@/components/ActivityChip';
 export function ProgramsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const isPro = useIsPro();
 
   const programs = useLiveQuery(() => listPrograms(), [], []);
   // Οι δραστηριότητες του ΧΡΗΣΤΗ (καμία σταθερή λίστα) — ίδια πηγή με τον
@@ -73,10 +71,9 @@ export function ProgramsPage() {
   const [renameDraft, setRenameDraft] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const canCreate = isPro || programs.length < 3;
 
   const onPickTemplate = async (templateId: string) => {
-    if (busy || !canCreate) return;
+    if (busy) return;
     const tpl = PROGRAM_TEMPLATES.find((x) => x.id === templateId);
     if (!tpl) return;
     setBusy(true);
@@ -94,7 +91,7 @@ export function ProgramsPage() {
 
   const onCreate = async () => {
     const trimmed = name.trim();
-    if (!trimmed || busy || !canCreate) return;
+    if (!trimmed || busy) return;
     const duplicate = programs.find((p) => p.name.trim().toLowerCase() === trimmed.toLowerCase());
     if (duplicate) {
       setError(t('programs.duplicateName', { name: duplicate.name }));
@@ -115,7 +112,7 @@ export function ProgramsPage() {
 
   const onFromLastWorkout = async () => {
     const trimmed = name.trim() || t('programs.lastWorkoutCopyName');
-    if (busy || !canCreate) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -147,7 +144,6 @@ export function ProgramsPage() {
 
   // Fork: «Upper A» → «Upper A (2)», μετά ανοίγει τον editor για μετονομασία/αλλαγές.
   const onDuplicate = async (programId: string) => {
-    if (!canCreate) return;
     const copy = await duplicateProgram(programId);
     if (copy) navigate(`/programs/${copy.id}`);
   };
@@ -198,7 +194,6 @@ export function ProgramsPage() {
             <Button
               variant="outline"
               className="min-[360px]:flex-1 sm:flex-none"
-              disabled={!canCreate}
               onClick={() => setTemplatesOpen((v) => !v)}
             >
               <LayoutTemplate className="h-4 w-4" />
@@ -206,7 +201,6 @@ export function ProgramsPage() {
             </Button>
             <Button
               className="min-[360px]:flex-1 sm:flex-none"
-              disabled={!canCreate}
               onClick={() => setCreating(true)}
             >
               <Plus className="h-4 w-4" />
@@ -218,18 +212,6 @@ export function ProgramsPage() {
 
       {error && !creating && (
         <p className="text-xs text-destructive" role="alert">{error}</p>
-      )}
-
-      {!isPro && programs.length >= 3 && (
-        <div className="flex flex-col gap-2 rounded-xl border border-primary/20 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">{t('programs.freeLimit')}</p>
-          <Link
-            to="/settings/account"
-            className="shrink-0 text-sm font-semibold text-primary hover:underline"
-          >
-            {t('account.upgrade')}
-          </Link>
-        </div>
       )}
 
       {templatesOpen && (
@@ -247,7 +229,7 @@ export function ProgramsPage() {
                   <li key={p.id}>
                     <button
                       type="button"
-                      disabled={busy || !canCreate}
+                      disabled={busy}
                       onClick={() => {
                         setTemplatesOpen(false);
                         void onDuplicate(p.id);
@@ -278,7 +260,7 @@ export function ProgramsPage() {
               <li key={tpl.id}>
                 <button
                   type="button"
-                  disabled={busy || !canCreate}
+                  disabled={busy}
                   onClick={() => void onPickTemplate(tpl.id)}
                   className="w-full rounded-lg bg-card px-4 py-3 text-left ring-offset-background transition-all duration-150 hover:bg-accent active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
                 >
@@ -328,7 +310,7 @@ export function ProgramsPage() {
           <div className="flex flex-wrap gap-2">
             <Button
               loading={busy}
-              disabled={!name.trim() || !canCreate}
+              disabled={!name.trim()}
               onClick={() => void onCreate()}
             >
               {t('common.save')}
@@ -336,7 +318,6 @@ export function ProgramsPage() {
             <Button
               variant="outline"
               loading={busy}
-              disabled={!canCreate}
               onClick={() => void onFromLastWorkout()}
             >
               <History className="h-4 w-4" />
@@ -451,7 +432,6 @@ export function ProgramsPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={!canCreate}
                       onClick={() => void onDuplicate(p.id)}
                       aria-label={t('programs.duplicate')}
                       className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"

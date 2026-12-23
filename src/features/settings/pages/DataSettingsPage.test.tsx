@@ -63,7 +63,7 @@ describe('DataSettingsPage — delete all data', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete everything' }));
 
     await waitFor(() =>
-      expect(screen.getByText('All data for this profile was deleted.')).toBeTruthy(),
+      expect(screen.getByText(en.settings.deletedAll)).toBeTruthy(),
     );
     expect((await db.workouts.get(w.id))?.deleted_at).toBeTruthy();
   });

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ChevronDown, HeartPulse, MessageSquare } from 'lucide-react';
+import { ChevronDown, HeartPulse, MessageSquare } from 'lucide-react';
+import { BackLink } from '@/components/BackLink';
 import { Card } from '@/components/ui/Section';
 
 interface Faq {
@@ -23,13 +24,7 @@ export function HelpPage() {
   return (
     <div className="space-y-6">
       <header className="space-y-2">
-        <Link
-          to="/settings"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground tap:min-h-11"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t('help.back')}
-        </Link>
+        <BackLink to="/settings">{t('help.back')}</BackLink>
         <h1 className="font-display text-2xl font-semibold tracking-tight">{t('help.title')}</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">{t('help.intro')}</p>
       </header>

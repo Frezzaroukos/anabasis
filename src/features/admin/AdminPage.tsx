@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, Crown, Flag, RefreshCw, Search, ShieldCheck } from 'lucide-react';
-import { useAuth } from '@/lib/api/auth';
+import { useAccount } from '@/lib/api/session';
 import {
   api,
   ApiError,
@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Card } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
+import { WithdrawalsPanel } from './WithdrawalsPanel';
 import { filterUsers, formatBytes, formatUptime, type AdminFilter } from './utils';
 
 /** Server error code → i18n key (server/API-CONTRACT.md). */
@@ -39,7 +40,7 @@ type LoadState = 'loading' | 'ready' | 'error';
  */
 export function AdminPage() {
   const { t, i18n } = useTranslation();
-  const auth = useAuth();
+  const account = useAccount();
 
   const [state, setState] = useState<LoadState>('loading');
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -58,7 +59,7 @@ export function AdminPage() {
   const [compCode, setCompCode] = useState<string | null>(null);
   const [compCopied, setCompCopied] = useState(false);
 
-  const isAdmin = auth?.account?.role === 'admin';
+  const isAdmin = account?.role === 'admin';
 
   const load = useCallback(async () => {
     setState('loading');
@@ -79,10 +80,7 @@ export function AdminPage() {
   const shown = useMemo(() => filterUsers(users, query, filter), [users, query, filter]);
 
   // Hooks πάνω από εδώ, ΠΑΝΤΑ (rules-of-hooks) — το guard έρχεται μετά.
-  if (!auth || !auth.account || auth.account.role !== 'admin') return <Navigate to="/" replace />;
-
-  // Type-safe after guard: auth.account is not null
-  const account = auth.account;
+  if (account?.role !== 'admin') return <Navigate to="/" replace />;
 
   const onToggleDisabled = async (user: AdminUser) => {
     setBusyId(user.id);
@@ -341,6 +339,8 @@ export function AdminPage() {
             ))}
         </section>
       )}
+
+      <WithdrawalsPanel />
 
       <ReportsPanel />
 

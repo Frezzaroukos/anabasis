@@ -12,12 +12,12 @@
     "community": "Community",
     "home": "Home",
     "programs": "Programs",
-    "profile": "Device profiles",
     "more": "More",
     "goals": "Goals",
     "back": "Back",
     "forward": "Forward",
-    "moreTab": "More"
+    "moreTab": "More",
+    "account": "Account"
   },
   "workout": {
     "title": "Workout",
@@ -236,7 +236,6 @@
     "dayCount_other": "{{count}} days",
     "moveDayLeft": "Move day earlier",
     "moveDayRight": "Move day later",
-    "freeLimit": "Free includes up to 3 programs. Pro removes the limit.",
     "count": "{{count}} program",
     "count_other": "{{count}} programs",
     "renameProgram": "Rename program",
@@ -403,11 +402,11 @@
     "restTimer": "Default rest timer",
     "showE1rm": "Show estimated 1RM",
     "yourData": "Your data",
-    "dataHint": "Everything lives on this device. Export any time — your data is never locked in.",
+    "dataHint": "Your data is stored on your devices and in your account. Export a copy whenever you like.",
     "export": "Export backup",
-    "exportProfile": "Export this profile",
-    "exportAllProfiles": "Export all profiles on this device",
-    "exportAllProfilesHint": "Includes EVERY profile on this device — not just the active one. For moving to a new device.",
+    "exportProfile": "Export my data",
+    "exportAllProfiles": "Export everything on this device",
+    "exportAllProfilesHint": "This device also holds data from another account or an older profile. This file includes all of it.",
     "import": "Import backup",
     "exported": "Backup downloaded.",
     "imported": "Imported",
@@ -425,7 +424,7 @@
     "sets": "sets",
     "prs": "PRs",
     "steps": "steps",
-    "offlineNote": "offline-first · your data stays yours",
+    "offlineNote": "works offline · your data stays yours",
     "restNotify": "Rest timer alert",
     "restNotifyHint": "Sound and vibration when the rest timer ends.",
     "library": "Your library",
@@ -441,28 +440,22 @@
     "customAccent": "Custom colour",
     "skillSteps": "Skill steps",
     "planned": "planned",
-    "hubAccountGroup": "Account & profiles",
     "hubAppGroup": "App",
     "hubDataGroup": "Data",
     "hubAboutGroup": "About",
     "hubLegalGroup": "Legal & safety",
     "hubHelpGroup": "Help & feedback",
-    "account": "Account",
-    "accountDesc": "Your cloud account. It syncs the active device profile across your devices. Everything works without it — offline, on this device.",
-    "notSignedIn": "Not signed in",
-    "deviceProfiles": "Device profiles",
     "appearance": "Appearance",
     "appearanceDesc": "Theme, accent colour, language, and what your home screen shows.",
     "training": "Training",
     "trainingDesc": "Rest timer and the units you log in.",
     "data": "Data & backups",
-    "dataDesc": "What's stored on this device, and how to take it with you.",
+    "dataDesc": "What you've logged, and how to take it with you.",
     "about": "About & share",
     "aboutDesc": "What Anabasis is, who made it, and how to share it.",
-    "storageNote": "Everything is stored in this browser (IndexedDB). Clearing site data deletes it — export a backup first.",
-    "dataOfProfile": "Counts for the active device profile only.",
+    "storageNote": "One file with everything you have logged. You can import it back at any time.",
     "privacyTitle": "Privacy",
-    "privacySummary": "No ads or analytics. Training data stays in this browser unless you choose cloud sync. A cloud account stores your private sync rows and account email; social profile sharing is opt-in and exposes aggregates only. Export is available under Data & backups, and permanent cloud-account deletion under Account.",
+    "privacySummary": "No ads and no analytics. Your workouts are stored on your devices and in your account on our server. Others see something only if you turn on your public profile, and then only totals. You can export your data or delete your account at any time.",
     "coach": {
       "title": "Coach mode",
       "enable": "Enable Coach mode",
@@ -482,8 +475,7 @@
         "consider": "Consider a deload week.",
         "volumeWarning": "Volume +{{percent}}% & high RPE (avg {{rpe}})",
         "consecutiveDays": "{{days}} consecutive training days"
-      },
-      "proOnly": "Coach mode is part of Pro. Upgrade to turn it on."
+      }
     },
     "importAdd_one": "{{count}} new item will be added",
     "importAdd_other": "{{count}} new items will be added",
@@ -496,10 +488,9 @@
     "exportWorkoutsCsv": "Workouts (CSV)",
     "exportSetsCsv": "Sets (CSV)",
     "csvExported": "CSV downloaded.",
-    "importScopeDevice": "This file contains every profile on this device — all of them will merge.",
-    "importScopeProfile": "Single-profile backup.",
-    "importScopeUnknown": "Older backup format — rows merge into the active profile.",
-    "importScopeOtherProfile": "This backup is from another profile — its rows will merge into the active one.",
+    "importScopeDevice": "This file has more than one profile. All of them go into your account.",
+    "importScopeProfile": "Everything in this file goes into your account.",
+    "importScopeUnknown": "Older backup format. Everything in it goes into your account.",
     "integrity": "Check data",
     "integrityDesc": "Finds sets, records, program rows and tracker entries whose parent no longer exists.",
     "integrityCheck": "Check now",
@@ -522,14 +513,14 @@
     "integrity_scheduledWithoutWorkout": "Planned sessions with a missing workout",
     "dangerZone": "Danger zone",
     "deleteAll": "Delete all data",
-    "deleteAllHint": "Removes this profile's workouts, programs, activities, skills, goals and body data. Built-in library, settings and the profile itself stay.",
+    "deleteAllHint": "Deletes your workouts, programs, activities, skill progress, goals and body data. Your account and settings stay.",
     "deleteAllTitle1": "Delete all data?",
-    "deleteAllDesc1": "Everything you logged for this profile will be removed. Export a backup first if you might need it.",
+    "deleteAllDesc1": "Everything you have logged goes away, on all your devices. Export a copy first if you might need it.",
     "deleteAllContinue": "Continue",
     "deleteAllTitle2": "Are you absolutely sure?",
     "deleteAllDesc2": "This cannot be undone from the app.",
     "deleteAllConfirm": "Delete everything",
-    "deletedAll": "All data for this profile was deleted.",
+    "deletedAll": "Your data was deleted.",
     "integrityIssues_one": "{{count}} issue found",
     "integrityIssues_other": "{{count}} issues found",
     "repaired_one": "Repaired {{count}} row.",
@@ -819,12 +810,6 @@
       "lastSessionUnit": "days since last session"
     },
     "recentActivity": "Recent",
-    "proUpsellTitle": "Unlock Coach mode",
-    "proUpsellDesc": "Progression suggestions, deload detection and unlimited programs.",
-    "proUpsellCta": "See Pro",
-    "saveProgressTitle": "Keep your progress",
-    "saveProgressDesc": "Create a free account to back up this device and sync it to your other devices.",
-    "saveProgressCta": "Save it",
     "activeThisWeek_one": "{{count}} day trained this week",
     "activeThisWeek_other": "{{count}} days trained this week",
     "scheduledToday": "Today in your plan",
@@ -850,7 +835,8 @@
       "yesterday": "Yesterday",
       "daysAgo_one": "{{count}} day ago",
       "daysAgo_other": "{{count}} days ago"
-    }
+    },
+    "trainedDays": "{{trained}} of {{total}} days"
   },
   "setType": {
     "normal": "Normal",
@@ -998,33 +984,13 @@
   },
   "share": {
     "title": "Share Anabasis",
-    "tagline": "A training log built for the climb. No signup to try it.",
+    "tagline": "A training log built for the climb. Try it free, on any device.",
     "qrAlt": "QR code to open anabasis.axonos.dev",
     "copy": "Copy link",
     "copied": "Copied",
     "share": "Share",
     "friendsHint": "Send it to a friend — they sign up and get their own private log.",
     "madeBy": "Made by"
-  },
-  "profile": {
-    "title": "Profiles on this device",
-    "deviceOnly": "Separate sets of data on this one device — useful if you share it. Profiles have no password. Your account syncs only the active one.",
-    "unnamed": "Unnamed profile",
-    "active": "active",
-    "switch": "Switch",
-    "delete": "Delete profile",
-    "name": "Profile name",
-    "newProfile": "New profile",
-    "namePlaceholder": "e.g. Aggelos",
-    "create": "Create",
-    "workouts": "workouts",
-    "prs": "PRs",
-    "deleteConfirmTitle": "Delete this profile and all its data?",
-    "deleteConfirmDesc": "{{workouts}} workouts and {{prs}} records will be permanently deleted. This cannot be undone.",
-    "deleteBackupNote": "A JSON backup of this profile downloads automatically before deletion.",
-    "syncHint": "Without an account this data lives only in this browser. Clearing browser data deletes it.",
-    "vsAccount": "Looking for your email, password or sync? That is your account",
-    "syncedByAccount": "synced"
   },
   "insights": {
     "title": "Insights",
@@ -1070,36 +1036,6 @@
     "willCreateExercises": "{{count}} new exercises will be created:",
     "doImportWorkouts": "Import {{count}} workouts",
     "workoutsDone": "Done — {{workouts}} workouts, {{sets}} sets, {{exercises}} new exercises, {{duplicates}} duplicates skipped."
-  },
-  "onboarding": {
-    "title": "Anabasis",
-    "rung": "RUNG {{step}}",
-    "brand": "ANABASIS",
-    "altitude": "ALTITUDE",
-    "next": "Next",
-    "skip": "Skip",
-    "start": "Start",
-    "slide1": {
-      "title": "Train the basics. Climb the skills.",
-      "desc": "Weighted pull-ups, dips and squats — plus front lever, planche and muscle-up progressions. One log for both."
-    },
-    "slide2": {
-      "title": "One ladder, two worlds",
-      "desc": "Weighted basics and skill progressions share the same log, history and progress charts."
-    },
-    "slide3": {
-      "title": "Yours, offline, private",
-      "desc": "Local-first. Your data stays on your device unless you sign in to sync. Works without a connection. Let’s go."
-    },
-    "safety": {
-      "title": "Train smart, stay safe",
-      "desc": "Anabasis is a training log, not medical or coaching advice. Warm up, progress gradually, and stop if something hurts. If you have a health condition, check with a professional first. By starting you accept the Terms and acknowledge this."
-    },
-    "back": "Back",
-    "createAccount": "Create account",
-    "quickSetupUnits": "Weight unit",
-    "quickSetupProgram": "Optional starter routine",
-    "quickSetupNone": "None (start blank)"
   },
   "plate": {
     "target": "Target",
@@ -1182,7 +1118,6 @@
     "viewProgress": "View progress",
     "viewSkill": "View skill ladder",
     "achieved": "Achieved",
-    "freeLimit": "Free includes up to 3 goals. Pro removes the limit.",
     "skillGoalTitle_one": "Master {{skill}} · {{count}} step",
     "skillGoalTitle_other": "Master {{skill}} · {{count}} steps",
     "strengthTitle": "{{sets}}×{{reps}} @ {{weight}} {{unit}} · {{exercise}}",
@@ -1203,113 +1138,8 @@
     "showArchived_other": "Show archived ({{count}})",
     "hideArchived": "Hide archived",
     "deleteConfirmTitle": "Delete this goal?",
-    "deleteConfirmDesc": "The goal and its definition will be removed. This can't be undone."
-  },
-  "account": {
-    "title": "Account & Sync",
-    "login": "Log in",
-    "signup": "Sign up",
-    "email": "Email",
-    "password": "Password",
-    "confirmPassword": "Confirm password",
-    "showPassword": "Show password",
-    "hidePassword": "Hide password",
-    "errorPasswordMismatch": "Passwords don't match.",
-    "forgotPassword": "Forgot password? Email me a reset link",
-    "logoutOthers": "Log out other devices",
-    "logoutOthersDone": "Signed out other devices.",
-    "logoutOthersNone": "No other devices were signed in.",
-    "logoutOthersError": "Couldn't sign out other devices. Try again.",
-    "hint": "Sync your data across devices — optional, everything still works fully offline without it.",
-    "errorEmailTaken": "This email is already registered.",
-    "errorBadCredentials": "Wrong email or password.",
-    "errorLocked": "Too many attempts — try again in a few minutes.",
-    "errorDisabled": "This account has been disabled.",
-    "errorPasswordTooShort": "Password needs at least 8 characters.",
-    "errorGeneric": "Something went wrong. Try again.",
-    "errorNetwork": "No connection — try again once you're back online.",
-    "passwordChanged": "Password changed.",
-    "setPassword": "Set a password",
-    "setPasswordHint": "You signed up with Google or a magic link. Add a password so you can also sign in with email.",
-    "passwordSetDone": "Password set. Other devices were signed out.",
-    "plan": "Plan",
-    "planFree": "Free",
-    "planProActive": "Pro · active until {{date}}",
-    "planProBadge": "Pro",
-    "planNoExpiry": "no expiry",
-    "planProLifetime": "Pro · lifetime",
-    "plans": {
-      "monthly": "Monthly",
-      "monthlyDesc": "Coach mode, deload detection and unlimited programs. Cancel anytime.",
-      "founding": "Founding lifetime",
-      "foundingDesc": "One payment. Pro forever. First 250 members.",
-      "standard": "Lifetime",
-      "standardDesc": "One payment. Pro forever.",
-      "remaining": "{{count}} left",
-      "choose": "Choose",
-      "soldOut": "Sold out",
-      "refund": "14-day withdrawal right.",
-      "refundLink": "Refund policy"
-    },
-    "planComingSoon": "Upgrade coming soon",
-    "upgrade": "Upgrade to Pro",
-    "upgradeError": "Couldn't start checkout. Try again.",
-    "billingSuccess": "Payment received. Pro activation can take a few seconds — refresh if it doesn't appear.",
-    "billingCancel": "Checkout cancelled — no charge was made.",
-    "manageBilling": "Manage billing",
-    "renewsAutomatically": "Renews automatically · cancel anytime",
-    "billingPortalError": "Couldn't open billing. Try again.",
-    "billingNoSubscription": "No Stripe subscription found for this account.",
-    "secureCheckout": "Secure checkout by Stripe · card, Apple Pay, Google Pay, Link, Klarna and Revolut Pay.",
-    "sessions": "Active devices",
-    "sessionsHint": "Devices currently signed in to this account.",
-    "sessionsError": "Couldn't load devices.",
-    "noSessions": "No active devices.",
-    "thisDevice": "This device",
-    "unknownDevice": "Unknown device",
-    "lastUsed": "Last active {{date}}",
-    "revokeSession": "Sign out",
-    "roleAdmin": "Admin",
-    "syncStatus": "Sync status",
-    "syncNow": "Sync now",
-    "syncNever": "never synced yet",
-    "syncState_idle": "up to date",
-    "syncState_syncing": "syncing…",
-    "syncState_error": "sync error",
-    "syncState_offline": "offline — will retry",
-    "syncState_signed-out": "signed out",
-    "adminLink": "Admin panel",
-    "changePassword": "Change password",
-    "currentPassword": "Current password",
-    "newPassword": "New password",
-    "logout": "Log out",
-    "logoutUnsynced": "{{count}} change(s) haven't synced yet. Logging out now will erase them from this device.",
-    "logoutAnyway": "Log out anyway",
-    "adminCode": "Admin code",
-    "adminCodePlaceholder": "Enter the admin code",
-    "adminClaimed": "You are now an admin.",
-    "errorBadCode": "Wrong code.",
-    "continueWithGoogle": "Continue with Google",
-    "emailLink": "Email me a login link",
-    "emailLinkHint": "No password needed — we email you a one-time link.",
-    "moreOptions": "More sign-in options",
-    "magicSent": "Check your inbox — if that email has an account, a login link is on its way (expires in 15 minutes).",
-    "passwordResetSent": "Check your inbox — if that email has an account, a reset link is on its way (expires in 30 minutes).",
-    "errorEmailRequired": "Enter your email first.",
-    "vsProfiles": "Sharing this device with someone? Set up device profiles",
-    "deleteAccount": "Delete cloud account",
-    "deleteWarning": "Permanent: removes your account, sync data, sessions, friends and public profile. Your local device data remains until you remove its profile.",
-    "confirmEmail": "Type your email to confirm",
-    "deleteForever": "Delete permanently",
-    "deleteError": "The account could not be deleted. Check your connection and confirmation email.",
-    "planIntent": "Create a free account first — you’ll choose {{plan}} on the next screen.",
-    "redeemCode": "Access code",
-    "redeemHint": "Have a one-time code? Redeem it here to unlock Pro.",
-    "redeemPlaceholder": "ANB-…",
-    "redeemButton": "Redeem",
-    "redeemSuccess": "Code accepted — Pro is active.",
-    "redeemInvalid": "Invalid or already-used code.",
-    "redeemError": "Could not redeem the code. Try again."
+    "deleteConfirmDesc": "The goal and its definition will be removed. This can't be undone.",
+    "createNewExercise": "Create “{{name}}”"
   },
   "admin": {
     "title": "Admin",
@@ -1380,7 +1210,7 @@
     "tempPasswordWarning": "Shown once. Copy it now and hand it over — it can't be retrieved again.",
     "dismiss": "Dismiss",
     "disableConfirmDesc": "They are signed out everywhere immediately. Their data stays.",
-    "enableConfirmDesc": "They can sign in again. They will need their password.",
+    "enableConfirmDesc": "They can log in again.",
     "resetConfirmTitle": "Reset this account's password?",
     "resetConfirmDesc": "All their devices are signed out and you get a temporary password to pass on.",
     "resetError": "Password reset failed.",
@@ -1404,7 +1234,16 @@
     "reportsReviewed": "Reviewed",
     "reportsMarkReviewed": "Mark as reviewed",
     "reportsReviewError": "Couldn't update the report.",
-    "reportsNoNote": "—"
+    "reportsNoNote": "—",
+    "withdrawals": {
+      "heading": "Withdrawals",
+      "hint": "Refund the full amount in Stripe within 14 days of the statement, then mark it as done.",
+      "submitted": "Submitted {{date}}",
+      "lastPayment": "Last payment {{date}}",
+      "noPayment": "No payment found for this email",
+      "done": "Refund done",
+      "closed": "Done {{date}}"
+    }
   },
   "templates": {
     "fullBody5x5": {
@@ -1491,15 +1330,12 @@
     "short": "See where your friends are on the climb.",
     "subtitle": "Climb with friends — compare progress and keep each other's streak alive.",
     "cardTitle": "Your circle",
-    "cardSignIn": "Sign in to see your friends on the climb.",
     "cardEmpty": "No friends yet — invite someone and start together.",
     "cardCta": "Open Community"
   },
   "social": {
     "title": "Friends & ranking",
     "subtitle": "Climb alongside the people you train with.",
-    "signInPrompt": "Sign in to add friends and see how you rank.",
-    "signInCta": "Sign in",
     "offline": "Can't reach the server right now. Friends will load when you're back online.",
     "offlineCached": "You're offline — showing your last synced friends & rankings.",
     "anon": "Anonymous climber",
@@ -1530,7 +1366,7 @@
       "streak": "{{count}}-day streak",
       "longestStreak": "Longest: {{count}} days",
       "publicCtaTitle": "Climb with them",
-      "publicCtaBody": "Create a free account to follow friends, compare leaderboards and share your own ascent.",
+      "publicCtaBody": "Join to follow friends, compare leaderboards and share your own ascent.",
       "publicCtaButton": "Start your ascent",
       "addFriend": "Add friend",
       "requestSent": "Request sent",
@@ -1635,7 +1471,7 @@
     "sections": {
       "record": {
         "title": "Log a workout",
-        "intro": "Start from Home or the calendar. Everything is saved on this device, so you can log offline.",
+        "intro": "Start from Home or the calendar. You can log without a connection: everything is saved on the device first and syncs later.",
         "step1": "Tap “Start workout” on Home for today. For an earlier day open Calendar and tap “Add workout”.",
         "step2": "Choose a program day, or type a free name for an ad-hoc session, then tap “Start”.",
         "step3": "Tap “Add exercise”. “Recent” chips skip typing. The previous weight and reps are pre-filled — adjust them or keep them.",
@@ -1737,22 +1573,22 @@
       },
       "sync": {
         "title": "Offline and sync",
-        "intro": "Anabasis is local-first: everything works without an account. Sync is optional.",
-        "step1": "Your data lives in this browser's IndexedDB on this device. Closing the tab does not erase it.",
-        "step2": "When offline, logging and edits keep working; the offline banner reminds you and changes sync after reconnect.",
-        "step3": "To sync the active device profile, sign in from “Account & Sync”. Device profiles are local sets of data, not accounts.",
-        "step4": "Each device profile has its own settings and data; switching profiles changes what you see."
+        "intro": "Your log lives in your account and on every device you log in with.",
+        "step1": "Log in on another phone, tablet or computer and your workouts appear there.",
+        "step2": "Without a connection, logging and edits keep working. They sync when you are back online.",
+        "step3": "If you change the same thing on two devices, the latest change wins.",
+        "step4": "Settings → Account shows the last sync and has a “Sync now” button."
       },
       "backup": {
         "title": "Backup, import, CSV and deletion",
         "intro": "Take your data with you, restore a backup, or remove it deliberately.",
-        "step1": "Settings → Data & backups shows counts for the active profile.",
-        "step2": "“Export this profile” downloads a JSON backup of the active profile; “Export all profiles on this device” includes every profile on the device.",
+        "step1": "Settings → Data & backups shows how much you have logged.",
+        "step2": "“Export my data” downloads one file with everything, which you can import back.",
         "step3": "“Workouts (CSV)” and “Sets (CSV)” are for spreadsheets; CSV is for analysis, not for restoring.",
         "step4": "“Import backup” shows a preview of what will be added/updated before anything is written. Importing merges; it does not wipe first.",
         "step5": "“Check now” finds orphan rows and “Repair” fixes them without deleting planned sessions.",
-        "step6": "“Delete all data” removes the active profile's data after two confirmations. Export a backup first.",
-        "note": "Deleting a device profile also offers a JSON backup before deletion in Profiles."
+        "step6": "“Delete all data” deletes everything you have logged, on all your devices, after two confirmations. Export a copy first.",
+        "note": "Logging out clears this device. Your data stays in your account."
       },
       "tricks": {
         "title": "Quick tricks",
@@ -1774,31 +1610,31 @@
     "faq": [
       {
         "q": "Do I need an account?",
-        "a": "No. Anabasis works fully without signing up — open it and start logging straight away. An account is optional and only adds cross-device sync."
+        "a": "You do. Your log is stored in it, so you can open it from any device. You sign up with a code we email you, or with Google."
       },
       {
         "q": "Where is my data stored?",
-        "a": "On your device, in your browser (IndexedDB). It works offline and never leaves your device unless you create a cloud account to sync. Clearing your browser's site data erases it, so export a backup first."
+        "a": "On each device where you log in, and in your account on our server. The copy on the device lets you train without a connection."
       },
       {
         "q": "Is it free?",
-        "a": "Yes. The full app is free and runs locally. There are no ads, no analytics and no third-party trackers."
+        "a": "You can try everything free, without a card. After the trial you need a plan, monthly or one-time. There are no ads and no trackers. If you don't choose a plan, you can still export your data."
       },
       {
         "q": "How do I install it on my phone?",
         "a": "Open anabasis.axonos.dev in your browser, then use “Add to Home Screen” (the Share menu on iOS, the ⋮ menu on Android). It installs like a native app and works offline."
       },
       {
-        "q": "How does cross-device sync work?",
-        "a": "Create a free account and sign in on each device — your data then syncs automatically. Sync is last-write-wins per row and keeps working offline; changes sync when you reconnect."
+        "q": "How does sync work?",
+        "a": "It runs on its own when you open the app and after every change. Without a connection you keep logging, and it syncs when you are back online. If you change the same thing on two devices, the latest change wins."
       },
       {
-        "q": "How do I back up or move my data?",
-        "a": "Settings → Data → Export writes a single JSON file with everything. Import reads it back on any device. This works with or without an account."
+        "q": "How do I export my data?",
+        "a": "Settings → Data & backups → “Export my data” gives you one file with everything, and you can import it back. There are also spreadsheet files (CSV) for workouts and sets."
       },
       {
-        "q": "Can I delete my account and data?",
-        "a": "Yes. Settings → Account → Delete account removes your cloud account and its synced rows from the server. Local data on a device is removed by clearing the browser's site data."
+        "q": "How do I cancel or delete my account?",
+        "a": "Both are in Settings → Account. Cancelling keeps your access until the end of the month you paid for. Deleting removes the account and everything in it from our server."
       },
       {
         "q": "Which languages are supported?",
@@ -1823,6 +1659,17 @@
     "back": "Back to Settings",
     "intro": "A short history of the bigger changes.",
     "releases": [
+      {
+        "date": "December 2026",
+        "title": "One account, all your devices",
+        "items": [
+          "Log in with Google or with a 6-digit code by email. No password needed.",
+          "Try everything free, then choose monthly or lifetime from inside the app.",
+          "Your settings, custom trackers and full history now follow you when you log in again.",
+          "A new account page: plan, receipts, logged-in devices, export and delete in one place.",
+          "Setup takes one screen: units, starter program, safety."
+        ]
+      },
       {
         "date": "October 2026",
         "title": "Getting ready to share",
@@ -1879,47 +1726,36 @@
     "copyEmail": "Copy address",
     "copied": "Copied"
   },
-  "resetPassword": {
-    "title": "Set a new password",
-    "intro": "Choose a new password for your Anabasis account.",
-    "submit": "Save new password",
-    "success": "Password updated",
-    "successHint": "All devices were signed out. Sign in with your new password.",
-    "invalid": "This reset link is missing or invalid.",
-    "expired": "This reset link has expired. Request a new one.",
-    "failed": "Could not reset the password. Try again.",
-    "backToSignIn": "Back to sign in"
-  },
   "legal": {
     "back": "Back to About",
-    "updated": "Last updated: 12 November 2026",
+    "updated": "Last updated: 23 December 2026",
     "privacy": {
       "title": "Privacy Policy",
-      "intro": "Anabasis is local-first. Your training data stays in your browser and is never sent anywhere unless you choose to create a cloud account for sync. There are no ads, no third-party analytics and no trackers. This policy explains what we process, why, and your rights under the GDPR.",
+      "intro": "Anabasis keeps your training on your device, so it works without a connection, and a copy in your account, so every device you use shows the same log. There are no ads, no third-party analytics and no trackers. This policy explains what we process, why, and your rights under the GDPR.",
       "sections": [
         {
           "h": "Who we are",
           "p": "Anabasis is operated by Aggelos Frantzeskakis, Rethymno, Crete, Greece. For any privacy question or request, email contact@axonos.dev."
         },
         {
-          "h": "What stays on your device",
-          "p": "Your workouts, exercises, goals and body metrics are stored locally in your browser (IndexedDB). They work fully offline and never leave your device unless you enable cloud sync. Clearing your browser's site data deletes them — export a backup first."
+          "h": "On your device",
+          "p": "Your workouts, exercises, goals and body measurements are stored in your browser or app (IndexedDB), so you can train without a connection. Logging out deletes them from the device; your account keeps its copy. Clearing the site data of your browser deletes them too, so let the app sync first."
         },
         {
-          "h": "If you create a cloud account",
-          "p": "When you sign up we store your email, a hash of your password (never the password itself), and your training data in sync form on a server we run, so you can sync across devices. This is necessary to provide the account and sync you asked for."
+          "h": "In your account",
+          "p": "Anabasis needs an account. We store your email, a hash of your password if you set one (never the password itself), and your training data on a server we run, so nothing is lost with a device. If you log in with Google, Google tells us your email address and that it is verified. We need this to give you the service you signed up for. Body measurements and notes can say something about your health: you choose what to write, and you can delete it at any time."
         },
         {
           "h": "Account and profile data",
-          "p": "We store your account email, your password hash, your active sessions (including the device type) and — only if you add them — a username, display name and profile photo. We also store your plan (free or Pro). This is needed to run your account (our contract with you) and to keep it secure (our legitimate interest)."
+          "p": "We keep your active sessions (including the device type) and, only if you add them, a username, display name and profile photo. We also keep your plan: trial, monthly or lifetime. This is needed to run your account (our contract with you) and to keep it secure (our legitimate interest)."
         },
         {
           "h": "Payments",
-          "p": "Payments are processed by Stripe. We never receive or store your card number. We keep only a billing record — the Stripe transaction identifiers, the amount and the currency — so we can keep your Pro access in order and process refunds. Stripe handles your payment details under its own privacy policy."
+          "p": "Payments are processed by Stripe. We never receive or store your card number. We keep only a billing record (the Stripe identifiers, the amount and the currency) so your access stays correct and refunds can be made. If you withdraw from a purchase, we also keep your statement: name, email, plan and time. Stripe handles your payment details under its own privacy policy."
         },
         {
           "h": "Emails",
-          "p": "We send only transactional emails: a sign-in link and a password-reset link, through an email provider. We do not send marketing email."
+          "p": "We send only the emails your account needs, through an email provider: login codes, password-reset links and withdrawal receipts. Login codes are stored as a hash and deleted within a day. We do not send marketing email."
         },
         {
           "h": "Social features are opt-in",
@@ -1927,19 +1763,19 @@
         },
         {
           "h": "Cookies and local storage",
-          "p": "The app stores your session and settings in your browser's local storage, and your training data in IndexedDB. We set no advertising or tracking cookies. During Sign in with Google our server sets a short-lived security cookie that is deleted when the sign-in completes. The installable app uses a service worker to work offline."
+          "p": "The app stores your session and settings in your browser's local storage, and your training data in IndexedDB. We set no advertising or tracking cookies. When you log in with Google, our server sets security cookies that last ten minutes at most and are deleted when the login completes. The installable app uses a service worker to work offline."
         },
         {
           "h": "How long we keep data",
-          "p": "We keep your account data for as long as your account exists. When you delete your account, the server deletes your account, sessions, synced rows, friendships and profile stats. Billing records are kept as long as required for accounting and tax purposes."
+          "p": "We keep your account data for as long as your account exists, also when your plan has ended, so you can come back or export it. When you delete your account, the server deletes the account, sessions, synced data, friendships and profile stats. Billing records and withdrawal statements are kept as long as accounting and tax law requires."
         },
         {
           "h": "Who we share data with",
-          "p": "We do not sell your data. To run the service we rely on Stripe (payments), an email provider (transactional email) and Cloudflare (network and security for traffic to the service). Data is stored on our own server. Where one of these providers processes data outside the European Economic Area, we rely on the safeguards it offers under its own terms."
+          "p": "We do not sell your data. To run the service we rely on Stripe (payments), an email provider (account emails), Cloudflare (network and security for traffic to the service) and, if you choose it, Google (login). Data is stored on our own server. Where one of these providers processes data outside the European Economic Area, we rely on the safeguards it offers under its own terms."
         },
         {
           "h": "Your rights",
-          "p": "You can export your data at any time from Settings → Data & backups and delete your cloud account from Settings → Account. You also have the right to access, correct, delete, restrict or object to processing, and to data portability. Email contact@axonos.dev to exercise any of these. You may also complain to the Hellenic Data Protection Authority (https://www.dpa.gr)."
+          "p": "You can export your data at any time from Settings → Data & backups, or from the plans page when your plan has ended, and delete your account from Settings → Account. You also have the right to access, correct, delete, restrict or object to processing, and to data portability. Email contact@axonos.dev to exercise any of these. You may also complain to the Hellenic Data Protection Authority (https://www.dpa.gr)."
         },
         {
           "h": "Children",
@@ -1949,7 +1785,7 @@
     },
     "terms": {
       "title": "Terms of Service",
-      "intro": "By using Anabasis you accept these terms. The core app is free and open-source. Anabasis Pro is an optional paid upgrade provided by Aggelos Frantzeskakis, an individual (not a company), based in Rethymno, Greece.",
+      "intro": "By using Anabasis you accept these terms. Anabasis is a paid service with a free trial, provided by Aggelos Frantzeskakis, an individual (not a company), based in Rethymno, Greece. Its source code is open and has its own licence.",
       "sections": [
         {
           "h": "What Anabasis is",
@@ -1964,20 +1800,20 @@
           "p": "You are responsible for keeping your login details safe and for what happens under your account. You can delete your account at any time from Settings → Account."
         },
         {
-          "h": "Free and paid plans",
-          "p": "The core app is free. Anabasis Pro is available as a monthly subscription or as a one-time lifetime plan. The price and billing period are shown at checkout before you pay."
+          "h": "Trial and plans",
+          "p": "A new account starts with a free trial. Its length is shown before you sign up, it needs no card and nothing is charged when it ends. After that, using the app needs a monthly subscription or a one-time lifetime plan. Without one you can still log in, export your data and delete your account. The price and billing period are shown before you pay."
         },
         {
           "h": "Payments",
-          "p": "Payments are processed by Stripe and billed in euros (EUR). We never receive or store your card number. A monthly subscription renews automatically until you cancel it; a lifetime plan is a one-time payment."
+          "p": "Payments are processed by Stripe and billed in euros (EUR). We never receive or store your card number. A monthly subscription renews automatically until you cancel it from Settings → Account; it then stays active until the end of the paid month. If you subscribe during your trial, the first charge waits for the trial to end when at least two full days are left. A lifetime plan is a one-time payment and cancels a running monthly subscription."
         },
         {
           "h": "Right of withdrawal and refunds",
-          "p": "EU consumers may withdraw from a Pro purchase within 14 days and receive a full refund. A full refund of your most recent purchase ends the Pro access that purchase gave you. See the refund page for how to request it. After 14 days, payments are non-refundable except where required by law."
+          "p": "If you are a consumer in the EU, you may withdraw from a purchase within 14 days, without giving a reason, and get the full amount back. Use the withdrawal page, linked at the bottom of every public page and in Settings → Account, or email us. A full refund of your most recent purchase ends the access it gave you. After 14 days, payments are non-refundable except where required by law."
         },
         {
           "h": "Lifetime plans",
-          "p": "A lifetime plan is a one-time payment that keeps Pro active on your account with no expiry date, for as long as your account and the service exist."
+          "p": "A lifetime plan is a one-time payment that gives your account full access with no expiry date, for as long as your account and the service exist."
         },
         {
           "h": "Acceptable use",
@@ -1989,7 +1825,7 @@
         },
         {
           "h": "No warranty and liability",
-          "p": "Anabasis is provided \"as is\", without warranty of any kind. Cloud sync is self-hosted and best-effort and may be slow, unavailable or interrupted. Keep your own backups. To the extent permitted by law, we are not liable for loss or damage arising from use of the app or service."
+          "p": "Anabasis is provided \"as is\", without warranty of any kind. Sync runs on our own server and may be slow, unavailable or interrupted. Keep your own backups. To the extent permitted by law, we are not liable for loss or damage arising from use of the app or service."
         },
         {
           "h": "Changes to these terms",
@@ -2038,29 +1874,279 @@
     },
     "refund": {
       "title": "Refund & withdrawal",
-      "intro": "If you buy Anabasis Pro, you have a 14-day right of withdrawal from the day of purchase. We refund the full amount to the original payment method.",
+      "intro": "You have 14 days from the day of purchase to change your mind. We refund the full amount to the original payment method.",
       "sections": [
         {
           "h": "14-day withdrawal right",
-          "p": "EU consumers can withdraw from a digital purchase within 14 days without giving a reason. To exercise it, email contact@axonos.dev from the address used for the purchase within 14 days, with the account email and approximate purchase date. We will confirm and process the refund to the original payment method."
+          "p": "Consumers in the EU can withdraw from an online purchase within 14 days without giving a reason. Open the withdrawal page, enter your name, your email and what you bought, and press Confirm withdrawal. You do not need to log in. You get a receipt with the date and time right away. An email to contact@axonos.dev within the 14 days counts just the same."
         },
         {
           "h": "What a refund does",
-          "p": "A full refund ends the Pro access granted by the most recent purchase. For a founding lifetime plan, the refunded slot becomes available again to other users."
+          "p": "A full refund ends the access that your most recent purchase gave you, and stops the monthly subscription if there is one. What you logged stays in your account. If you bought at the founding price, your place becomes available to someone else."
         },
         {
           "h": "After 14 days",
-          "p": "After the 14-day window, payments are non-refundable except where required by law or where the service was not delivered. Monthly subscriptions can be cancelled at any time; cancellation stops future renewals and Pro stays active until the end of the paid period."
+          "p": "After 14 days, payments are non-refundable except where required by law or where the service was not delivered. You can cancel a monthly subscription at any time: it stops the next renewals and your access lasts until the end of the paid month."
         },
         {
           "h": "How refunds are processed",
-          "p": "Approved refunds are issued through Stripe to the original payment method. Bank processing can take 5–10 business days."
+          "p": "We send the refund through Stripe to the original payment method within 14 days of your statement. Your bank may need 5 to 10 working days more to show it."
         },
         {
           "h": "Contact",
-          "p": "Email contact@axonos.dev with the subject “Refund”. Include the account email and Stripe receipt if you have it. We never ask for card numbers or passwords."
+          "p": "Questions about a payment: contact@axonos.dev. Include your account email and the Stripe receipt if you have it. We never ask for card numbers or passwords."
         }
       ]
     }
+  },
+  "login": {
+    "title": "Log in or sign up",
+    "subtitle": "If you don't have an account yet, we'll create it now.",
+    "trial_one": "New here? Try everything free for {{count}} day. No card needed.",
+    "trial_other": "New here? Try everything free for {{count}} days. No card needed.",
+    "entering": "Getting your workouts…",
+    "offline": "Can't reach the server. Check your connection and try again.",
+    "google": "Continue with Google",
+    "or": "or",
+    "useCode": "Email me a code instead",
+    "usePassword": "Use a password instead",
+    "consent": "By continuing you accept the <terms>terms</terms> and the <privacy>privacy policy</privacy>, and confirm you've read the <safety>safety notice</safety>.",
+    "sendCode": "Email me a code",
+    "codeTitle": "Check your email",
+    "codeSent": "We sent a 6-digit code to <b>{{email}}</b>. It works for 10 minutes.",
+    "codeLabel": "6-digit code",
+    "verify": "Continue",
+    "resent": "We sent you a new code.",
+    "spam": "Nothing there? Look in your spam folder.",
+    "resendIn": "New code in {{seconds}}s",
+    "resend": "Send a new code",
+    "changeEmail": "Change email",
+    "signIn": "Log in",
+    "signUp": "Create account",
+    "resetSent": "If this email has an account, a reset link is on its way. It works for 30 minutes.",
+    "forgot": "Forgot your password?",
+    "localTitle_one": "{{count}} workout on this device",
+    "localTitle_other": "{{count}} workouts on this device",
+    "localSignedOut": "You were logged out. Log in with the same account and it's all here.",
+    "localGuest": "They move into your account as soon as you log in.",
+    "localDownload": "Download a copy"
+  },
+  "ladder": {
+    "tuck": "Tuck",
+    "advancedTuck": "Advanced tuck",
+    "singleLeg": "One leg",
+    "straddle": "Straddle",
+    "full": "Full front lever",
+    "hold": "hold {{count}} s"
+  },
+  "errors": {
+    "network": "You're offline. Try again when you're back.",
+    "generic": "That didn't work. Try again.",
+    "email_required": "Enter your email first.",
+    "invalid_email": "That doesn't look like an email address.",
+    "wrong_code": "That code isn't right. Check the email and try again.",
+    "expired_code": "That code has expired. Ask for a new one.",
+    "too_many_codes": "We can't send more codes to this email today. Use Google or your password, or try again tomorrow.",
+    "email_login_unavailable": "We can't send codes right now. Use Google or your password.",
+    "email_send_failed": "The email didn't go out. Try again in a minute.",
+    "signup_needs_email": "New accounts start with a code by email.",
+    "bad_credentials": "Wrong email or password.",
+    "wrong_password": "The current password isn't right.",
+    "weak_password": "Use at least 8 characters.",
+    "invalid_reset": "This link has expired or was already used. Ask for a new one.",
+    "locked": "Too many attempts. Try again in a few minutes.",
+    "disabled": "This account is disabled. Write to contact@axonos.dev.",
+    "rate_limited": "Too many requests at once. Wait a minute and try again.",
+    "email_taken": "This email already has an account. Log in instead.",
+    "confirmation_mismatch": "The email doesn't match this account.",
+    "last_admin": "The only administrator can't be deleted.",
+    "invalid_state": "The Google login expired. Try again.",
+    "oauth_denied": "You cancelled the Google login.",
+    "email_not_verified": "Google hasn't verified this email. Use a code by email.",
+    "oauth_provider_error": "Google didn't respond. Try again.",
+    "oauth_disabled": "Google login isn't available.",
+    "plan_required": "This needs an active plan.",
+    "already_lifetime": "This account already has lifetime access.",
+    "subscription_exists": "You already have a monthly plan.",
+    "founding_sold_out": "The founding price is gone. Reload to see the current plans.",
+    "unknown_plan": "That plan is gone. Reload to see the current ones.",
+    "no_billing_account": "There are no payments on this account.",
+    "billing_provider_error": "Stripe isn't responding. Try again in a minute.",
+    "billing_not_configured": "Payments aren't available right now.",
+    "invalid_code": "That gift code isn't valid or has been used.",
+    "invalid_name": "Enter your full name."
+  },
+  "plans": {
+    "heading": {
+      "trial": "Choose your plan",
+      "pro": "Switch to lifetime",
+      "full": "You have full access",
+      "trialEnded": "Your free trial has ended",
+      "subscriptionEnded": "Your plan has ended"
+    },
+    "lead": {
+      "trial": "Your free trial runs until {{date}}. After that you need a plan to keep logging.",
+      "pro": "Pay once and your monthly subscription is cancelled for you.",
+      "full": "There's nothing to pay on this account.",
+      "trialEnded": "Choose a plan to pick up where you left off. Everything you logged is still in your account.",
+      "subscriptionEnded": "Choose a plan to pick up where you left off. Everything you logged is still in your account."
+    },
+    "monthly": {
+      "name": "Monthly",
+      "desc": "Renews every month. Cancel whenever you like from your account.",
+      "cta": "Choose monthly"
+    },
+    "founding": {
+      "name": "Lifetime",
+      "desc": "One payment, no renewals. This is the price for the first {{count}} members.",
+      "cta": "Choose lifetime"
+    },
+    "standard": {
+      "name": "Lifetime",
+      "desc": "One payment, no renewals.",
+      "cta": "Choose lifetime"
+    },
+    "later": "Then it goes to {{price}}.",
+    "remaining_one": "{{count}} left at this price",
+    "remaining_other": "{{count}} left at this price",
+    "includes": [
+      "Unlimited workouts, programs and goals",
+      "Skill ladders with a target on every step",
+      "Suggestions for your next weight, and when to back off",
+      "Works offline and syncs to all your devices"
+    ],
+    "terms": "Paid through Stripe. You can withdraw within 14 days and get all of it back:",
+    "loadError": "Couldn't load the plans.",
+    "unavailable": "There are no plans on sale right now.",
+    "paid": "Payment received. You have full access.",
+    "dataTitle": "Take your data with you",
+    "dataBody": "Every workout, set and record in one file, with or without a plan.",
+    "download": "Download my data",
+    "accountLink": "Go to my account",
+    "trialLeft_one": "{{count}} day left in your free trial",
+    "trialLeft_other": "{{count}} days left in your free trial"
+  },
+  "gift": {
+    "open": "I have a gift code",
+    "label": "Gift code",
+    "redeem": "Use it",
+    "done": "Code accepted. You have full access."
+  },
+  "account": {
+    "title": "Account",
+    "email": "Email",
+    "name": "Your name",
+    "password": "Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordOn": "You can log in with a password as well as with a code by email.",
+    "passwordOff": "You don't need one: a code by email is enough. Set one if you'd rather type a password.",
+    "passwordSaved": "Password saved. Your other devices were logged out.",
+    "changePassword": "Change password",
+    "setPassword": "Set a password",
+    "plan": "Plan",
+    "level": {
+      "open": {
+        "title": "Full access",
+        "note": "This server doesn't ask for a plan."
+      },
+      "admin": {
+        "title": "Administrator",
+        "note": "Full access, with no end date."
+      },
+      "lifetime": {
+        "title": "Lifetime",
+        "note": "Full access, with no end date."
+      },
+      "trial": {
+        "title": "Free trial",
+        "note": "Full access until {{date}}."
+      },
+      "renews": {
+        "title": "Monthly plan",
+        "note": "Renews on {{date}}."
+      },
+      "ends": {
+        "title": "Full access",
+        "note": "Until {{date}}. It won't renew."
+      },
+      "pastDue": {
+        "title": "Payment problem",
+        "note": "The last charge didn't go through. Update your card to keep your access."
+      },
+      "expired": {
+        "title": "No active plan",
+        "note": "Choose a plan to use the app again. Your data stays in your account."
+      }
+    },
+    "seePlans": "See plans",
+    "goLifetime": "Switch to lifetime",
+    "manageBilling": "Card, receipts, cancel",
+    "payment": {
+      "waiting": "Confirming your payment…",
+      "paid": "Payment received. You have full access.",
+      "slow": "Stripe hasn't confirmed the payment yet. Some methods take longer. Don't pay again. If it isn't here in an hour, write to contact@axonos.dev.",
+      "cancelled": "No payment was made."
+    },
+    "sync": "Sync",
+    "syncNow": "Sync now",
+    "syncedAt": "Last synced {{date}}",
+    "syncState_idle": "Everything is synced",
+    "syncState_syncing": "Syncing…",
+    "syncState_error": "The last sync failed. It will try again on its own.",
+    "syncState_offline": "You're offline. It syncs when you're back.",
+    "syncState_signed-out": "Sync hasn't started yet",
+    "sessions": "Logged-in devices",
+    "thisDevice": "This device",
+    "unknownDevice": "Unknown device",
+    "lastUsed": "Last used {{date}}",
+    "revokeSession": "Log out",
+    "logoutOthers": "Log out all other devices",
+    "logout": "Log out",
+    "logoutUnsynced_one": "{{count}} change hasn't reached your account yet. If you log out now, it's lost.",
+    "logoutUnsynced_other": "{{count}} changes haven't reached your account yet. If you log out now, they're lost.",
+    "logoutAnyway": "Log out anyway",
+    "deleteAccount": "Delete account",
+    "deleteWarning": "This deletes your account and everything in it, from our server and from this device: workouts, records, friends and public profile. It cannot be undone.",
+    "deleteWarningSubscribed": "This deletes your account and everything in it, from our server and from this device: workouts, records, friends and public profile. It cannot be undone. Your monthly plan is cancelled too.",
+    "confirmEmail": "Type your email to confirm",
+    "deleteForever": "Delete forever",
+    "adminLink": "Admin panel"
+  },
+  "onboarding": {
+    "title": "Set up your log",
+    "unit": "Weight unit",
+    "starter": "Program to start with",
+    "blank": "No program",
+    "blankDesc": "Start empty and log whatever you train.",
+    "safety": "Anabasis is a training log, not medical advice. Warm up, add weight in small steps and stop if something hurts. If you have a health condition, talk to a professional first. <safety>Read the safety notice</safety>",
+    "start": "I understand, start"
+  },
+  "resetPassword": {
+    "title": "Choose a new password",
+    "submit": "Save password",
+    "success": "Password saved",
+    "successHint": "All your devices were logged out. Log in with the new password."
+  },
+  "withdraw": {
+    "link": "Withdraw from contract here",
+    "title": "Withdraw from a purchase",
+    "lead": "You have 14 days from the day of purchase. You do not have to give a reason, and we refund the full amount to the payment method you used.",
+    "name": "Full name",
+    "email": "Email of your Anabasis account",
+    "purchase": "What you are withdrawing from",
+    "monthly": "Monthly plan",
+    "lifetime": "Lifetime plan",
+    "confirm": "Confirm withdrawal",
+    "cancelInstead": "Past the 14 days, or only want to stop the next renewal? Cancel from <account>your account</account>.",
+    "doneTitle": "We received your withdrawal",
+    "doneBody": "We will refund the full amount to your original payment method within 14 days.",
+    "emailed": "We sent this receipt to {{email}}.",
+    "notEmailed": "The email could not be sent. Your withdrawal counts all the same: download the receipt and keep it.",
+    "reference": "Reference",
+    "submitted": "Submitted",
+    "download": "Download receipt"
   }
 }

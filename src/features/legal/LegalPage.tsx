@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Check, ShieldCheck } from 'lucide-react';
+import { Check, ShieldCheck } from 'lucide-react';
+import { BackLink } from '@/components/BackLink';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
 import { hasSafetyAck, setSafetyAck } from '@/lib/safety';
@@ -43,13 +44,7 @@ export function LegalPage() {
   return (
     <div className="space-y-6">
       <header className="space-y-2">
-        <Link
-          to="/settings/about"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t('legal.back')}
-        </Link>
+        <BackLink to="/settings/about">{t('legal.back')}</BackLink>
         <h1 className="font-display text-2xl font-semibold tracking-tight">
           {t(`legal.${kind}.title`)}
         </h1>
@@ -68,6 +63,12 @@ export function LegalPage() {
           <p className="-mt-2 text-sm leading-relaxed text-muted-foreground">{s.p}</p>
         </Card>
       ))}
+
+      {kind === 'refund' && (
+        <Button asChild size="lg" className="w-full">
+          <Link to="/withdraw">{t('withdraw.link')}</Link>
+        </Button>
+      )}
 
       {kind === 'safety' && (
         <Card className="text-center">

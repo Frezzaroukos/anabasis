@@ -1,129 +1,82 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, KeyRound } from 'lucide-react';
-import { api, ApiError } from '@/lib/api/client';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { codeText, errorText } from './errorText';
+import { FormError, PasswordField } from './fields';
+import { MIN_PASSWORD } from './password';
 
-/** Reads the reset token from the URL fragment and immediately removes it from
- * the address bar; fragments never reach access logs. */
+/** Το token έρχεται στο fragment της διεύθυνσης: δεν φτάνει ποτέ σε logs server. */
 function readResetToken(): string {
-  if (typeof window === 'undefined') return '';
   const match = /(?:^#|&)reset=([^&]+)/.exec(window.location.hash);
   return match ? decodeURIComponent(match[1]!) : '';
 }
 
 export function PasswordResetPage() {
   const { t } = useTranslation();
-  const token = useMemo(readResetToken, []);
+  const [token] = useState(readResetToken);
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) setError(t('resetPassword.invalid'));
-    if (window.location.hash.includes('reset=')) {
-      window.history.replaceState(null, '', window.location.pathname);
-    }
-  }, [token, t]);
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || !token) return;
-    setError(null);
-    if (password.length < 8) {
-      setError(t('account.errorPasswordTooShort'));
-      return;
-    }
-    if (password !== confirm) {
-      setError(t('account.errorPasswordMismatch'));
-      return;
-    }
+    if (busy) return;
+    if (password.length < MIN_PASSWORD) return setError(t('errors.weak_password'));
     setBusy(true);
+    setError(null);
     try {
       await api.passwordResetConsume(token, password);
       setDone(true);
-      setPassword('');
-      setConfirm('');
     } catch (err) {
-      setError(
-        err instanceof ApiError && err.code === 'invalid_reset'
-          ? t('resetPassword.expired')
-          : t('resetPassword.failed'),
-      );
+      setError(errorText(t, err));
     } finally {
       setBusy(false);
     }
   };
 
-  return (
-    <div className="mx-auto w-full max-w-md space-y-6 py-6">
-      <header className="text-center">
-        <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-primary">
-          <KeyRound className="h-6 w-6" aria-hidden />
-        </div>
-        <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight">
-          {t('resetPassword.title')}
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">{t('resetPassword.intro')}</p>
-      </header>
+  const toLogin = (
+    <Button asChild size="lg" className="w-full">
+      <Link to="/login">{t('login.signIn')}</Link>
+    </Button>
+  );
 
+  return (
+    <div className="mx-auto w-full max-w-sm space-y-6 py-6">
+      <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight">
+        {t(done ? 'resetPassword.success' : 'resetPassword.title')}
+      </h1>
       {done ? (
-        <section className="rounded-xl bg-card p-5 text-center" role="status">
-          <Check className="mx-auto h-8 w-8 text-[hsl(var(--gold))]" aria-hidden />
-          <p className="mt-3 text-sm font-medium">{t('resetPassword.success')}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{t('resetPassword.successHint')}</p>
-          <Button asChild className="mt-4 w-full">
-            <Link to="/settings/account">{t('resetPassword.backToSignIn')}</Link>
-          </Button>
-        </section>
-      ) : (
-        <form onSubmit={(e) => void submit(e)} className="space-y-4 rounded-xl bg-card p-5">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">{t('account.newPassword')}</span>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={busy || !token}
-              aria-invalid={error != null}
-              aria-describedby={error != null ? 'reset-password-error' : undefined}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">{t('account.confirmPassword')}</span>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              disabled={busy || !token}
-              aria-invalid={error != null}
-              aria-describedby={error != null ? 'reset-password-error' : undefined}
-            />
-          </label>
-          {error && (
-            <p id="reset-password-error" className="text-xs text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-          <Button type="submit" className="w-full" loading={busy} disabled={!token}>
+        <div className="space-y-6" role="status">
+          <p className="text-muted-foreground">{t('resetPassword.successHint')}</p>
+          {toLogin}
+        </div>
+      ) : token ? (
+        <form onSubmit={(e) => void submit(e)} className="space-y-4">
+          <PasswordField
+            label={t('account.newPassword')}
+            autoComplete="new-password"
+            minLength={MIN_PASSWORD}
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <FormError>{error}</FormError>
+          <Button type="submit" size="lg" className="w-full" loading={busy}>
             {t('resetPassword.submit')}
           </Button>
-          <p className="text-center text-xs text-muted-foreground">
-            <Link to="/settings/account" className="underline underline-offset-2">
-              {t('resetPassword.backToSignIn')}
-            </Link>
-          </p>
         </form>
+      ) : (
+        <>
+          <FormError>{codeText(t, 'invalid_reset')}</FormError>
+          {toLogin}
+        </>
       )}
     </div>
   );

@@ -1,17 +1,31 @@
 /**
- * Anabasis API — τύποι που καθρεφτίζουν server/API-CONTRACT.md.
- * Ο server ΔΕΝ υπάρχει ακόμα (χτίζεται παράλληλα) — αυτοί οι τύποι είναι το
- * ΜΟΝΟ σημείο αλήθειας μέχρι να είναι έτοιμος, οπότε mocks/tests δουλεύουν
- * πάνω σε αυτούς.
+ * Anabasis API — οι τύποι του συμβολαίου (server/API-CONTRACT.md).
  */
 
 export type AccountRole = 'user' | 'admin';
+
+export type AccessLevel = 'open' | 'admin' | 'lifetime' | 'pro' | 'trial' | 'expired';
+
+/** Η απόφαση του server για το αν ο λογαριασμός χρησιμοποιεί την εφαρμογή. */
+export interface Access {
+  allowed: boolean;
+  level: AccessLevel;
+  /** Πότε τελειώνει (ή τελείωσε)· null = δεν τελειώνει. */
+  until: string | null;
+}
+
+export interface Subscription {
+  status: string;
+  cancel_at_period_end: boolean;
+  current_period_end: string | null;
+}
 
 export interface Account {
   id: string;
   email: string;
   role: AccountRole;
   created_at: string;
+  last_sync_at?: string | null;
   auth_provider: string | null;
   password_set: boolean;
   plan: 'free' | 'pro';
@@ -19,25 +33,18 @@ export interface Account {
   /** Πού οφείλεται το plan: stripe / admin / refund / null. */
   plan_source?: string | null;
   plan_active: boolean;
+  /** Λείπει μόνο από σύνδεση που αποθηκεύτηκε πριν υπάρξει το πεδίο. */
+  access?: Access;
+  subscription?: Subscription | null;
+  /** Υπάρχει πελάτης στο Stripe, άρα και σελίδα διαχείρισης πληρωμών. */
+  has_billing?: boolean;
 }
 
-export interface AuthResponse {
+export interface SignInResponse {
   token: string;
   account: Account;
-}
-
-export interface Me {
-  id: string;
-  email: string;
-  role: AccountRole;
-  created_at: string;
-  last_sync_at: string | null;
-  auth_provider: string | null;
-  password_set: boolean;
-  plan: 'free' | 'pro';
-  plan_expires_at: string | null;
-  plan_source?: string | null;
-  plan_active: boolean;
+  /** Ο λογαριασμός δημιουργήθηκε μόλις τώρα. */
+  is_new: boolean;
 }
 
 export type BillingPlanId = 'monthly' | 'founding' | 'standard';
@@ -57,6 +64,9 @@ export interface BillingConfig {
   enabled: boolean;
   price_label: string | null;
   days: number;
+  founding_limit: number;
+  /** Μέρες δωρεάν δοκιμής για νέο λογαριασμό· 0 = καμία. */
+  trial_days: number;
   plans: BillingPlan[];
 }
 
@@ -145,17 +155,12 @@ export interface AdminTableBreakdown {
   deleted_count: number;
 }
 
-export interface HealthResponse {
-  ok: true;
-  version: string;
-}
-
-/** GET /api/auth/oauth/providers — ποια OAuth providers είναι configured σε
- * αυτόν τον server (config-gated· βλ. server/API-CONTRACT.md). */
-export interface OAuthProviders {
+/** GET /api/auth/oauth/providers — με τι μπαίνει κανείς σε αυτόν τον server. */
+export interface SignInMethods {
   google: boolean;
-  /** magic-link (email) login διαθέσιμο — δηλ. ο server έχει SMTP config. */
-  magic: boolean;
+  email_code: boolean;
+  /** Εγγραφή με σκέτο κωδικό: μόνο όπου δεν υπάρχει ούτε email ούτε Google. */
+  password_signup: boolean;
 }
 
 // ── Social (φιλίες, aggregate προφίλ, leaderboard) — server/src/social.rs ──────
@@ -255,6 +260,28 @@ export interface PublishStatsBody {
 export type ReportReason = 'spam' | 'harassment' | 'nudity' | 'impersonation' | 'other';
 
 /** GET /api/admin/reports — admin-only moderation queue (manual review). */
+export type Purchase = 'monthly' | 'lifetime';
+
+export interface WithdrawalReceipt {
+  id: string;
+  name: string;
+  email: string;
+  plan: Purchase;
+  created_at: string;
+  /** false = το email δεν έφυγε· η δήλωση ισχύει ούτως ή άλλως. */
+  emailed: boolean;
+}
+
+export interface AdminWithdrawal {
+  id: string;
+  name: string;
+  email: string;
+  plan: Purchase;
+  created_at: string;
+  done_at: string | null;
+  last_payment_at: string | null;
+}
+
 export interface AdminReport {
   id: string;
   reporter_id: string;
@@ -268,13 +295,3 @@ export interface AdminReport {
   reviewed_at: string | null;
   reviewer_id: string | null;
 }
-
-/** Server error codes ανά endpoint — βλ. server/API-CONTRACT.md. Ελεύθερο
- * string ώστε άγνωστοι/μελλοντικοί κωδικοί να μην σπάνε τύπους. */
-export type ApiErrorCode =
-  | 'email_taken'
-  | 'bad_credentials'
-  | 'locked'
-  | 'disabled'
-  | 'wrong_user'
-  | (string & {});

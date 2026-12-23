@@ -79,17 +79,15 @@ export interface SocialActions {
 }
 
 /**
- * @param enabled  μόνο όταν ο χρήστης είναι συνδεδεμένος (αλλιώς no-op).
  * @param input    το gamification input για publish (ή null όσο φορτώνει).
  */
 export function useSocial(
-  enabled: boolean,
   input: (GamificationInput & { weekXp?: number }) | null,
 ): [SocialState, SocialActions] {
   const scopeRef = useRef<LeaderboardScope>('friends');
   const periodRef = useRef<LeaderboardPeriod>('all');
   const [state, setState] = useState<SocialState>({
-    loading: enabled,
+    loading: true,
     offline: false,
     me: null,
     friends: [],
@@ -101,7 +99,6 @@ export function useSocial(
 
   const loadAll = useCallback(
     async (scope: LeaderboardScope, period: LeaderboardPeriod) => {
-      if (!enabled) return;
       try {
         const [me, friends, requests, leaderboard] = await Promise.all([
           api.socialMe(),
@@ -147,15 +144,11 @@ export function useSocial(
         }
       }
     },
-    [enabled],
+    [],
   );
 
   // Publish snapshot (best-effort) + αρχικό load. Το publish δεν μπλοκάρει.
   useEffect(() => {
-    if (!enabled) {
-      setState((s) => ({ ...s, loading: false }));
-      return;
-    }
     let cancelled = false;
     (async () => {
       if (input) {
@@ -172,7 +165,7 @@ export function useSocial(
     };
     // input αλλάζει reference κάθε live-query· κλειδώνουμε στο ουσιαστικό xp.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, input ? totalXp(input) : 0, input?.weekXp ?? 0]);
+  }, [input ? totalXp(input) : 0, input?.weekXp ?? 0]);
 
   const setScope = useCallback(
     (scope: LeaderboardScope) => {

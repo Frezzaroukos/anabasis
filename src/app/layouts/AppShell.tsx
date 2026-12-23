@@ -11,15 +11,11 @@ import { hasOnboarded } from '@/lib/onboarding';
 import { SafetyNotice } from '@/features/legal/SafetyNotice';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
 import { useAppBootReady } from '@/app/BootContext';
-import { Spinner } from '@/components/ui/spinner';
+import { PageFallback } from '@/app/PageFallback';
 import { CommandMenuProvider } from '@/components/CommandMenu';
 import { ToastProvider } from '@/components/ui/toast';
 
-/**
- * Το onboarding είναι full-screen overlay που χρειάζεται μόνο στην πρώτη
- * επίσκεψη. Lazy + gate στο localStorage ώστε οι υπόλοιπες επισκέψεις να μην
- * κατεβάζουν καθόλου το chunk του.
- */
+/** Χρειάζεται μία φορά, σε νέο λογαριασμό· lazy ώστε να μην το κατεβάζουν οι υπόλοιποι. */
 const OnboardingOverlay = lazy(() =>
   import('@/features/onboarding/OnboardingOverlay').then((m) => ({
     default: m.OnboardingOverlay,
@@ -37,21 +33,12 @@ const ActiveWorkoutView = lazy(() =>
   })),
 );
 
-/** Διακριτικό placeholder όσο φορτώνει ένα lazy route chunk. */
-function PageFallback() {
-  return (
-    <div className="flex animate-in fade-in items-center justify-center py-20 duration-300">
-      <Spinner className="h-6 w-6 border-border border-t-primary text-primary" />
-    </div>
-  );
-}
-
 export function AppShell() {
   const { t } = useTranslation();
   const bootReady = useAppBootReady();
   const active = useActiveWorkout();
   const hasActive = active != null;
-  const [showOnboarding] = useState(() => !hasOnboarded());
+  const [showOnboarding, setShowOnboarding] = useState(() => !hasOnboarded());
   // key ανά διαδρομή → το boundary ξεκαθαρίζει το σφάλμα όταν αλλάζεις σελίδα,
   // αλλιώς μια σπασμένη σελίδα θα έμενε σπασμένη και μετά την πλοήγηση.
   const { pathname, hash } = useLocation();
@@ -97,7 +84,7 @@ export function AppShell() {
             <div className="mb-4 empty:mb-0">
               <OfflineBanner />
             </div>
-            <SafetyNotice />
+            {!showOnboarding && <SafetyNotice />}
             {bootReady ? (
               <ErrorBoundary
                 key={pathname}
@@ -124,9 +111,9 @@ export function AppShell() {
             <ActiveWorkoutView workout={active} />
           </Suspense>
         )}
-        {showOnboarding && (
+        {showOnboarding && bootReady && (
           <Suspense fallback={null}>
-            <OnboardingOverlay />
+            <OnboardingOverlay onDone={() => setShowOnboarding(false)} />
           </Suspense>
         )}
       </div>
