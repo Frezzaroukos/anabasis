@@ -4,6 +4,8 @@ use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
+use crate::util::{iso_in, now_iso};
+
 /// Ανοίγει (δημιουργώντας αν χρειάζεται) το SQLite DB και τρέχει τα migrations.
 ///
 /// Τα `journal_mode`/`busy_timeout` περνάνε μέσω `SqliteConnectOptions` ώστε να
@@ -47,4 +49,23 @@ pub async fn get_or_create_epoch(pool: &SqlitePool) -> Result<String, sqlx::Erro
         .fetch_one(pool)
         .await?;
     Ok(epoch)
+}
+
+/// Σβήνει ό,τι έχει λήξει. Τρέχει κάθε ώρα από το `main`· κανένα αίτημα δεν βασίζεται
+/// σε αυτό, γιατί όλα ελέγχουν μόνα τους τη λήξη.
+pub async fn forget_expired(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    // Οι κωδικοί μένουν μία μέρα: με αυτούς μετράμε το ημερήσιο όριο.
+    sqlx::query("DELETE FROM email_codes WHERE created_at < ?")
+        .bind(iso_in(-time::Duration::days(1)))
+        .execute(pool)
+        .await?;
+    for expired in [
+        "DELETE FROM password_reset_tokens WHERE expires_at <= ?",
+        "DELETE FROM oauth_states WHERE expires_at <= ?",
+        "DELETE FROM oauth_exchanges WHERE expires_at <= ?",
+        "DELETE FROM sessions WHERE expires_at <= ?",
+    ] {
+        sqlx::query(expired).bind(now_iso()).execute(pool).await?;
+    }
+    Ok(())
 }

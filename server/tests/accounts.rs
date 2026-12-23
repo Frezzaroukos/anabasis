@@ -652,3 +652,50 @@ async fn a_lifetime_account_cannot_be_downgraded_by_a_gift() {
     assert_eq!(uses, 0, "ο κωδικός μένει για κάποιον άλλον");
     assert_eq!(me(&app, &user).await["access"]["level"], "lifetime");
 }
+
+#[tokio::test]
+async fn expired_rows_are_forgotten_and_live_ones_stay() {
+    let (app, state, _dir) = test_app_with_email().await;
+    start(&app, "old@example.com").await;
+    age_codes(&state, 25 * 3600).await;
+    start(&app, "fresh@example.com").await;
+    let (_, signed_in) = verify(&app, "fresh@example.com", &last_code(&state)).await;
+    let token = signed_in["token"].as_str().unwrap();
+    let account = signed_in["account"]["id"].as_str().unwrap();
+    let past = iso_in(-time::Duration::minutes(1));
+    for expired in [
+        "INSERT INTO sessions (session_id, token_hash, account_id, created_at, expires_at)
+         VALUES ('old', 'old', ?1, ?2, ?2)",
+        "INSERT INTO password_reset_tokens (token_hash, account_id, email, created_at, expires_at)
+         VALUES ('old', ?1, 'fresh@example.com', ?2, ?2)",
+        "INSERT INTO oauth_exchanges (code_hash, account_id, is_new, expires_at)
+         VALUES ('old', ?1, 0, ?2)",
+        "INSERT INTO oauth_states (state, created_at, expires_at) VALUES (?1, ?2, ?2)",
+    ] {
+        sqlx::query(expired)
+            .bind(account)
+            .bind(&past)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+    }
+
+    anabasis_api::db::forget_expired(&state.pool).await.unwrap();
+
+    let codes: Vec<String> = sqlx::query_scalar("SELECT email FROM email_codes")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(codes, ["fresh@example.com"]);
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM password_reset_tokens)
+              + (SELECT COUNT(*) FROM oauth_exchanges)
+              + (SELECT COUNT(*) FROM oauth_states)
+              + (SELECT COUNT(*) FROM sessions WHERE session_id = 'old')",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(me(&app, token).await["email"], "fresh@example.com");
+}

@@ -49,11 +49,6 @@ pub async fn start(
     };
     let email = mail::parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
 
-    sqlx::query("DELETE FROM email_codes WHERE created_at < ?")
-        .bind(iso_in(-Duration::days(1)))
-        .execute(&state.pool)
-        .await?;
-
     let pending: Option<String> = sqlx::query_scalar(
         "SELECT created_at FROM email_codes
          WHERE email = ? AND consumed_at IS NULL
@@ -72,11 +67,13 @@ pub async fn start(
         }
     }
 
-    let (today, for_address): (i64, i64) =
-        sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(email = ?), 0) FROM email_codes")
-            .bind(&email)
-            .fetch_one(&state.pool)
-            .await?;
+    let (today, for_address): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(email = ?), 0) FROM email_codes WHERE created_at >= ?",
+    )
+    .bind(&email)
+    .bind(iso_in(-Duration::days(1)))
+    .fetch_one(&state.pool)
+    .await?;
     if for_address >= MAX_PER_ADDRESS_PER_DAY || today >= MAX_PER_DAY {
         tracing::warn!(today, for_address, "login code limit reached");
         return Err(AppError::too_many_codes());

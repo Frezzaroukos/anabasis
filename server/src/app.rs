@@ -20,7 +20,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::access::AccessPolicy;
 use crate::error::AppError;
-use crate::{admin, auth, billing, email_code, mail, oauth, social, sync};
+use crate::{admin, auth, billing, email_code, mail, oauth, social, sync, withdrawal};
 
 /// "Sign in with Google" — παρών μόνο όταν έχουν οριστεί ΚΑΙ τα δύο env vars
 /// (ANABASIS_GOOGLE_CLIENT_ID/SECRET, βλ. main.rs)· `AppState.google_oauth ==
@@ -371,12 +371,16 @@ pub fn router(state: AppState) -> Router {
     let webhook_routes = Router::new()
         .route("/webhook", post(billing::stripe_webhook))
         .layer(limit!(state, 300, Duration::from_millis(100)));
+    let withdrawal_routes = Router::new()
+        .route("/withdrawal", post(withdrawal::submit))
+        .layer(limit!(state, 8, secs(600)));
     let billing_routes = Router::new()
         .route("/config", get(billing::config))
         .route("/checkout", post(billing::checkout))
         .route("/portal", post(billing::portal))
         .layer(limit!(state, 30, secs(2)))
-        .merge(webhook_routes);
+        .merge(webhook_routes)
+        .merge(withdrawal_routes);
 
     let admin_routes = Router::new()
         .route("/users", get(admin::list_users))
@@ -386,6 +390,8 @@ pub fn router(state: AppState) -> Router {
         .route("/users/{id}/rows", get(admin::user_rows))
         .route("/reports", get(admin::reports))
         .route("/reports/{id}/review", post(admin::review_report))
+        .route("/withdrawals", get(withdrawal::list))
+        .route("/withdrawals/{id}/done", post(withdrawal::mark_done))
         .route("/comp_codes", post(admin::create_comp_code))
         .route("/stats", get(admin::stats))
         .route("/gc", post(admin::gc))

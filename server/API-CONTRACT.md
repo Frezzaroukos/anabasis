@@ -345,6 +345,18 @@ Price env (ένα ή περισσότερα):
   - `charge.refunded` (πλήρης), `charge.dispute.closed` (χαμένη) — σταματούν τη συνδρομή
     και την πρόσβαση, εκτός αν υπάρχει νεότερη πληρωμή.
 
+### Υπαναχώρηση  (Ν. 2251/1994, άρθρο 3ζα)
+- POST /api/billing/withdrawal (χωρίς auth) body `{ name, email, plan: "monthly"|"lifetime",
+  lang?: "en"|"el" }` → `{ id: "W-XXXXXXXX", name, email, plan, created_at, emailed }`. Στέλνει
+  αμέσως βεβαίωση στον καταναλωτή και ειδοποίηση στον admin. Η δήλωση μένει και όταν το email
+  δεν φύγει (`emailed: false`). Ίδια ανοιχτή δήλωση ξανά → η ίδια εγγραφή. Έως 3 βεβαιώσεις τη
+  μέρα ανά διεύθυνση, 100 συνολικά. 400 `invalid_name` (κενό ή πάνω από 100 χαρακτήρες),
+  `invalid_email`.
+- GET  /api/admin/withdrawals (admin) → `[{ id, name, email, plan, created_at, done_at,
+  last_payment_at }]`, οι ανοιχτές πρώτες.
+- POST /api/admin/withdrawals/:id/done (admin) → `{ ok: true }`. Μόνο σημειώνει ότι έγινε· η
+  επιστροφή των χρημάτων γίνεται στο Stripe, και το `charge.refunded` κλείνει την πρόσβαση.
+
 ### GET /api/health
 200 `{ ok: true, version, epoch }` — χωρίς auth, για monitoring. 503 `ok: false` όταν δεν
 απαντά η βάση.
@@ -357,7 +369,7 @@ tower_governor ανά `CF-Connecting-IP` (IPv6: ανά /64· fallback η IP τη
 | Τι | Burst | Ρυθμός |
 |---|---|---|
 | `/api/auth/*` | 30 | 2 s |
-| `email/start`, `password/reset/request` | 8 | 10 λεπτά |
+| `email/start`, `password/reset/request`, `billing/withdrawal` | 8 | 10 λεπτά |
 | `claim_admin` | 5 | 12 λεπτά |
 | `/api/me`, `/api/sync/*` | 120 | 0,5 s |
 | `/api/social/*`, `/api/admin/*` | 60 | 1 s |

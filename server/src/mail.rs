@@ -1,4 +1,4 @@
-//! Τα δύο email που στέλνει η εφαρμογή: κωδικός σύνδεσης και αλλαγή κωδικού.
+//! Τα email που στέλνει η εφαρμογή: κωδικός σύνδεσης, αλλαγή κωδικού και υπαναχώρηση.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,6 +10,8 @@ use serde::Deserialize;
 
 use crate::app::{AppState, EmailConfig};
 use crate::error::AppError;
+use crate::util::parse_iso;
+use crate::withdrawal::Receipt;
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_EMAIL_LEN: usize = 254;
@@ -166,6 +168,123 @@ pub fn password_reset(cfg: &EmailConfig, to: &str, token: &str, lang: Lang) -> M
     }
 }
 
+/// Βεβαίωση παραλαβής: το περιεχόμενο της δήλωσης, η ημερομηνία και η ώρα της.
+pub fn withdrawal_receipt(receipt: &Receipt, lang: Lang) -> Mail {
+    let (subject, title, intro, footer) = match lang {
+        Lang::En => (
+            "Withdrawal received",
+            "We received your withdrawal",
+            "You have withdrawn from your Anabasis purchase. We will refund the full amount to \
+             the original payment method within 14 days.",
+            "Keep this email as proof. Questions: contact@axonos.dev",
+        ),
+        Lang::El => (
+            "Λάβαμε την υπαναχώρησή σου",
+            "Λάβαμε την υπαναχώρησή σου",
+            "Υπαναχώρησες από την αγορά σου στο Anabasis. Θα επιστρέψουμε ολόκληρο το ποσό στον \
+             αρχικό τρόπο πληρωμής μέσα σε 14 ημέρες.",
+            "Κράτησε αυτό το μήνυμα ως απόδειξη. Ερωτήσεις: contact@axonos.dev",
+        ),
+    };
+    let details = statement(receipt, lang);
+    Mail {
+        to: receipt.email.clone(),
+        subject: format!("{subject} ({})", receipt.id),
+        text: format!("{title}\n\n{intro}\n\n{}\n\n{footer}\n", as_text(&details)),
+        html: layout(
+            title,
+            &format!(
+                "<p style=\"margin:0 0 20px;font-size:16px;line-height:1.5;color:#3d3650\">{intro}</p>{}",
+                as_html(&details)
+            ),
+            footer,
+        ),
+    }
+}
+
+/// Η ίδια δήλωση προς τον διαχειριστή, που έχει 14 ημέρες για την επιστροφή.
+pub fn withdrawal_notice(admin: &str, receipt: &Receipt) -> Mail {
+    let title = "Νέα υπαναχώρηση";
+    let intro = "Κάνε επιστροφή ολόκληρου του ποσού από το Stripe μέσα σε 14 ημέρες και μετά \
+                 σημείωσέ την ως ολοκληρωμένη στη Διαχείριση.";
+    let details = statement(receipt, Lang::El);
+    Mail {
+        to: admin.to_string(),
+        subject: format!("{title} {}", receipt.id),
+        text: format!("{title}\n\n{intro}\n\n{}\n", as_text(&details)),
+        html: layout(title, &as_html(&details), intro),
+    }
+}
+
+fn statement(receipt: &Receipt, lang: Lang) -> [(&'static str, String); 5] {
+    let lifetime = receipt.plan == "lifetime";
+    let (labels, plan) = match lang {
+        Lang::En => (
+            ["Reference", "Name", "Email", "Purchase", "Submitted"],
+            if lifetime { "Lifetime" } else { "Monthly" },
+        ),
+        Lang::El => (
+            ["Αριθμός", "Όνομα", "Email", "Αγορά", "Υποβλήθηκε"],
+            if lifetime {
+                "Για πάντα"
+            } else {
+                "Μηνιαία"
+            },
+        ),
+    };
+    let at = parse_iso(&receipt.created_at).map_or_else(
+        || receipt.created_at.clone(),
+        |t| {
+            format!(
+                "{:02}/{:02}/{} {:02}:{:02}:{:02} UTC",
+                t.day(),
+                u8::from(t.month()),
+                t.year(),
+                t.hour(),
+                t.minute(),
+                t.second()
+            )
+        },
+    );
+    let values = [
+        receipt.id.clone(),
+        receipt.name.clone(),
+        receipt.email.clone(),
+        plan.to_string(),
+        at,
+    ];
+    std::array::from_fn(|i| (labels[i], values[i].clone()))
+}
+
+fn as_text(details: &[(&str, String)]) -> String {
+    let lines: Vec<String> = details.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+    lines.join("\n")
+}
+
+fn as_html(details: &[(&str, String)]) -> String {
+    let rows: String = details
+        .iter()
+        .map(|(label, value)| {
+            format!(
+                "<tr><td style=\"padding:6px 16px 6px 0;color:#6b6480\">{label}</td>\
+                 <td style=\"padding:6px 0;color:#1a1328;word-break:break-word\">{}</td></tr>",
+                escape_html(value)
+            )
+        })
+        .collect();
+    format!(
+        "<table style=\"margin:0 0 24px;font-size:14px;border-collapse:collapse\">{rows}</table>"
+    )
+}
+
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 fn layout(title: &str, body: &str, footer: &str) -> String {
     format!(
         "<div style=\"background:#faf8ff;padding:32px 16px;\
@@ -240,6 +359,33 @@ mod tests {
         assert!(mail
             .text
             .contains("https://anabasis.axonos.dev/reset-password#reset=tok"));
+    }
+
+    #[test]
+    fn withdrawal_receipt_states_what_was_declared_and_when() {
+        let receipt = Receipt {
+            id: "W-1234ABCD".into(),
+            name: "Άννα \"Παπά\" & Σία".into(),
+            email: "anna@example.com".into(),
+            plan: "lifetime",
+            created_at: "2026-12-23T09:05:07.123Z".into(),
+            emailed: false,
+        };
+        let el = withdrawal_receipt(&receipt, Lang::El);
+        assert_eq!(el.to, "anna@example.com");
+        for part in [
+            "W-1234ABCD",
+            "Άννα \"Παπά\" & Σία",
+            "anna@example.com",
+            "Για πάντα",
+            "23/12/2026 09:05:07 UTC",
+        ] {
+            assert!(el.text.contains(part), "{part}");
+        }
+        assert!(el.html.contains("Άννα &quot;Παπά&quot; &amp; Σία"));
+        assert!(withdrawal_receipt(&receipt, Lang::En)
+            .text
+            .contains("Purchase: Lifetime"));
     }
 
     #[test]

@@ -1,0 +1,229 @@
+//! Υπαναχώρηση από αγορά (Ν. 2251/1994, άρθρο 3ζα): δήλωση χωρίς σύνδεση και άμεση
+//! βεβαίωση παραλαβής με email. Τα χρήματα τα επιστρέφει ο διαχειριστής στο Stripe.
+
+use axum::extract::{Path, State};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use time::Duration;
+use uuid::Uuid;
+
+use crate::app::AppState;
+use crate::auth::AdminUser;
+use crate::error::AppError;
+use crate::json::AppJson;
+use crate::mail::{self, Lang};
+use crate::util::{iso_in, now_iso};
+
+const MAX_NAME_CHARS: usize = 100;
+/// Η φόρμα είναι ανοιχτή σε όλους: χωρίς όρια θα έστελνε email σε ξένες διευθύνσεις.
+const MAX_EMAILS_PER_ADDRESS_PER_DAY: i64 = 3;
+const MAX_EMAILS_PER_DAY: i64 = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Purchase {
+    Monthly,
+    Lifetime,
+}
+
+impl Purchase {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Monthly => "monthly",
+            Self::Lifetime => "lifetime",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct WithdrawalRequest {
+    name: String,
+    email: String,
+    plan: Purchase,
+    #[serde(default)]
+    lang: Lang,
+}
+
+/// Ό,τι δηλώθηκε και πότε παραλήφθηκε.
+#[derive(Serialize)]
+pub struct Receipt {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub plan: &'static str,
+    pub created_at: String,
+    /// `false` = το email δεν έφυγε· η εφαρμογή δίνει τη βεβαίωση ως αρχείο.
+    pub emailed: bool,
+}
+
+pub async fn submit(
+    State(state): State<AppState>,
+    AppJson(body): AppJson<WithdrawalRequest>,
+) -> Result<Json<Receipt>, AppError> {
+    let name = parse_name(&body.name)?;
+    let email = mail::parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
+    let plan = body.plan.as_str();
+
+    // Διπλό πάτημα ή νέα προσπάθεια μετά από σφάλμα δικτύου: ίδια δήλωση, όχι δεύτερη.
+    let existing: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, created_at, emailed_at FROM withdrawals
+         WHERE email = ? AND plan = ? AND name = ? AND done_at IS NULL
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(&email)
+    .bind(plan)
+    .bind(&name)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let mut receipt = match existing {
+        Some((id, created_at, emailed_at)) => Receipt {
+            id,
+            name,
+            email,
+            plan,
+            created_at,
+            emailed: emailed_at.is_some(),
+        },
+        None => {
+            let random = Uuid::new_v4().simple().to_string().to_uppercase();
+            let receipt = Receipt {
+                id: format!("W-{}", &random[..8]),
+                name,
+                email,
+                plan,
+                created_at: now_iso(),
+                emailed: false,
+            };
+            sqlx::query(
+                "INSERT INTO withdrawals (id, name, email, plan, created_at)
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&receipt.id)
+            .bind(&receipt.name)
+            .bind(&receipt.email)
+            .bind(receipt.plan)
+            .bind(&receipt.created_at)
+            .execute(&state.pool)
+            .await?;
+            tracing::info!(id = %receipt.id, plan, "withdrawal statement received");
+            receipt
+        }
+    };
+
+    if !receipt.emailed {
+        receipt.emailed = send_receipt(&state, &receipt, body.lang).await?;
+    }
+    Ok(Json(receipt))
+}
+
+fn parse_name(raw: &str) -> Result<String, AppError> {
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let length = name.chars().count();
+    let plausible = (2..=MAX_NAME_CHARS).contains(&length)
+        && !name.chars().any(|c| c.is_control() || "/<>@".contains(c));
+    plausible
+        .then_some(name)
+        .ok_or_else(|| AppError::bad_request("invalid_name", "Γράψε το ονοματεπώνυμό σου."))
+}
+
+/// `false` όταν το email δεν μπορεί να φύγει: η δήλωση έχει ήδη γραφτεί και ισχύει.
+async fn send_receipt(state: &AppState, receipt: &Receipt, lang: Lang) -> Result<bool, AppError> {
+    let Some(cfg) = state.email.as_ref() else {
+        return Ok(false);
+    };
+    let (today, for_address): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(email = ?), 0) FROM withdrawals WHERE emailed_at > ?",
+    )
+    .bind(&receipt.email)
+    .bind(iso_in(-Duration::days(1)))
+    .fetch_one(&state.pool)
+    .await?;
+    if today >= MAX_EMAILS_PER_DAY || for_address >= MAX_EMAILS_PER_ADDRESS_PER_DAY {
+        tracing::warn!(today, for_address, "withdrawal email limit reached");
+        return Ok(false);
+    }
+
+    if mail::send(state, cfg, mail::withdrawal_receipt(receipt, lang))
+        .await
+        .is_err()
+    {
+        return Ok(false);
+    }
+    sqlx::query("UPDATE withdrawals SET emailed_at = ? WHERE id = ?")
+        .bind(now_iso())
+        .bind(&receipt.id)
+        .execute(&state.pool)
+        .await?;
+
+    if let Some(admin) = &state.admin_email {
+        // Αν δεν φτάσει, η δήλωση φαίνεται ούτως ή άλλως στη σελίδα διαχείρισης.
+        let _ = mail::send(state, cfg, mail::withdrawal_notice(admin, receipt)).await;
+    }
+    Ok(true)
+}
+
+/* ─────────── Διαχείριση ─────────── */
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct AdminWithdrawal {
+    id: String,
+    name: String,
+    email: String,
+    plan: String,
+    created_at: String,
+    done_at: Option<String>,
+    /// Τελευταία πληρωμή του λογαριασμού με αυτό το email, για τον έλεγχο των 14 ημερών.
+    last_payment_at: Option<String>,
+}
+
+/// GET /api/admin/withdrawals: πρώτα οι ανοιχτές, η παλιότερη πάνω.
+pub async fn list(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<Vec<AdminWithdrawal>>, AppError> {
+    let rows = sqlx::query_as(
+        "SELECT w.id, w.name, w.email, w.plan, w.created_at, w.done_at,
+                (SELECT MAX(b.created_at) FROM billing_events b
+                   JOIN accounts a ON a.id = b.account_id
+                  WHERE a.email = w.email AND b.kind != 'refund') AS last_payment_at
+         FROM withdrawals w
+         ORDER BY w.done_at IS NOT NULL, w.created_at
+         LIMIT 200",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(rows))
+}
+
+/// POST /api/admin/withdrawals/{id}/done: η επιστροφή έγινε στο Stripe.
+pub async fn mark_done(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let done = sqlx::query("UPDATE withdrawals SET done_at = COALESCE(done_at, ?) WHERE id = ?")
+        .bind(now_iso())
+        .bind(&id)
+        .execute(&state.pool)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::not_found());
+    }
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_cleaned_and_junk_is_refused() {
+        assert_eq!(parse_name("  Άννα   Παπά ").unwrap(), "Άννα Παπά");
+        assert_eq!(parse_name("J. O'Neil-Smith").unwrap(), "J. O'Neil-Smith");
+        for bad in ["", "Α", "http://x.example/win", "<b>x</b>", "a@b.example"] {
+            assert!(parse_name(bad).is_err(), "{bad}");
+        }
+        assert!(parse_name(&"α".repeat(MAX_NAME_CHARS + 1)).is_err());
+    }
+}

@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::signal::unix::{signal, SignalKind};
 
 use anabasis_api::app::{build_state, default_db_path, router, EmailConfig, GoogleOAuthConfig};
+use anabasis_api::db::forget_expired;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -75,6 +76,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ANABASIS_TRUST_CF_IP is enabled on a non-loopback bind; only do this behind a trusted proxy"
         );
     }
+    let pool = state.pool.clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            hourly.tick().await;
+            if let Err(err) = forget_expired(&pool).await {
+                tracing::warn!(%err, "could not delete expired rows");
+            }
+        }
+    });
     let app = router(state);
 
     let addr = SocketAddr::from((bind_ip, port));

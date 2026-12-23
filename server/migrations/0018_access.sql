@@ -28,6 +28,19 @@ CREATE TABLE email_codes (
 CREATE INDEX idx_email_codes_email ON email_codes(email, created_at);
 CREATE INDEX idx_email_codes_created ON email_codes(created_at);
 
+-- Δηλώσεις υπαναχώρησης (Ν. 2251/1994, άρθρο 3ζα). Χωρίς δεσμό με λογαριασμό: γίνονται
+-- και χωρίς σύνδεση και μένουν ως απόδειξη, γι' αυτό επιζούν και από το rollback.
+CREATE TABLE IF NOT EXISTS withdrawals (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    email      TEXT NOT NULL,
+    plan       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    emailed_at TEXT,
+    done_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_withdrawals_email ON withdrawals(email, created_at);
+
 -- Μία χρήση, 2 λεπτά: από την επιστροφή του Google μέχρι το session.
 CREATE TABLE oauth_exchanges (
     code_hash  TEXT PRIMARY KEY,

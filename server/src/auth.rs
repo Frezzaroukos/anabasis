@@ -654,11 +654,6 @@ pub async fn password_reset_request(
     };
     let email = mail::parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
 
-    sqlx::query("DELETE FROM password_reset_tokens WHERE expires_at <= ?")
-        .bind(now_iso())
-        .execute(&state.pool)
-        .await?;
-
     let account: Option<String> =
         sqlx::query_scalar("SELECT id FROM accounts WHERE email = ? AND disabled = 0")
             .bind(&email)

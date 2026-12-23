@@ -44,12 +44,6 @@ pub async fn google_start(State(state): State<AppState>) -> Result<Response, App
         return Err(AppError::oauth_disabled());
     };
 
-    // Ευκαιριακό cleanup — best-effort, ίδιο πνεύμα με το session touch στο auth.rs.
-    let _ = sqlx::query("DELETE FROM oauth_states WHERE expires_at <= ?")
-        .bind(now_iso())
-        .execute(&state.pool)
-        .await;
-
     let state_token = generate_token();
     sqlx::query("INSERT INTO oauth_states (state, created_at, expires_at) VALUES (?, ?, ?)")
         .bind(&state_token)
@@ -154,10 +148,6 @@ async fn finish_google(
 
 /// Κωδικός μίας χρήσης που η εφαρμογή ανταλλάσσει με session.
 async fn open_exchange(state: &AppState, account: &SignedIn) -> Result<String, AppError> {
-    sqlx::query("DELETE FROM oauth_exchanges WHERE expires_at <= ?")
-        .bind(now_iso())
-        .execute(&state.pool)
-        .await?;
     let exchange = generate_token();
     sqlx::query(
         "INSERT INTO oauth_exchanges (code_hash, account_id, is_new, expires_at) VALUES (?, ?, ?, ?)",
