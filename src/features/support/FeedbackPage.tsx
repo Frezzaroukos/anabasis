@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, Mail } from 'lucide-react';
 import { Card } from '@/components/ui/Section';
+import { Chip } from '@/components/ui/chip';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
 
 const CONTACT = 'contact@axonos.dev';
 const TYPES = ['bug', 'idea', 'question', 'other'] as const;
@@ -74,25 +74,11 @@ export function FeedbackPage() {
             {t('feedback.typeLabel')}
           </legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {TYPES.map((ty) => {
-              const active = type === ty;
-              return (
-                <button
-                  key={ty}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setType(ty)}
-                  className={cn(
-                    'rounded-md px-3 py-2 text-sm font-medium transition-colors tap:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                    active
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-elevated text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {t(`feedback.types.${ty}`)}
-                </button>
-              );
-            })}
+            {TYPES.map((ty) => (
+              <Chip key={ty} selected={type === ty} onClick={() => setType(ty)}>
+                {t(`feedback.types.${ty}`)}
+              </Chip>
+            ))}
           </div>
         </fieldset>
 

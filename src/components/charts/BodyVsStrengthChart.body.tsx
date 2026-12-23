@@ -17,10 +17,10 @@ import {
   CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
-  CHART_TICK,
   TOOLTIP_STYLE,
 } from './chartTheme';
 import { dateAxis } from './timeRange';
+import { valueAxis, valuesOf } from './valueAxis';
 import { formatDay } from '@/lib/format';
 
 /** Lazy recharts σώμα: δύο γραμμές σε κοινό δείκτη (πρώτη τιμή = 100). */
@@ -41,12 +41,7 @@ export default function BodyVsStrengthChartBody({
           <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
           <XAxis {...dateAxis(data)} />
           <YAxis
-            domain={['dataMin - 2', 'dataMax + 2']}
-            tick={CHART_TICK}
-            axisLine={false}
-            tickLine={false}
-            width={36}
-            tickFormatter={(v: number) => String(Math.round(v))}
+            {...valueAxis([100, ...valuesOf(data, 'strengthIdx'), ...valuesOf(data, 'bodyIdx')])}
           />
           <ReferenceLine y={100} stroke={CHART_GRID} strokeDasharray="4 4" />
           <Tooltip

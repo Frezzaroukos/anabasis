@@ -143,10 +143,10 @@ function Party({ friends }: { friends: readonly KnownPerson[] }) {
       <BottomSheet open={open !== null} onClose={() => setOpen(null)}>
         {open && (
           <div className="px-4 pb-6">
-            <div className="mb-2 flex justify-end">
-              <PersonMenu person={open} onGone={() => setOpen(null)} />
-            </div>
-            <PersonView person={open} />
+            <PersonView
+              person={open}
+              action={<PersonMenu person={open} onGone={() => setOpen(null)} />}
+            />
           </div>
         )}
       </BottomSheet>

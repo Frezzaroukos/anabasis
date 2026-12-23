@@ -48,7 +48,7 @@ export function Segmented<T extends string>({
           />
           <span
             className={cn(
-              'flex min-h-9 items-center justify-center gap-x-1.5 gap-y-1 rounded-full px-2 text-center leading-tight text-muted-foreground transition-colors hover:text-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-elevated dark:peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background sm:px-3 tap:min-h-11',
+              'flex min-h-9 items-center justify-center gap-x-1.5 gap-y-1 rounded-full px-2 text-center leading-tight text-muted-foreground transition-colors hover:text-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-elevated dark:peer-checked:bg-foreground/18 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background sm:px-3 tap:min-h-11',
               // Σε στενή οθόνη το εικονίδιο ανεβαίνει πάνω από τη λέξη, για να χωρά ολόκληρη.
               Icon && 'flex-col py-1.5 sm:flex-row',
             )}

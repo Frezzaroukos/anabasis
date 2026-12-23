@@ -1,524 +1,109 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getBodyMetric, getBodyTrend, getBodyweightLoads, getLatestBodyweight, localDay, saveBodyMetric } from '@/lib/db/queries';
-import { clearBodyMetric, listRecentBodyMetrics } from '@/lib/db/workoutHelpers';
-import { useAppSettings } from '@/hooks/useAppSettings';
-import { formatLength, formatWeight, lengthUnitFor, parseWeightToKg, toDisplayWeight } from '@/lib/units';
-import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
-import { Field, Input, Select } from '@/components/ui/input';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadingState } from '@/components/ui/loading-state';
-import { ChartSkeleton } from '@/components/charts/ChartSkeleton';
+import { Card, SectionTitle } from '@/components/ui/Section';
+import { useAppSettings } from '@/hooks/useAppSettings';
+import { getBodyTrend, getBodyweightLoads, localDay, type BodyweightLoad } from '@/lib/db/queries';
+import { listRecentBodyMetrics } from '@/lib/db/workoutHelpers';
+import type { WeightUnit } from '@/lib/db/types';
+import { formatWeight } from '@/lib/units';
 import { cn } from '@/lib/utils';
-import { MeasurementsForm, MeasurementsSummary } from './BodyMeasurements';
-import { WeightStepper } from './WeightStepper';
-import { formatDisplayWeight } from './weightEntry';
-import {
-  MEASUREMENT_FIELDS,
-  emptyMeasurements,
-  measurementDelta,
-  measurementSeries,
-  type MeasurementField,
-} from './bodyMeasurements';
-import { formatDay } from '@/lib/format';
-import { formatNumber } from '@/lib/number';
-
-const BodyTrendChart = lazy(() => import('./BodyTrendChart'));
+import { MEASUREMENT_FIELDS } from './bodyMeasurements';
+import { BodyFatTrend, MeasurementTrend, StepsTrend, WeightTrend } from './BodyTrends';
+import { LogBody } from './LogBody';
+import { RecentBody } from './RecentBody';
 
 const TREND_DAYS = 365;
-/** Άλλο «δεν έχει φορτώσει» κι άλλο «καμία μέτρηση»: στο δεύτερο εξηγούμε τι να κάνει. */
-const NOT_LOADED: Awaited<ReturnType<typeof getBodyTrend>> = [];
 
-/**
- * Σώμα: βάρος, ποσοστό λίπους και χειροκίνητα βήματα — με επιλογή οποιασδήποτε
- * ημερομηνίας και λίστα πρόσφατων καταχωρίσεων για γρήγορη διόρθωση/διαγραφή.
- */
+/** Βάρος και μετρήσεις: πού είσαι, η σημερινή τιμή, και όσα έχεις γράψει. */
 export function BodyPage() {
   const { t } = useTranslation();
-  const settings = useAppSettings();
-  const unit = settings?.weight_unit ?? 'kg';
-  const days = TREND_DAYS;
+  const unit = useAppSettings()?.weight_unit ?? 'kg';
   const today = localDay();
   // «Γράψε πόσο ζύγιζες τότε» από το γράφημα μιας άσκησης ανοίγει κατευθείαν στη σωστή μέρα.
-  const [params] = useSearchParams();
-  const asked = params.get('date') ?? '';
-  const [selectedDate, setSelectedDate] = useState(
+  const asked = useSearchParams()[0].get('date') ?? '';
+  const [day, setDay] = useState(
     /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today ? asked : today,
   );
-  const [justSaved, setJustSaved] = useState(false);
-  const [deleteDate, setDeleteDate] = useState<string | null>(null);
+  const [shown, setShown] = useState(5);
+  const data = useLiveQuery(async () => {
+    const [trend, recent, loads] = await Promise.all([
+      getBodyTrend(TREND_DAYS),
+      listRecentBodyMetrics(shown + 1),
+      getBodyweightLoads(5),
+    ]);
+    return { trend, recent, loads };
+  }, [shown]);
+  if (!data) return <LoadingState label={t('common.loading')} />;
 
-  const trend = useLiveQuery(() => getBodyTrend(days), [days], NOT_LOADED);
-  // null = η μέρα δεν έχει μέτρηση· undefined = ακόμα φορτώνει. Το σκέτο
-  // getBodyMetric δεν τα ξεχωρίζει (και τα δύο βγαίνουν undefined).
-  const selectedMetric = useLiveQuery(async () => {
-    const row = await getBodyMetric(selectedDate);
-    return row ?? null;
-  }, [selectedDate]);
-  const latestKg = useLiveQuery(() => getLatestBodyweight(selectedDate), [selectedDate]);
-  const recentEntries = useLiveQuery(() => listRecentBodyMetrics(10), []);
-  const bodyweightLoads = useLiveQuery(() => getBodyweightLoads(5), []);
-
-  const [suggestedWeight, setSuggestedWeight] = useState(false);
-  const weightLabelId = 'body-weight-label';
-  const [w, setW] = useState('');
-  const [bf, setBf] = useState('');
-  const [steps, setSteps] = useState('');
-  const lengthUnit = lengthUnitFor(unit);
-  const [measurements, setMeasurements] = useState<Record<MeasurementField, number | null>>(
-    emptyMeasurements,
+  const { trend, recent, loads } = data;
+  const more = trend.some(
+    (p) =>
+      p.bodyFatPct != null ||
+      p.steps != null ||
+      MEASUREMENT_FIELDS.some((f) => p[f.pointKey] != null),
   );
-  // Ποια μέτρηση δείχνει το trend chart.
-  const [chartMetric, setChartMetric] = useState<MeasurementField>('waist_cm');
-
-  useLayoutEffect(() => {
-    if (selectedMetric === undefined || latestKg === undefined) return;
-    if (!selectedMetric) {
-      setBf('');
-      setSteps('');
-      setMeasurements(emptyMeasurements());
-    } else {
-      setBf(selectedMetric.body_fat_pct?.toString() ?? '');
-      setSteps(selectedMetric.steps?.toString() ?? '');
-      const next = emptyMeasurements();
-      for (const { key } of MEASUREMENT_FIELDS) next[key] = selectedMetric[key] ?? null;
-      setMeasurements(next);
-    }
-    if (selectedMetric?.weight_kg != null) {
-      setW(formatDisplayWeight(selectedMetric.weight_kg, unit));
-      setSuggestedWeight(false);
-    } else if (latestKg != null) {
-      setW(formatDisplayWeight(latestKg, unit));
-      setSuggestedWeight(true);
-    } else {
-      setW('');
-      setSuggestedWeight(false);
-    }
-  }, [selectedMetric, latestKg, selectedDate, unit]);
-
-  const num = (s: string) => {
-    const cleaned = s.trim().replace(',', '.');
-    if (cleaned === '') return null;
-    const v = Number(cleaned);
-    return Number.isFinite(v) ? v : null;
-  };
-
-  const save = async () => {
-    const weightInUnit = num(w);
-    await saveBodyMetric(selectedDate, {
-      weight_kg: weightInUnit != null ? parseWeightToKg(weightInUnit, unit) : null,
-      body_fat_pct: num(bf),
-      steps: num(steps),
-      ...measurements,
-    });
-    setJustSaved(true);
-    globalThis.setTimeout(() => setJustSaved(false), 1800);
-  };
-
-  const weightPoints = trend.filter((p) => p.weight != null);
-  const latest = weightPoints.at(-1)?.weight ?? null;
-  const first = weightPoints[0]?.weight ?? null;
-  const deltaKg = latest != null && first != null ? latest - first : null;
-  const delta = deltaKg != null ? toDisplayWeight(deltaKg, unit, 'body') : null;
-
-  const weightTrend = useMemo(
-    () =>
-      trend.map((p) => ({
-        ...p,
-        weight: p.weight != null ? toDisplayWeight(p.weight, unit, 'body') : null,
-      })),
-    [trend, unit],
-  );
-
-  const bodyFatPoints = trend.filter((p) => p.bodyFatPct != null);
-  const latestBF = bodyFatPoints.at(-1)?.bodyFatPct ?? null;
-  const firstBF = bodyFatPoints[0]?.bodyFatPct ?? null;
-  const bfDelta = latestBF != null && firstBF != null ? latestBF - firstBF : null;
-
-  const stepPoints = trend.filter((p) => p.steps != null);
-  const stepAvg =
-    stepPoints.length > 0
-      ? Math.round(stepPoints.reduce((s, p) => s + (p.steps ?? 0), 0) / stepPoints.length)
-      : null;
-
-  // Περιφέρειες: ποια έχουν δεδομένα + σειρά για το chart της επιλεγμένης.
-  const chartConfig = MEASUREMENT_FIELDS.find((f) => f.key === chartMetric) ?? MEASUREMENT_FIELDS[0]!;
-  const chartPoints = trend
-    .map((p) => p[chartConfig.pointKey as keyof typeof p] as number | null)
-    .filter((v): v is number => v != null);
-  const measurementDeltaLabel = measurementDelta(chartPoints, lengthUnit);
-  const measurementData = measurementSeries(
-    trend as unknown as Array<Record<string, unknown>>,
-    chartConfig.pointKey,
-    lengthUnit,
-  );
-  const hasAnyMeasurement = MEASUREMENT_FIELDS.some((f) =>
-    trend.some((p) => (p[f.pointKey as keyof typeof p] as number | null) != null),
-  );
-
-  if (
-    trend === NOT_LOADED ||
-    selectedMetric === undefined ||
-    latestKg === undefined ||
-    !recentEntries ||
-    !bodyweightLoads
-  ) {
-    return <LoadingState label={t('common.loading')} />;
-  }
-
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={t('body.title')}
-        description={
-          latest != null && (
-            <span className="font-display text-3xl font-bold tabular-nums text-foreground">
-              {formatWeight(latest, unit, { granularity: 'body' })}
-            </span>
-          )
-        }
-      />
-
-      {/* Καταγραφή για σήμερα ή οποιαδήποτε παλαιότερη ημερομηνία */}
-      <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium">
-            {selectedDate === today
-              ? t('body.logToday')
-              : t('body.logForDate', {
-                  date: formatDay(selectedDate),
-                })}
-          </p>
-          <Input
-            type="date"
-            value={selectedDate}
-            max={today}
-            aria-label={t('body.date')}
-            onChange={(e) => setSelectedDate(e.target.value || today)}
-            className="w-40"
-          />
-        </div>
-        {weightPoints.length === 0 && (
-          <p className="mb-3 text-sm text-muted-foreground">{t('body.emptyHint')}</p>
-        )}
-        <div className="space-y-3">
-          <div>
-            <span
-              id={weightLabelId}
-              className="mb-1.5 block text-sm font-medium"
-            >
-              {t('body.weight')} ({unit})
-            </span>
-            <WeightStepper
-              value={w}
-              unit={unit}
-              labelledBy={weightLabelId}
-              onChange={(next) => {
-                setSuggestedWeight(false);
-                setW(next);
-              }}
-            />
-            {suggestedWeight && (
-              <p className="mt-1.5 text-xs text-muted-foreground">{t('body.prefilledFromLast')}</p>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                [t('body.bodyFat'), bf, setBf, '%'],
-                [t('body.steps'), steps, setSteps, ''],
-              ] as const
-            ).map(([label, val, set, u]) => (
-              <Field key={label} label={u ? `${label} (${u})` : label}>
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  value={val}
-                  onChange={(e) => set(e.target.value)}
-                  className="font-mono tabular-nums"
-                />
-              </Field>
-            ))}
-          </div>
-        </div>
-        <div className="mt-4 border-t border-border/60 pt-3">
-          <div className="mb-2 flex items-baseline justify-between gap-2">
-            <p className="text-sm font-medium">{t('body.measurements')}</p>
-            <span className="text-xs text-muted-foreground">
-              {t('body.measurementsHint', { unit: lengthUnit })}
-            </span>
-          </div>
-          <MeasurementsForm
-            key={selectedDate}
-            values={measurements}
-            weightUnit={unit}
-            onChange={setMeasurements}
-          />
-        </div>
-        <div className="mt-3 flex items-center gap-2">
-          <Button className="h-9 tap:min-h-11" onClick={() => void save()}>
-            {t('body.save')}
-          </Button>
-          {justSaved && (
-            <span className="flex items-center gap-1 text-xs font-medium text-primary" role="status">
-              <Check className="h-3.5 w-3.5" aria-hidden />
-              {t('body.saved')}
-            </span>
-          )}
-        </div>
-      </section>
-
-      {bodyweightLoads.length > 0 && (
-        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-          <h2 className="text-sm font-medium">{t('body.bodyweightLoad')}</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t('body.bodyweightLoadHint')}</p>
-          <ul className="mt-3 divide-y divide-border/60">
-            {bodyweightLoads.map((row) => (
-              <li key={row.exerciseId}>
-                <Link
-                  to={`/exercises/${row.exerciseId}`}
-                  className="flex items-center justify-between gap-3 py-2 text-sm tap:min-h-11 transition-colors hover:text-primary"
-                >
-                  <span className="min-w-0 flex-1 truncate">{row.name}</span>
-                  <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                    {formatWeight(row.loadKg, unit)}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* Πρόσφατες καταχωρίσεις — tap για άμεση διόρθωση, κάδος για καθαρισμό */}
-      {recentEntries.length > 0 && (
-        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-          <h2 className="mb-2 text-sm font-medium">{t('body.recentEntries')}</h2>
-          <ul className="divide-y divide-border/60">
-            {recentEntries.map((entry) => (
-              <li
-                key={entry.date}
-                className={cn(
-                  'flex items-center justify-between gap-2 py-2 text-sm',
-                  entry.date === selectedDate && 'rounded-md bg-primary/5 px-2 -mx-2',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedDate(entry.date)}
-                  className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 text-left tap:min-h-11"
-                >
-                  <span className="text-xs text-muted-foreground">{formatDay(entry.date)}</span>
-                  {entry.weight_kg != null && (
-                    <span className="font-mono font-medium tabular-nums">
-                      {formatWeight(entry.weight_kg, unit, { granularity: 'body' })}
-                    </span>
-                  )}
-                  {entry.body_fat_pct != null && (
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      {entry.body_fat_pct}%
-                    </span>
-                  )}
-                  {entry.steps != null && (
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      {formatNumber(entry.steps)} {t('body.steps').toLowerCase()}
-                    </span>
-                  )}
-                  <span className="w-full">
-                    <MeasurementsSummary entry={entry} weightUnit={unit} />
-                  </span>
-                </button>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate(entry.date)}
-                    aria-label={t('body.editEntry')}
-                    title={t('body.editEntry')}
-                    className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteDate(entry.date)}
-                    aria-label={t('body.clearEntry')}
-                    title={t('body.clearEntry')}
-                    className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* Βάρος */}
-      {weightPoints.length > 1 && (
-        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-          <div className="mb-3 flex items-end justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-medium text-muted-foreground">{t('body.weightTrend')}</h2>
-              <p className="font-display text-3xl font-semibold leading-none tracking-tight tabular-nums">
-                {latest != null ? toDisplayWeight(latest, unit, 'body') : 0}
-                <span className="ml-1 font-sans text-sm font-normal text-muted-foreground">{unit}</span>
-              </p>
-            </div>
-            {delta != null && delta !== 0 && (
-              <span className="flex items-center gap-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-                {delta > 0 ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}
-                {Math.abs(delta)} {unit}
-              </span>
-            )}
-          </div>
-          <div className="h-44 w-full">
-            <Suspense fallback={<ChartSkeleton />}>
-              <BodyTrendChart
-                variant="weight"
-                data={weightTrend as unknown as Array<Record<string, unknown>>}
-                unit={unit}
-              />
-            </Suspense>
-          </div>
-        </section>
-      )}
-
-      {/* Λίπος % */}
-      {bodyFatPoints.length > 1 && (
-        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-          <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-medium">{t('body.bodyFatTrend')}</h2>
-            {bfDelta != null && bfDelta !== 0 && (
-              <span className="flex items-center gap-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-                {bfDelta > 0 ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}
-                {Math.abs(Math.round(bfDelta * 10) / 10)}%
-              </span>
-            )}
-          </div>
-          <div className="h-40 w-full">
-            <Suspense fallback={<ChartSkeleton />}>
-              <BodyTrendChart
-                variant="bodyFat"
-                data={trend as unknown as Array<Record<string, unknown>>}
-                unit={unit}
-              />
-            </Suspense>
-          </div>
-        </section>
-      )}
-
-      {/* Βήματα (χειροκίνητα) */}
-      {stepPoints.length > 1 && (
-        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-          <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-medium">{t('body.stepsTrend')}</h2>
-            {stepAvg != null && (
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                {t('body.stepsAvg')} {formatNumber(stepAvg)}
-              </span>
-            )}
-          </div>
-          <div className="h-40 w-full">
-            <Suspense fallback={<ChartSkeleton />}>
-              <BodyTrendChart
-                variant="steps"
-                data={trend as unknown as Array<Record<string, unknown>>}
-                unit={unit}
-              />
-            </Suspense>
-          </div>
-        </section>
-      )}
-
-      {/* Περιφέρειες — επιλογέας μέτρησης + trend + διαφορά από την πρώτη */}
-      {hasAnyMeasurement && (
-        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-medium">{t('body.measurements')}</h2>
-            <Select
-              value={chartMetric}
-              onChange={(e) => setChartMetric(e.target.value as MeasurementField)}
-              aria-label={t('body.selectMeasurement')}
-              className="w-auto max-w-full"
-            >
-              {MEASUREMENT_FIELDS.map((f) => (
-                <option key={f.key} value={f.key}>
-                  {t(f.labelKey)}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="mb-2 flex items-baseline justify-between gap-2">
-            <p className="font-display text-2xl font-semibold leading-none tabular-nums">
-              {chartPoints.length > 0
-                ? formatLength(chartPoints[chartPoints.length - 1]!, lengthUnit)
-                : '—'}
-            </p>
-            {measurementDeltaLabel && (
-              <span
-                className={cn(
-                  'flex items-center gap-0.5 font-mono text-xs tabular-nums',
-                  measurementDeltaLabel.value > 0 ? 'text-gold-strong' : 'text-muted-foreground',
-                )}
-                title={t('body.sinceFirst')}
-              >
-                {measurementDeltaLabel.value > 0 ? (
-                  <ArrowUp className="h-3 w-3" aria-hidden />
-                ) : (
-                  <ArrowDown className="h-3 w-3" aria-hidden />
-                )}
-                {measurementDeltaLabel.label}
-              </span>
-            )}
-          </div>
-          {chartPoints.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              {t('body.noMeasurementData')}
-            </p>
-          ) : (
-            <div className="h-40 w-full">
-              <Suspense fallback={<ChartSkeleton />}>
-                <BodyTrendChart
-                  variant="measurement"
-                  data={measurementData}
-                  unit={unit}
-                  measurement={{
-                    dataKey: chartMetric,
-                    label: t(chartConfig.labelKey),
-                    unitLabel: lengthUnit,
-                  }}
-                />
-              </Suspense>
-            </div>
-          )}
-        </section>
-      )}
-
-      <ConfirmDialog
-        open={deleteDate != null}
-        title={t('body.deleteEntryTitle')}
-        description={
-          deleteDate
-            ? t('body.deleteEntryDesc', {
-                date: formatDay(deleteDate),
-              })
-            : undefined
-        }
-        confirmLabel={t('common.delete')}
-        cancelLabel={t('common.cancel')}
-        destructive
-        onConfirm={() => {
-          const date = deleteDate;
-          setDeleteDate(null);
-          if (date) void clearBodyMetric(date);
-        }}
-        onCancel={() => setDeleteDate(null)}
-      />
+    <div className="space-y-4 md:space-y-5">
+      <PageHeader title={t('body.title')} />
+      <div className="grid grid-cols-1 gap-4 md:grid-flow-dense md:grid-cols-2 md:items-start md:gap-5">
+        <WeightTrend trend={trend} unit={unit} />
+        <LogBody
+          day={day}
+          onDay={setDay}
+          unit={unit}
+          first={!trend.some((p) => p.weight != null)}
+          more={more}
+          className={cn(more && 'md:row-span-2')}
+        />
+        <BodyFatTrend trend={trend} />
+        <StepsTrend trend={trend} />
+        <MeasurementTrend trend={trend} unit={unit} />
+        <RecentBody
+          entries={recent.slice(0, shown)}
+          onMore={recent.length > shown ? () => setShown((n) => n + 20) : undefined}
+          unit={unit}
+          onEdit={(chosen) => {
+            setDay(chosen);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+        <Loads loads={loads} unit={unit} />
+      </div>
     </div>
+  );
+}
+
+/** Έλξεις, βυθίσεις και ό,τι άλλο σηκώνει και το σώμα: τι φορτίο ήταν στ' αλήθεια. */
+function Loads({ loads, unit }: { loads: readonly BodyweightLoad[]; unit: WeightUnit }) {
+  const { t } = useTranslation();
+  if (loads.length === 0) return null;
+  return (
+    <Card>
+      <SectionTitle className="mb-0.5">{t('body.bodyweightLoad')}</SectionTitle>
+      <p className="text-sm text-muted-foreground">{t('body.bodyweightLoadHint')}</p>
+      <ul className="mt-1 divide-y divide-border/70">
+        {loads.map(({ exerciseId, name, loadKg, addedKg }) => (
+          <li key={exerciseId}>
+            <Link
+              to={`/exercises/${exerciseId}`}
+              className="flex min-h-13 items-center justify-between gap-3 rounded-md py-2 hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="min-w-0 truncate font-medium">{name}</span>
+              <span className="shrink-0 text-right leading-tight">
+                <span className="block font-semibold tabular-nums">{formatWeight(loadKg, unit)}</span>
+                <span className="block text-sm tabular-nums text-muted-foreground">
+                  {formatWeight(loadKg - addedKg, unit, { withUnit: false })} +{' '}
+                  {formatWeight(addedKg, unit, { withUnit: false })}
+                </span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

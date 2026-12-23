@@ -33,6 +33,7 @@ import {
   expectGone,
   expectText,
   finishWorkout,
+  logBodyWeight,
   logSets,
   setRows,
   startWorkout,
@@ -128,19 +129,7 @@ async function flowDeleteWorkout(page, state) {
 
 async function flowBody(page) {
   await goto(page, '/body');
-  await page.getByRole('textbox', { name: /^Weight/ }).fill('78.5');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expectText(page, 'Recent entries');
-
-  await page.getByRole('button', { name: 'Edit entry', exact: true }).click();
-  await page.getByRole('textbox', { name: /^Weight/ }).fill('79.5');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expectText(page, '79.5 kg');
-
-  await page.getByRole('button', { name: 'Clear entry', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-  await expectGone(page, '79.5 kg');
+  await logBodyWeight(page);
   await checkOverflow(page, 'body');
   return 'body add → edit → confirmed delete';
 }

@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { listLoggedCardio } from '@/lib/db/loggedActivities';
 import { getActivityPRs, getActivityProgress } from '@/lib/db/queries';
-import { cn } from '@/lib/utils';
 import { ActivityIcon } from '@/components/activityIcon';
+import { Chip } from '@/components/ui/chip';
 import { ChartSkeleton } from '@/components/charts/ChartSkeleton';
 import { TimeRangeSelector } from '@/components/charts/TimeRangeSelector';
 import {
@@ -121,18 +121,9 @@ export function ActivityProgress() {
             {selected?.tracks_distance ? (
               <div className="flex gap-1">
                 {(['distanceKm', 'paceSecPerKm'] as const).map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => setMetric(m)}
-                    className={cn(
-                      'rounded-md border border-border px-3 py-1 text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
-                      metric === m
-                        ? 'border-primary/40 bg-primary text-primary-foreground shadow-glow-sm'
-                        : 'hover:bg-elevated',
-                    )}
-                  >
+                  <Chip key={m} selected={metric === m} onClick={() => setMetric(m)}>
                     {t(m === 'distanceKm' ? 'progress.distance' : 'progress.pace')}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             ) : (

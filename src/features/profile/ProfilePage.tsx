@@ -94,12 +94,12 @@ export function ProfilePage() {
         >
           <div className="glass flex flex-wrap items-center gap-2.5 rounded-2xl p-4 shadow-elevated md:px-7 md:py-5">
             {profile?.bio && <p className="w-full break-words text-[16px] leading-snug">{profile.bio}</p>}
-            <div className="grid w-full grid-cols-2 gap-2.5">
-              <Button className="px-3" onClick={edit}>
+            <div className="flex w-full gap-2.5">
+              <Button className="flex-auto px-3" onClick={edit}>
                 <Pencil className="h-4 w-4" aria-hidden />
                 {t('common.edit')}
               </Button>
-              <Button className="px-3" variant="secondary" onClick={() => setAdding(true)}>
+              <Button className="flex-auto px-3" variant="secondary" onClick={() => setAdding(true)}>
                 <UserPlus className="h-4.5 w-4.5" aria-hidden />
                 {t('friends.add')}
               </Button>

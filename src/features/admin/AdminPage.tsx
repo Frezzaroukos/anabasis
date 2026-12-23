@@ -12,6 +12,7 @@ import {
   type AdminUser,
 } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
+import { Chip } from '@/components/ui/chip';
 import { Input, Select } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Card } from '@/components/ui/Section';
@@ -286,21 +287,9 @@ export function AdminPage() {
 
           <div className="flex flex-wrap gap-2">
             {FILTERS.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFilter(f)}
-                aria-pressed={filter === f}
-                className={cn(
-                  'h-9 rounded-full px-3 text-xs font-medium transition-colors duration-150',
-                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                  filter === f
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-elevated text-muted-foreground hover:bg-accent hover:text-foreground',
-                )}
-              >
+              <Chip key={f} selected={filter === f} onClick={() => setFilter(f)}>
                 {t(`admin.filter.${f}`)}
-              </button>
+              </Chip>
             ))}
           </div>
 
@@ -448,21 +437,9 @@ function ReportsPanel() {
 
       <div className="flex flex-wrap gap-2">
         {(['open', 'reviewed', 'all'] as const).map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            aria-pressed={filter === f}
-            className={cn(
-              'h-9 rounded-full px-3 text-xs font-medium transition-colors duration-150',
-              'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-              filter === f
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-elevated text-muted-foreground hover:bg-accent hover:text-foreground',
-            )}
-          >
+          <Chip key={f} selected={filter === f} onClick={() => setFilter(f)}>
             {t(`admin.reportsFilter${f[0]!.toUpperCase()}${f.slice(1)}`)}
-          </button>
+          </Chip>
         ))}
       </div>
 

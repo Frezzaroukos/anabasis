@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Avatar } from '@/components/Avatar';
@@ -11,7 +12,16 @@ import { cn } from '@/lib/utils';
 import { nameOf } from './friends';
 
 /** Το προφίλ κάποιου: πού βρίσκεται στο βουνό, σε ποια σκαλιά, τι έχει κερδίσει. */
-export function PersonView({ person, className }: { person: Person; className?: string }) {
+export function PersonView({
+  person,
+  action,
+  className,
+}: {
+  person: Person;
+  /** Πάνω δεξιά, δίπλα στο όνομα. */
+  action?: ReactNode;
+  className?: string;
+}) {
   const { t } = useTranslation();
   const { mountain } = standing(person.altitude_m);
   const name = nameOf(person, t('friends.someone'));
@@ -20,12 +30,13 @@ export function PersonView({ person, className }: { person: Person; className?: 
       <div className="relative overflow-hidden rounded-2xl [background:var(--sky)]">
         <div className="flex items-center gap-3.5 px-5 pt-5">
           <Avatar name={person.display_name ?? person.username} url={person.avatar_url} className="h-16 w-16 text-2xl" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="break-words font-display text-2xl font-bold leading-tight tracking-tight">{name}</h1>
             {person.display_name && person.username && (
               <p className="truncate text-sm text-foreground/75">@{person.username}</p>
             )}
           </div>
+          {action && <div className="-mr-2 self-start">{action}</div>}
         </div>
         <div className="px-5 pt-4">
           <p className="font-display text-[2.6rem] font-bold leading-none tracking-tight">

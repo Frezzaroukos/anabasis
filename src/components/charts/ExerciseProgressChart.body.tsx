@@ -21,12 +21,12 @@ import {
   CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
-  CHART_TICK,
   ChartGradientDefs,
   REFERENCE_LINE_DASH,
   TOOLTIP_STYLE,
 } from './chartTheme';
 import { dateAxis } from './timeRange';
+import { valueAxis, valuesOf } from './valueAxis';
 import { formatDay } from '@/lib/format';
 
 /**
@@ -58,16 +58,11 @@ export default function ExerciseProgressChartBody({
   return (
     <div role="img" aria-label={`${t(labelKey)} (${withData.length})`} className="h-full w-full">
       <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={withData} margin={{ top: 4, right: 6, bottom: 0, left: -18 }}>
+      <AreaChart data={withData} margin={{ top: 6, right: 6, bottom: 0, left: 0 }}>
         <ChartGradientDefs />
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
         <XAxis {...dateAxis(withData)} />
-        <YAxis
-          domain={['dataMin - 2', 'dataMax + 2']}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <YAxis {...valueAxis([...valuesOf(withData, dataKey), ...(prValue != null ? [prValue] : [])])} />
         <Tooltip
           cursor={CHART_CURSOR}
           contentStyle={TOOLTIP_STYLE}

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ChevronRight } from 'lucide-react';
 import { getAllGoalProgress } from '@/lib/db/goals';
 import { listActivities, listAllExercises, listSkills } from '@/lib/db/queries';
 import { listTrackers } from '@/lib/db/trackers';
@@ -40,11 +41,11 @@ export function GoalsCard() {
       <SectionTitle
         action={
           progress.length > MAX_ON_DASHBOARD ? (
-            <span className="text-xs text-muted-foreground">
+            <span className="text-sm text-muted-foreground">
               +{progress.length - MAX_ON_DASHBOARD}
             </span>
           ) : (
-            <span className="text-muted-foreground">→</span>
+            <ChevronRight className="h-5 w-5 self-center text-muted-foreground" aria-hidden />
           )
         }
       >

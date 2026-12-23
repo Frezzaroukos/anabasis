@@ -36,6 +36,7 @@ import {
 } from '@/lib/db/queries';
 import type { Exercise, ProgramExercise } from '@/lib/db/types';
 import { Button } from '@/components/ui/button';
+import { Chip } from '@/components/ui/chip';
 import { Input, Textarea } from '@/components/ui/input';
 import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
 import { ConfirmDialog } from '@/components/ui/dialog';
@@ -411,21 +412,14 @@ export function ProgramDetailPage() {
         <section className="space-y-3">
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {days.map((day, index) => (
-              <button
+              <Chip
                 key={day.id}
-                type="button"
+                selected={day.id === activeDayId}
                 onClick={() => setActiveDayId(day.id)}
                 aria-label={`${t('programs.day')} ${index + 1}: ${day.name}`}
-                aria-pressed={day.id === activeDayId}
-                className={cn(
-                  'flex h-11 shrink-0 items-center rounded-md px-4 text-sm font-medium ring-offset-background transition-all duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                  day.id === activeDayId
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-                )}
               >
                 {day.name}
-              </button>
+              </Chip>
             ))}
             <button
               type="button"

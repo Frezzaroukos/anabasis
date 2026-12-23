@@ -17,11 +17,11 @@ import {
   CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
-  CHART_TICK,
   ChartGradientDefs,
   TOOLTIP_STYLE,
 } from '@/components/charts/chartTheme';
 import { dateAxis } from '@/components/charts/timeRange';
+import { PACE_STEPS, valueAxis, valuesOf } from '@/components/charts/valueAxis';
 import { formatDay } from '@/lib/format';
 
 type ActMetric = 'distanceKm' | 'paceSecPerKm';
@@ -43,20 +43,18 @@ export default function ActivityProgressBody({
   const { t } = useTranslation();
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <ComposedChart data={withData} margin={{ top: 4, right: 6, bottom: 0, left: -18 }}>
+      <ComposedChart data={withData} margin={{ top: 6, right: 6, bottom: 0, left: 0 }}>
         <ChartGradientDefs />
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
         <XAxis {...dateAxis(withData)} />
-        <YAxis
-          domain={['dataMin', 'dataMax']}
-          reversed={metric === 'paceSecPerKm'}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-          tickFormatter={(v: number) =>
-            metric === 'paceSecPerKm' ? fmtPace(v) : String(Math.round(v * 10) / 10)
-          }
-        />
+        {metric === 'paceSecPerKm' ? (
+          <YAxis
+            {...valueAxis(valuesOf(withData, metric), { steps: PACE_STEPS, format: fmtPace })}
+            reversed
+          />
+        ) : (
+          <YAxis {...valueAxis(valuesOf(withData, metric))} />
+        )}
         <Tooltip
           cursor={CHART_CURSOR}
           contentStyle={TOOLTIP_STYLE}

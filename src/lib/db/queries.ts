@@ -1559,14 +1559,15 @@ export async function getLastPerformance(
 export interface BodyweightLoad {
   exerciseId: string;
   name: string;
+  /** Σώμα και πρόσθετο μαζί. */
   loadKg: number;
+  addedKg: number;
   date: string;
 }
 
 /**
- * Τελευταίο συνολικό φορτίο για κάθε άσκηση σωματικού βάρους:
- * σωματικό βάρος + πρόσθετο βάρος, όπως ακριβώς το μετρά το progress chart.
- * Χρησιμοποιείται στο «Σώμα» για να φαίνεται πώς το BW τροφοδοτεί τα charts.
+ * Το τελευταίο φορτίο σε κάθε άσκηση σωματικού βάρους που έγινε με πρόσθετο βάρος:
+ * σώμα + πρόσθετο, όπως ακριβώς το μετρά το γράφημά της.
  */
 export async function getBodyweightLoads(limit = 5): Promise<BodyweightLoad[]> {
   const exercises = (await listExercises()).filter((e) => e.is_bodyweight);
@@ -1587,13 +1588,19 @@ export async function getBodyweightLoads(limit = 5): Promise<BodyweightLoad[]> {
     const date = dayByWorkout.get(s.workout_id);
     if (!date) continue;
     const { set } = withBodyweight(s, date);
-    if (!set.bodyweight_kg) continue;
-    const loadKg = set.bodyweight_kg + (set.weight_kg ?? 0);
+    if (!set.bodyweight_kg || !set.weight_kg) continue;
+    const loadKg = set.bodyweight_kg + set.weight_kg;
     const ex = byId.get(s.exercise_id);
     if (!ex) continue;
     const cur = latest.get(ex.id);
     if (!cur || date > cur.date || (date === cur.date && loadKg > cur.loadKg)) {
-      latest.set(ex.id, { exerciseId: ex.id, name: ex.name, loadKg, date });
+      latest.set(ex.id, {
+        exerciseId: ex.id,
+        name: ex.name,
+        loadKg,
+        addedKg: set.weight_kg,
+        date,
+      });
     }
   }
   return [...latest.values()]

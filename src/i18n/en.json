@@ -55,7 +55,7 @@
     "rest": {
       "stop": "Stop rest",
       "restingShort": "Rest",
-      "over": "Rest over — go!",
+      "over": "Rest over, go!",
       "minus15": "15 seconds less rest",
       "plus15": "15 seconds more rest",
       "autoOn": "Auto",
@@ -86,7 +86,7 @@
     "notes": "Notes",
     "notesPlaceholder": "How did it go?",
     "intensityShow": "+ intensity",
-    "saveFailed": "Set was not saved. Your entries are still here — try again.",
+    "saveFailed": "The set was not saved. Your entries are still here, try again.",
     "invalidWeight": "Enter a weight between 0 and 1000",
     "invalidReps": "Enter reps above 0",
     "invalidHold": "Enter a hold time in seconds",
@@ -142,7 +142,7 @@
     "pasteNotesPlaceholder": "Bw Mu: 2+1+1+1\nW.pull ups: 30kg 5+4+3(drop set 10kg 7)\nBench: 80kg 1 + 90kg 1 + 100kg 1 + 80kg 6\nRows: 18kg 4xmax",
     "pasteNotesEmpty": "Write or paste at least one line with sets to preview.",
     "pasteNotesCreateNew": "+ Create \"{{name}}\"",
-    "pasteNotesSuspect": "Check numbers — unusually high weight or reps",
+    "pasteNotesSuspect": "Check the numbers: unusually high weight or reps",
     "pasteNotesSecondsAsReps": "You wrote seconds, but this exercise counts reps. Pick another exercise or fix the numbers.",
     "pasteNotesKeepsNote": "Kept as a note: {{note}}",
     "pasteNotesSave": "Save {{sets}} ({{exercises}})",
@@ -166,8 +166,8 @@
     },
     "recent": "Recent",
     "pasteNotesEditSets": "Sets (edit if wrong)",
-    "pasteNotesUnreadable": "Couldn't read any valid set — fix the numbers or untick this line.",
-    "pasteNotesFuzzy": "Exercise guessed — check the match above.",
+    "pasteNotesUnreadable": "Couldn't read any set. Fix the numbers or untick this line.",
+    "pasteNotesFuzzy": "Exercise guessed. Check the match above.",
     "stepRepsDown": "−1 rep",
     "stepRepsUp": "+1 rep",
     "stepHoldDown": "−{{n}} sec",
@@ -352,7 +352,7 @@
     "stepNamePlaceholder": "Step name",
     "stepDescriptionPlaceholder": "How to do it",
     "videoUrlPlaceholder": "Benchmark video URL (optional)",
-    "targetsAreSuggestions": "Targets are suggested starting points, not a standard — coaches and sources disagree. Edit any step to match how you train.",
+    "targetsAreSuggestions": "Targets are suggestions to start from; coaches and sources disagree. Edit any step to match how you train.",
     "addedWeight": "Added weight",
     "progressOverTime": "Progress over time",
     "emptyTitle": "Start mastering skills",
@@ -363,7 +363,7 @@
     "deleteSkillConfirmTitle": "Delete this skill?",
     "deleteSkillConfirmDesc": "The skill and its empty ladder will be removed. This can't be undone.",
     "deleteBlockedInUse": "This skill has steps, progress or goals attached. Archive it instead of deleting.",
-    "deleteBlockedBuiltin": "Built-in skills cannot be deleted — you can archive them.",
+    "deleteBlockedBuiltin": "Built-in skills cannot be deleted. You can archive them.",
     "lastAchieved": "Last achieved",
     "undoAchieved": "Undo mark achieved",
     "yourResult": "Your result ({{unit}})",
@@ -392,7 +392,7 @@
     "invalidJson": "Not valid JSON.",
     "notABackup": "Not an Anabasis backup file.",
     "backupTooNew": "This backup is from a newer version of the app. Update Anabasis and try again.",
-    "importFailed": "Import failed — nothing was changed.",
+    "importFailed": "The import failed. Nothing was changed.",
     "importPreviewTitle": "Import preview",
     "importAdd": "{{count}} new will be added",
     "importUpdate": "{{count}} will be updated from the file",
@@ -403,7 +403,7 @@
     "sets": "sets",
     "prs": "PRs",
     "steps": "steps",
-    "offlineNote": "works offline · your data stays yours",
+    "offlineNote": "Works offline. Your data stays yours.",
     "restNotify": "Alert at the end",
     "restNotifyHint": "Sound and vibration when the rest timer ends, while the app is on screen.",
     "restNotifyHintIphone": "A sound when the rest timer ends, while the app is on screen. Nothing is heard with the iPhone on silent.",
@@ -413,7 +413,7 @@
     "theme_auto": "Auto",
     "accent": "Accent colour",
     "dashboardLayout": "Your home screen",
-    "dashboardLayoutHint": "Choose which cards appear and in what order. \"Add workout\" always stays — a home screen you cannot start from is a dead end.",
+    "dashboardLayoutHint": "Choose which cards you see on the home page and in what order. The mountain and today’s workout always stay on top.",
     "dashboardLocked": "Always visible",
     "restAutoStart": "Start automatically",
     "restAutoStartHint": "Starts counting down as soon as you log a set.",
@@ -462,7 +462,7 @@
     "importKeepNewer_one": "{{count}} item will be kept (local copy is newer)",
     "importKeepNewer_other": "{{count}} items will be kept (local copy is newer)",
     "exportCsv": "Export for Excel",
-    "exportCsvHint": "One row per workout or set — opens directly in Excel or Google Sheets.",
+    "exportCsvHint": "One row for each workout or set. Opens directly in Excel or Google Sheets.",
     "exportWorkoutsCsv": "Workouts (CSV)",
     "exportSetsCsv": "Sets (CSV)",
     "csvExported": "CSV downloaded.",
@@ -504,7 +504,13 @@
     "repaired_one": "Repaired {{count}} row.",
     "repaired_other": "Repaired {{count}} rows.",
     "restTimerEnabled": "Rest timer",
-    "restTimerEnabledHint": "Optional countdown between sets. Off by default — you stay in control of your pace."
+    "restTimerEnabledHint": "A countdown between sets, if you want one.",
+    "credits": {
+      "title": "What it is made of",
+      "code": "The code is open",
+      "mountains": "The mountains come from real elevation data",
+      "type": "The typeface"
+    }
   },
   "common": {
     "save": "Save",
@@ -530,7 +536,7 @@
     "on": "On",
     "off": "Off",
     "offline": "You're offline",
-    "offlineHint": "Logging works as usual — your changes sync when you reconnect.",
+    "offlineHint": "Logging works as usual. Your changes sync when you reconnect.",
     "saveError": "Couldn’t save. Try again.",
     "skipToContent": "Skip to main content",
     "actionsFor": "Actions for {{name}}",
@@ -581,7 +587,7 @@
     "sessionTime": "Time",
     "sessionProgram": "From a program",
     "sessionNoProgram": "No program (ad-hoc)",
-    "sessionWholeProgram": "{{name}} — whole program",
+    "sessionWholeProgram": "{{name}}, whole program",
     "sessionActivity": "Activity",
     "sessionNotes": "Notes",
     "sessionNotesPlaceholder": "Optional notes",
@@ -606,30 +612,22 @@
   "body": {
     "weight": "Weight",
     "title": "Body",
-    "logToday": "Log today",
     "decreaseWeight": "Decrease weight",
     "increaseWeight": "Increase weight",
-    "prefilledFromLast": "Last entry — adjust it or save it",
+    "prefilledFromLast": "Your last weight",
     "emptyHint": "Log your weight once. Next time it is already filled in, and pull-ups use it as load.",
     "save": "Save",
-    "weightTrend": "Weight trend",
     "bodyFat": "Body fat",
-    "bodyFatTrend": "Body fat trend",
     "steps": "Steps",
-    "stepsTrend": "Steps",
-    "stepsAvg": "avg",
     "bodyweightLoad": "Body weight as load",
-    "bodyweightLoadHint": "Body weight and added weight together. Tap an exercise for its chart.",
-    "logForDate": "Log for {{date}}",
+    "bodyweightLoadHint": "Bodyweight plus what you added, the last time.",
     "date": "Date",
     "recentEntries": "Recent entries",
-    "clearEntry": "Clear entry",
-    "editEntry": "Edit entry",
     "deleteEntryTitle": "Delete this measurement?",
     "deleteEntryDesc": "This clears weight, body fat and steps for {{date}}. It cannot be undone.",
     "saved": "Saved",
     "measurements": "Measurements",
-    "measurementsHint": "Circumference in {{unit}}. Log any — leave the rest empty.",
+    "measurementsHint": "Measurements in {{unit}}. Fill in the ones you want.",
     "waist": "Waist",
     "chest": "Chest",
     "hips": "Hips",
@@ -639,9 +637,14 @@
     "calf": "Calf",
     "neck": "Neck",
     "selectMeasurement": "Measurement",
-    "sinceFirst": "since first entry",
-    "noMeasurementData": "No measurements yet.",
-    "invalidMeasurement": "Enter a value between 0 and 300 cm"
+    "invalidMeasurement": "Enter a value between 0 and 300 cm",
+    "log": "Log",
+    "more": "Body fat, steps, measurements",
+    "since": "{{change}} since {{date}}",
+    "stepsCount_one": "{{number}} step",
+    "stepsCount_other": "{{number}} steps",
+    "older": "Older entries",
+    "stepsMean": "{{number}} a day"
   },
   "progress": {
     "title": "Exercises",
@@ -670,7 +673,7 @@
       "title": "Training analytics",
       "hint": "Weekly load, frequency and records from your logged sets.",
       "weeklyVolume": "Weekly volume",
-      "weeklyVolumeHint": "Working sets only — bodyweight counts as load.",
+      "weeklyVolumeHint": "Working sets only. Bodyweight counts as load.",
       "frequency": "Sessions per week",
       "frequencyHint": "Completed workouts, all activity types.",
       "categories": "Sets per category",
@@ -686,7 +689,7 @@
       "summaryCategories": "Working sets per category",
       "summaryPrs": "Cumulative personal records",
       "heatmap": "Consistency",
-      "heatmapHint": "Each square is a day — darker means more sessions.",
+      "heatmapHint": "Each square is a day. Darker means more workouts.",
       "activeDays": "{{count}} active day",
       "activeDays_other": "{{count}} active days",
       "summaryHeatmap": "Days with a completed workout",
@@ -712,7 +715,7 @@
     "notTrainedSection": "Not trained yet",
     "bodyVsStrength": {
       "title": "Body weight vs strength",
-      "hint": "Both lines start at 100 — see whether strength grows faster than body weight.",
+      "hint": "Both lines start at 100, so you can see whether strength grows faster than body weight.",
       "strength": "Est. 1RM (total)",
       "body": "Body weight"
     },
@@ -782,7 +785,7 @@
     "newTitle": "New exercise",
     "merge": {
       "title": "Merge into another exercise",
-      "hint": "Moves all sets, records and history into the chosen exercise, then archives this one. Use it to unify duplicates (e.g. “Pull ups” and “Weighted pull ups” — weight is just a per-set option).",
+      "hint": "Moves all sets, records and history into the chosen exercise, then archives this one. Useful for duplicates such as “Pull ups” and “Weighted pull ups”: weight is logged per set anyway.",
       "search": "Search the exercise to keep…",
       "confirm": "Merge into “{{name}}”",
       "impact": "{{count}} related records will move.",
@@ -811,17 +814,17 @@
     },
     "detail": {
       "lastPerformed": "Last performed",
-      "noHistory": "No history yet — log this exercise to see progress.",
+      "noHistory": "No history yet. Log this exercise to see progress.",
       "reps": "Reps"
     },
     "duplicateName": "An exercise named “{{name}}” already exists.",
     "deleteExercise": "Delete exercise",
     "deleteConfirmDesc": "It will be removed from your library. This can't be undone.",
     "deleteBlockedInUse": "This exercise is used in your history, programs or goals. Merge it into another or archive it instead.",
-    "deleteBlockedBuiltin": "Built-in exercises cannot be deleted — you can archive them.",
+    "deleteBlockedBuiltin": "Built-in exercises cannot be deleted. You can archive them.",
     "duplicates": {
       "title": "Possible duplicates ({{count}})",
-      "hint": "These look like the same exercise under different names. Pick which one to keep, then merge — all sets, records, program rows and goals move into it.",
+      "hint": "These look like the same exercise under different names. Pick the one to keep: sets, records, programs and goals move into it.",
       "keep": "Keep {{name}}",
       "merge": "Merge into selected",
       "confirmTitle": "Merge duplicates into \"{{name}}\"?",
@@ -897,7 +900,7 @@
     "copy": "Copy link",
     "copied": "Copied",
     "share": "Share",
-    "friendsHint": "Send it to a friend — they sign up and get their own private log.",
+    "friendsHint": "Send it to a friend. They sign up and get their own private log.",
     "madeBy": "Made by"
   },
   "insights": {
@@ -930,13 +933,13 @@
     "csvPlaceholder": "Paste the CSV export here…",
     "chooseFile": "Choose CSV file",
     "weightHint": "The month comes from the Greek header, same as calories. Decimals with comma or dot, with or without “kg”.",
-    "strongHint": "Strong: Settings → Export Data. Both dialects work (iOS commas, Android semicolons) — lbs are converted to kg.",
+    "strongHint": "Strong: Settings → Export Data. Both formats work, from iPhone and from Android. lbs are converted to kg.",
     "hevyHint": "Hevy: Profile → Settings → Export & Import Data. Weights are already in kg.",
     "workouts": "{{count}} workout",
     "workouts_other": "{{count}} workouts",
     "badRows": "{{count}} unreadable row",
     "badRows_other": "{{count}} unreadable rows",
-    "invalidDate": "impossible date — will not be imported",
+    "invalidDate": "impossible date, will not be imported",
     "invalidDates": "{{count}} impossible date",
     "invalidDates_other": "{{count}} impossible dates",
     "willCreateExercises": "{{count}} new exercise will be created:",
@@ -949,14 +952,14 @@
     "target": "Target",
     "bar": "Bar",
     "perSide": "Per side",
-    "remainder": "Doesn't divide evenly — {{amount}}{{unit}} per side left over.",
+    "remainder": "Doesn’t divide evenly: {{amount}}{{unit}} per side left over.",
     "empty": "Add weight above the bar."
   },
   "goals": {
     "title": "Goals",
     "intro": "What you measure, how much and by when.",
     "emptyTitle": "No goals yet",
-    "emptyHint": "Set one that fits how you train — 4 sessions a week, 20 km a month, 100 pull-up sets a month.",
+    "emptyHint": "Set one that fits how you train: 4 sessions a week, 20 km a month, 100 pull-up sets a month.",
     "new": "New goal",
     "edit": "Edit goal",
     "preview": "Reads as",
@@ -1188,11 +1191,11 @@
   "templates": {
     "fullBody5x5": {
       "name": "Full-Body 5×5",
-      "desc": "The classic strength starter — squat, bench, row, press, deadlift."
+      "desc": "The classic start in strength: squat, bench, row, press, deadlift."
     },
     "ppl": {
       "name": "Push / Pull / Legs",
-      "desc": "Six-day split — each muscle group hit twice a week."
+      "desc": "Six days, each muscle group twice a week."
     },
     "upperLower": {
       "name": "Upper / Lower",
@@ -1200,15 +1203,15 @@
     },
     "calisthenics": {
       "name": "Calisthenics Foundations",
-      "desc": "Bodyweight basics toward your first skills — pulls, dips, holds."
+      "desc": "Bodyweight basics toward your first skills: pulls, dips, holds."
     },
     "beginnerBarbell": {
       "name": "Beginner Barbell",
-      "desc": "Three lifts, three days — the simplest way to start."
+      "desc": "Three lifts, three days. The simplest way to start."
     },
     "dumbbell3day": {
       "name": "3-Day Dumbbell",
-      "desc": "Everything with a pair of dumbbells — home-friendly."
+      "desc": "Everything with one pair of dumbbells, at home too."
     }
   },
   "gami": {
@@ -1247,21 +1250,21 @@
   "guide": {
     "eyebrow": "Guide",
     "title": "User guide",
-    "subtitle": "How to log, correct and use your data — with the same buttons you see in the app.",
+    "subtitle": "How to log, correct and use your data, with the same buttons you see in the app.",
     "searchLabel": "Search the guide",
     "searchPlaceholder": "Try “paste”, “undo”, “backup”…",
     "noResults": "Nothing matches. Try another word.",
     "buttonsHeading": "Buttons you will see",
-    "quickExamples": "Quick log — one line",
-    "pasteExamples": "Paste notes — one exercise per line",
+    "quickExamples": "Quick log in one line",
+    "pasteExamples": "Paste notes, one exercise per line",
     "sections": {
       "record": {
         "title": "Log a workout",
         "intro": "Start from “Today”, from the “+” or from the calendar. You can log without a connection: everything is saved on the device first and synced later.",
         "step1": "On “Today” press “Start”: it begins what you planned, or what comes next in your program. For an earlier day open the “Calendar”, pick it and press “Log”.",
         "step2": "The “+” opens every way to start: what comes next in the program, another program day, or a name of your own. If you count in the name, like “Legs (12)”, the next number is filled in for you.",
-        "step3": "Tap “Add exercise”. “Recent” chips skip typing. The previous weight and reps are pre-filled — adjust them or keep them.",
-        "step4": "Set weight and reps, tap “Add set”. “+1 same” repeats the last set in one tap. Want a countdown between sets? Turn on “Rest timer” in Settings → Training — it is off by default.",
+        "step3": "Tap “Add exercise”. “Recent” chips skip typing. The previous weight and reps are ready: change them or keep them.",
+        "step4": "Set weight and reps, then tap “Add set”. “+1 same” repeats the last set in one tap. Want a countdown between sets? Turn on “Rest timer” in Settings → Training.",
         "step5": "“Quick log”, in the “⋯” of an exercise, takes all its sets in one line; “Paste notes” handles a whole session (next section).",
         "step6": "Need another page? Press the arrow at the top left: the workout stays as it is, and “Continue” at the bottom of the screen brings you back. It shows on your other devices too.",
         "step7": "Press “Finish” and confirm with “Save workout”. The summary shows exercises, sets, volume and new records, and you pick how it felt. Then you see how many metres you climbed. With the “Rest timer” on you get a sound or vibration when it ends, if the alert is enabled.",
@@ -1272,9 +1275,9 @@
         "intro": "Turn notes from Notes/Notion/Telegram into a full workout without tapping every set.",
         "step1": "Press the “+” and choose “Paste”, or “Paste notes” inside a workout.",
         "step2": "Write one exercise per line, e.g. “Bench Press: 80kg 5+5”. A date on its own line starts a new workout, so you can paste several at once.",
-        "step3": "The preview guesses each exercise. Fix it with “Match exercise”; your correction is remembered next time. “Exercise guessed — check the match above.” means a fuzzy match.",
+        "step3": "The preview guesses each exercise. Fix it with “Match exercise” and it remembers next time. “Exercise guessed. Check the match above.” means it was not sure.",
         "step4": "Correct numbers inline under “Sets (edit if wrong)”. Drop sets and AMRAP are labelled on the chips.",
-        "step5": "Untick lines with red “Couldn't read any valid set — fix the numbers or untick this line.” or amber “Check numbers — unusually high weight or reps”, then save with the count button.",
+        "step5": "Untick lines with red “Couldn't read any set. Fix the numbers or untick this line.” or amber “Check the numbers: unusually high weight or reps”, then save with the button that shows the count.",
         "note": "Nothing is written until you save. Match memory stays on this device."
       },
       "correct": {
@@ -1324,12 +1327,12 @@
       },
       "body": {
         "title": "Body measurements",
-        "intro": "Weight, body fat and steps are one entry per local day; weight counts as load in bodyweight exercises.",
-        "step1": "Press the “+” and then “Body weight”, adjust the ready value with “Decrease weight”/“Increase weight” and press “Save”.",
-        "step2": "On Body, choose a date (today or earlier), fill “Weight” / “Body fat” / “Steps” and tap “Save”.",
-        "step3": "In “Recent entries” tap “Edit entry” to load a day into the form and save corrections.",
-        "step4": "“Clear entry” removes that day’s values; confirm “Delete this measurement?”.",
-        "step5": "“Last entry — adjust it or save it” means the form is pre-filled from last time. “Weight trend” and the body fat/steps charts appear once there is enough data."
+        "intro": "Weight, body fat, steps and measurements: one entry a day. Your weight counts as load in bodyweight exercises.",
+        "step1": "Press the “+” and then “Body weight”. Your last value is ready: change it with the buttons next to it and press “Save”.",
+        "step2": "On “Body” you can also log an earlier day: tap “Today” and choose a date.",
+        "step3": "“Body fat, steps, measurements” opens the other fields. Once you use them, they stay open.",
+        "step4": "In “Recent entries” the “⋯” edits or deletes a day.",
+        "step5": "The charts appear from the second entry on."
       },
       "planner": {
         "title": "Plan sessions on the calendar",
@@ -1355,7 +1358,7 @@
         "step1": "Strength PRs: Max weight, Max reps, Max volume, Est. 1RM, Max hold and, for bodyweight exercises, Total load and Est. 1RM (total). Without sets, activities track Longest distance, Longest duration and Fastest pace.",
         "step2": "Warm-up sets never count. The very first set of a new exercise is not celebrated as a PR because there was no previous mark.",
         "step3": "For bodyweight exercises you get both: Max weight and Est. 1RM count only the added weight, while Total load and Est. 1RM (total) count bodyweight + added. So a day with no weights available (bodyweight only) can still set a record. Volume always counts bodyweight + added. Total-load records need a logged bodyweight.",
-        "step4": "After you edit, repeat or delete sets (or delete a workout), PRs are recomputed from the remaining live sets, so old wrong marks do not stick.",
+        "step4": "When you change or delete a set or a workout, records are recomputed from what is left. A mistake does not stay a record.",
         "step5": "Reps at the same load: more reps with the same added weight (or bodyweight only) than in any earlier workout, e.g. +10 kg × 6 → × 8. A tie is not a record. Rep-equivalent (bodyweight exercises only): reps + added kg × 0.6, so +5 kg ≈ 3 reps and 40 kg × 1 (≈ 25) can be compared with 30 kg × 3 (≈ 21). It is a score in reps, not a weight, and gives no XP."
       },
       "sync": {
@@ -1380,7 +1383,7 @@
       "tricks": {
         "title": "Quick tricks",
         "intro": "Small moves that save taps every session.",
-        "step1": "“+1 same” repeats the last set in one tap — three sets at 80 kg need one tap per extra set.",
+        "step1": "“+1 same” repeats the last set: three sets at 80 kg need one tap per extra set.",
         "step2": "Quick log multipliers: “18kg 4xmax” creates four AMRAP sets, “80kg 3x5” three sets of five.",
         "step3": "Paste a whole session with “Paste notes”; correct a guessed exercise once and it is remembered.",
         "step4": "The “+” is on every page: a new workout, a paste or your body weight, without going back.",
@@ -1400,7 +1403,7 @@
   },
   "help": {
     "title": "Help & FAQ",
-    "intro": "Anabasis is meant to be self-explanatory, but here are answers to the things people ask most. Still stuck? Send a note — we read every message.",
+    "intro": "Answers to the things people ask most. If yours is not here, send us a note. We read every message.",
     "faq": [
       {
         "q": "Do I need an account?",
@@ -1452,7 +1455,7 @@
       },
       {
         "q": "Is the code open?",
-        "a": "Yes — Anabasis is open source. The repository is linked from Settings → About."
+        "a": "Yes, the code of Anabasis is open. You will find it in Settings → About."
       }
     ],
     "stillStuck": "Still have a question?",
@@ -1517,7 +1520,7 @@
         "items": [
           "Set-by-set logging with a calendar-centric home.",
           "Weighted calisthenics and skill ladders (tuck → straddle → full).",
-          "Goals — including skill-mastery and target-weight goals — and custom trackers.",
+          "Goals, for skills and for weight too, and your own trackers.",
           "Multi-day programs and a unified progress chart.",
           "Offline-first storage, PWA install and a Linux desktop build."
         ]
@@ -1526,7 +1529,7 @@
   },
   "feedback": {
     "title": "Send feedback",
-    "intro": "Found a bug or have an idea? Write it below. It opens your email app with everything pre-filled, addressed to contact@axonos.dev — nothing is sent until you press send there.",
+    "intro": "Found a bug or have an idea? Write it here. It opens your email with everything filled in, and you send it.",
     "typeLabel": "Type",
     "types": {
       "bug": "Bug",
@@ -1661,7 +1664,7 @@
     "safety": {
       "title": "Safety notice",
       "intro": "Anabasis is a training log, not medical or coaching advice. Strength training carries risk. Train sensibly and at your own risk.",
-      "banner": "Anabasis is a training log, not medical or coaching advice. Warm up, progress gradually, and stop if something hurts — you train at your own risk.",
+      "banner": "Anabasis is a training log, not medical or coaching advice. Warm up, progress gradually, and stop if something hurts. You train at your own risk.",
       "readMore": "Read the safety notice",
       "gotIt": "Got it",
       "accept": "I understand and accept",
@@ -1681,7 +1684,7 @@
         },
         {
           "h": "Listen to your body",
-          "p": "Sharp pain, joint pain or dizziness means stop. Rest and recover — progress comes from consistency over time, not from a single hard session."
+          "p": "Sharp pain, joint pain or dizziness means stop. Rest and recover. Progress comes from consistency over time, not from a single hard session."
         },
         {
           "h": "You train at your own risk",

@@ -48,19 +48,19 @@ export function PersonPage() {
   const known = person.account_id ? (person as KnownPerson) : null;
   return (
     <div className="mx-auto max-w-xl">
-      <PersonView person={person} />
+      <PersonView
+        person={person}
+        action={
+          known && person.friendship !== 'self' && <PersonMenu person={known} onGone={load} />
+        }
+      />
       <div className="mt-6 flex items-center justify-between gap-3">
         {person.friendship === 'self' ? (
           <Button asChild variant="secondary">
             <Link to="/me">{t('profile.edit')}</Link>
           </Button>
         ) : known ? (
-          <>
-            <FriendButton person={known} onChange={load} />
-            <span className="ml-auto">
-              <PersonMenu person={known} onGone={load} />
-            </span>
-          </>
+          <FriendButton person={known} onChange={load} />
         ) : (
           <Button asChild size="lg" className="w-full">
             <Link to={`/login?next=${encodeURIComponent(`/u/${username}`)}`}>{t('friends.joinAndClimb')}</Link>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, ExternalLink, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SectionTitle } from '@/components/ui/Section';
 
 const APP_URL = 'https://anabasis.axonos.dev';
 /** Δημιουργός — πραγματικοί σύνδεσμοι μόνο (no invented handles). */
@@ -42,10 +43,8 @@ export function ShareCard() {
 
   return (
     <section className="rounded-xl bg-card p-4.5 shadow-elevated">
-      <p className="mb-1 text-sm font-semibold text-foreground">
-        {t('share.title')}
-      </p>
-      <p className="mb-3 text-sm text-muted-foreground">{t('share.tagline')}</p>
+      <SectionTitle className="mb-1">{t('share.title')}</SectionTitle>
+      <p className="mb-3 text-[15px] text-muted-foreground">{t('share.tagline')}</p>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="shrink-0 self-center rounded-lg bg-white p-2.5">
@@ -58,7 +57,7 @@ export function ShareCard() {
             href={APP_URL}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1.5 truncate font-mono text-sm text-foreground hover:text-primary tap:min-h-11"
+            className="flex items-center gap-1.5 truncate font-medium hover:text-primary tap:min-h-11"
           >
             anabasis.axonos.dev
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -75,7 +74,7 @@ export function ShareCard() {
               </Button>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">{t('share.friendsHint')}</p>
+          <p className="text-sm text-muted-foreground">{t('share.friendsHint')}</p>
         </div>
       </div>
 
@@ -83,7 +82,7 @@ export function ShareCard() {
       <div className="mt-4 border-t border-border/60 pt-3">
         <p className="text-sm">
           <span className="text-muted-foreground">{t('share.madeBy')} </span>
-          <span className="font-medium">{CREATOR.name}</span>
+          <span className="font-semibold">{CREATOR.name}</span>
         </p>
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
           {CREATOR.links.map((l) => (
@@ -92,10 +91,10 @@ export function ShareCard() {
               href={l.href}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-primary tap:min-h-11"
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary tap:min-h-11"
             >
               {l.label}
-              <ExternalLink className="h-3 w-3" aria-hidden />
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
             </a>
           ))}
         </div>

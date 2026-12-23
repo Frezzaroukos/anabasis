@@ -1,176 +1,157 @@
-import { describe, expect, it, beforeAll, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import i18next from 'i18next';
-import { I18nextProvider } from 'react-i18next';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import en from '@/i18n/en.json';
-import { BodyPage } from './BodyPage';
+import { db } from '@/lib/db';
 import { getBodyMetric, localDay, saveBodyMetric } from '@/lib/db/queries';
 import { setCurrentUserId } from '@/lib/db/session';
-import { db } from '@/lib/db';
+import { formatDay } from '@/lib/format';
+import { chooseAction } from '@/test/menu';
+import { renderAt } from '@/test/render';
 import { recordScreens } from '@/test/screens';
-
-/**
- * Ίδιο fixture-πρότυπο με τα υπόλοιπα tests: i18n merged με τα νέα `body.*`
- * keys που δεν έχουν ακόμα προστεθεί στο πραγματικό en.json/el.json.
- */
-const bodyEnOverrides = {
-  bodyFat: 'Body fat',
-  bodyFatTrend: 'Body fat trend',
-  stepsTrend: 'Steps',
-};
-
-beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({
-      lng: 'en',
-      resources: {
-        en: { translation: { ...en, body: { ...en.body, ...bodyEnOverrides } } },
-      },
-      interpolation: { escapeValue: false },
-    });
-  }
-});
-
-const wrap = (ui: React.ReactNode) => (
-  <I18nextProvider i18n={i18next}>
-    <MemoryRouter>{ui}</MemoryRouter>
-  </I18nextProvider>
-);
+import { BodyPage } from './BodyPage';
 
 const daysAgo = (n: number) => {
   const d = new Date();
   d.setDate(d.getDate() - n);
   return localDay(d);
 };
+const open = (path = '/body') => renderAt(path, <BodyPage />);
+const field = (name: string) => screen.findByRole<HTMLInputElement>('textbox', { name });
+const date = () => screen.findByLabelText<HTMLInputElement>('Date');
+const card = (title: string) =>
+  within(screen.getByRole('heading', { name: title }).closest('section')!);
 
-describe('BodyPage — χωρίς δεδομένα', () => {
-  it('render-άρει μόνο τη φόρμα καταγραφής, χωρίς κενά charts', async () => {
-    render(wrap(<BodyPage />));
-    await waitFor(() => expect(screen.getByText('Log today')).toBeTruthy());
-    expect(screen.queryByText('Weight trend')).toBeNull();
-    expect(screen.queryByText(bodyEnOverrides.bodyFatTrend)).toBeNull();
+beforeEach(async () => {
+  setCurrentUserId('body-page');
+  await db.body_metrics.clear();
+  window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+});
+
+describe('πρώτη φορά', () => {
+  it('μόνο η καταγραφή, με το γιατί, χωρίς άδεια γραφήματα', async () => {
+    open();
+    expect(await screen.findByText(en.body.emptyHint)).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Log']);
+    expect((await field('Weight (kg)')).value).toBe('');
   });
 });
 
-describe('BodyPage — με βάρος/λίπος/βήματα καταγεγραμμένα', () => {
-  beforeAll(async () => {
+describe('με βάρος, λίπος και βήματα', () => {
+  beforeEach(async () => {
     await saveBodyMetric(daysAgo(2), { weight_kg: 79, body_fat_pct: 18, steps: 8000 });
     await saveBodyMetric(daysAgo(1), { weight_kg: 78.5, body_fat_pct: 17.5, steps: 9500 });
     await saveBodyMetric(localDay(), { weight_kg: 78, body_fat_pct: 17, steps: 11000 });
   });
 
-  it('δείχνει τα charts βάρους, λίπους σώματος και βημάτων — όχι θερμίδες', async () => {
-    render(wrap(<BodyPage />));
-
-    await waitFor(() => expect(screen.getByText('Weight trend')).toBeTruthy());
-    expect(screen.getByText(bodyEnOverrides.bodyFatTrend)).toBeTruthy();
-    expect(screen.getAllByText(bodyEnOverrides.stepsTrend).length).toBeGreaterThan(0);
-    // Οι θερμίδες βγήκαν εκτός scope — δεν εμφανίζονται πουθενά.
-    expect(screen.queryByText('Calorie balance')).toBeNull();
+  it('το καθένα λέει πού είσαι και πόσο άλλαξε', async () => {
+    open();
+    await screen.findByRole('heading', { name: 'Weight' });
+    expect(card('Weight').getByText('78 kg')).toBeTruthy();
+    expect(card('Weight').getByText(/^−1 kg since /)).toBeTruthy();
+    expect(card('Body fat').getByText('17%')).toBeTruthy();
+    expect(card('Body fat').getByText(/^−1% since /)).toBeTruthy();
+    expect(card('Steps').getByText('9500 a day')).toBeTruthy();
   });
 
   it('δεν ζητά ούτε στιγμή το πρώτο βάρος από κάποιον που έχει ήδη μετρήσεις', async () => {
     const screens = recordScreens();
-    render(wrap(<BodyPage />));
-    expect(await screen.findByText('Weight trend')).toBeTruthy();
+    open();
+    expect(await screen.findByRole('heading', { name: 'Weight' })).toBeTruthy();
     expect(screens.filter((text) => text.includes(en.body.emptyHint))).toEqual([]);
   });
 
-  it('το Edit γεμίζει τη φόρμα με τις τιμές της επιλεγμένης ημέρας', async () => {
-    render(wrap(<BodyPage />));
-    await waitFor(() => expect(screen.getByText('Recent entries')).toBeTruthy());
-
-    // Οι καταχωρίσεις είναι φθίνουσες: [σήμερα, χθες, 2 μέρες πριν].
-    fireEvent.click(screen.getAllByLabelText('Edit entry')[2]!);
-
-    await waitFor(() => {
-      const values = ['Weight (kg)', 'Body fat (%)', 'Steps'].map(
-        (label) => screen.getByRole<HTMLInputElement>('textbox', { name: label }).value,
-      );
-      expect(values).toEqual(['79', '18', '8000']);
-    });
-    expect(screen.getByText(/Log for/)).toBeTruthy();
+  it('η διόρθωση φέρνει τη μέρα στη φόρμα, με ό,τι είχε γραφτεί τότε', async () => {
+    open();
+    await screen.findByText('Recent entries');
+    await chooseAction(formatDay(daysAgo(2)), 'Edit');
+    await waitFor(async () => expect((await field('Weight (kg)')).value).toBe('79'));
+    expect((await field('Body fat (%)')).value).toBe('18');
+    expect((await field('Steps')).value).toBe('8000');
+    expect((await date()).value).toBe(daysAgo(2));
   });
 
-  it('το Delete ζητά επιβεβαίωση· Cancel δεν σβήνει, Confirm καθαρίζει την ημέρα', async () => {
-    render(wrap(<BodyPage />));
-    await waitFor(() => expect(screen.getByText('Recent entries')).toBeTruthy());
+  it('η διαγραφή ρωτά πρώτα, και η ακύρωση δεν σβήνει τίποτα', async () => {
+    open();
+    await screen.findByText('Recent entries');
+    await chooseAction(formatDay(daysAgo(2)), 'Delete');
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText(en.body.deleteEntryTitle)).toBeNull());
+    expect(card('Recent entries').getByText('79 kg')).toBeTruthy();
 
-    // Πρώτο κλικ → dialog, Cancel → η καταχώριση μένει.
-    fireEvent.click(screen.getAllByLabelText('Clear entry')[2]!);
-    expect(await screen.findByText('Delete this measurement?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByText('Delete this measurement?')).toBeNull());
-    expect(screen.getByText('79 kg')).toBeTruthy();
-
-    // Δεύτερο κλικ → Confirm → η γραμμή φεύγει (soft-clear).
-    fireEvent.click(screen.getAllByLabelText('Clear entry')[2]!);
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(screen.queryByText('79 kg')).toBeNull());
+    await chooseAction(formatDay(daysAgo(2)), 'Delete');
+    const ask = await screen.findByRole('dialog', { name: en.body.deleteEntryTitle });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(card('Recent entries').queryByText('79 kg')).toBeNull());
   });
 });
 
-describe('BodyPage — περιφέρειες (Wave 4)', () => {
+describe('καταγραφή', () => {
+  it('ξεκινά από το τελευταίο βάρος και πάει ανά 0,1', async () => {
+    await saveBodyMetric(daysAgo(1), { weight_kg: 80.4 });
+    open();
+    const weight = await field('Weight (kg)');
+    await waitFor(() => expect(weight.value).toBe('80.4'));
+    expect(screen.getByText(en.body.prefilledFromLast)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Increase weight' }));
+    expect(weight.value).toBe('80.5');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect((await getBodyMetric(localDay()))?.weight_kg).toBe(80.5));
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeTruthy();
+  });
+
+  it('τα υπόλοιπα πεδία είναι κλειστά ώσπου να τα χρησιμοποιήσει κάποιος', async () => {
+    await saveBodyMetric(daysAgo(1), { weight_kg: 80 });
+    const { unmount } = open();
+    const closed = (await screen.findByText(en.body.more)).closest('details')!;
+    expect(closed.open).toBe(false);
+    unmount();
+
+    await saveBodyMetric(daysAgo(1), { steps: 7000 });
+    open();
+    expect((await screen.findByText(en.body.more)).closest('details')!.open).toBe(true);
+  });
+
+  it('ανοίγει στη μέρα που ζητήθηκε, όχι σε μελλοντική', async () => {
+    const { unmount } = open(`/body?date=${daysAgo(9)}`);
+    expect((await date()).value).toBe(daysAgo(9));
+    unmount();
+    open(`/body?date=${daysAgo(-9)}`);
+    expect((await date()).value).toBe(localDay());
+  });
+});
+
+describe('περίμετροι', () => {
   beforeEach(async () => {
-    // Καθαρή κατάσταση ανά test: μόνο περιφέρειες, για να μετράμε το chart τους.
-    const { db } = await import('@/lib/db');
-    await db.body_metrics.clear();
-    await saveBodyMetric(daysAgo(4), { waist_cm: 84, chest_cm: 100 });
-    await saveBodyMetric(daysAgo(2), { waist_cm: 83 });
+    await saveBodyMetric(daysAgo(4), { waist_cm: 84 });
+    await saveBodyMetric(daysAgo(2), { waist_cm: 83, chest_cm: 100 });
     await saveBodyMetric(localDay(), { waist_cm: 82 });
   });
 
-  it('αποθηκεύει περιφέρεια από τη φόρμα (cm) και τη βλέπει στην τάση', async () => {
-    render(wrap(<BodyPage />));
-    // Η φόρμα έχει label «Waist (cm)» — γράφουμε νέα τιμή και Save.
-    const waist = await screen.findByLabelText('Waist (cm)');
-    fireEvent.change(waist, { target: { value: '81' } });
+  it('δείχνει μόνο όσες έχουν μετρηθεί, με τη διαφορά από την πρώτη φορά', async () => {
+    open();
+    const select = await screen.findByLabelText<HTMLSelectElement>('Measurement');
+    expect([...select.options].map((o) => o.text)).toEqual(['Waist', 'Chest']);
+    expect(card('Measurements').getByText('82 cm')).toBeTruthy();
+    expect(card('Measurements').getByText(/^−2 cm since /)).toBeTruthy();
+
+    fireEvent.change(select, { target: { value: 'chest_cm' } });
+    expect(card('Measurements').getByText('100 cm')).toBeTruthy();
+    expect(card('Measurements').queryByText(/since/)).toBeNull();
+  });
+
+  it('αποθηκεύει νέα τιμή', async () => {
+    open();
+    fireEvent.change(await field('Waist (cm)'), { target: { value: '81' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(async () => {
-      const { getBodyMetric } = await import('@/lib/db/queries');
-      const today = await getBodyMetric(localDay());
-      expect(today?.waist_cm).toBe(81);
-    });
+    await waitFor(async () => expect((await getBodyMetric(localDay()))?.waist_cm).toBe(81));
   });
 
-  it('δείχνει chart τάσης μέτρησης με επιλογέα και διαφορά από την πρώτη', async () => {
-    render(wrap(<BodyPage />));
-    // Ο επιλογέας μέτρησης + το chart είναι παρόντα (hasAnyMeasurement).
-    const select = await screen.findByLabelText('Measurement');
-    expect(select).toBeTruthy();
-    // Η διαφορά 84 → 82 φαίνεται ως −2 cm (πρόσημο).
-    await waitFor(() => expect(screen.getByText(/−2 cm/)).toBeTruthy());
-  });
-
-  it('προ-συμπληρώνει το τελευταίο βάρος και το stepper κινείται ανά 0.1', async () => {
-    setCurrentUserId('body-prefill-lane');
-    await db.body_metrics.where('user_id').equals('body-prefill-lane').delete();
-    await saveBodyMetric(daysAgo(1), { weight_kg: 80.4 });
-
-    render(wrap(<BodyPage />));
-
-    await waitFor(() => {
-      expect(screen.getByLabelText<HTMLInputElement>('Weight (kg)').value).toBe('80.4');
-    });
-    expect(screen.getByText(/Last entry/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Increase weight' }));
-    expect(screen.getByLabelText<HTMLInputElement>('Weight (kg)').value).toBe('80.5');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(async () => {
-      const today = await getBodyMetric(localDay());
-      expect(today?.weight_kg).toBe(80.5);
-    });
-  });
-
-  it('δείχνει validation error για τιμή εκτός ορίων (>300cm)', async () => {
-    render(wrap(<BodyPage />));
-    const waist = await screen.findByLabelText('Waist (cm)');
+  it('εξηγεί μια τιμή που δεν γίνεται', async () => {
+    open();
+    const waist = await field('Waist (cm)');
     fireEvent.change(waist, { target: { value: '9999' } });
     expect(waist.getAttribute('aria-invalid')).toBe('true');
-    expect(await screen.findByText('Enter a value between 0 and 300 cm')).toBeTruthy();
+    expect(await screen.findByText(en.body.invalidMeasurement)).toBeTruthy();
   });
 });

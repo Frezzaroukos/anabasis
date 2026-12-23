@@ -2,10 +2,10 @@ import { useTranslation } from 'react-i18next';
 import { updateSettings } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { Card, SectionTitle } from '@/components/ui/Section';
+import { Chip } from '@/components/ui/chip';
 import { Segmented } from '@/components/ui/segmented';
 import { SwitchRow } from '@/components/ui/switch';
 import { isRestTimerEnabled } from '@/features/workout/restTimer';
-import { cn } from '@/lib/utils';
 import { SettingsHeader } from '../components/SettingsList';
 
 const REST_PRESETS = [60, 90, 120, 180, 240, 300] as const;
@@ -56,20 +56,13 @@ export function TrainingSettingsPage() {
               <p className="text-sm font-medium">{t('settings.restTimer')}</p>
               <div className="flex flex-wrap gap-2">
                 {REST_PRESETS.map((sec) => (
-                  <button
+                  <Chip
                     key={sec}
-                    type="button"
+                    selected={settings?.default_rest_timer_seconds === sec}
                     onClick={() => void updateSettings({ default_rest_timer_seconds: sec })}
-                    aria-pressed={settings?.default_rest_timer_seconds === sec}
-                    className={cn(
-                      'h-11 min-w-14 rounded-md px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                      settings?.default_rest_timer_seconds === sec
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-elevated hover:bg-accent',
-                    )}
                   >
                     {fmtRest(sec)}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             </div>

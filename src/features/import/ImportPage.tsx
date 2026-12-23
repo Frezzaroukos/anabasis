@@ -12,6 +12,7 @@ import {
 import type { BadRow, ImportedWorkout } from '@/lib/importers/types';
 import { importBodyMetrics } from '@/lib/db/queries';
 import { Button } from '@/components/ui/button';
+import { Chip } from '@/components/ui/chip';
 import { Textarea } from '@/components/ui/input';
 import { formatDay } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -167,18 +168,14 @@ export function ImportPage() {
       <section className="space-y-4 rounded-xl bg-card p-4.5 shadow-elevated">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('import.source')}>
           {SOURCES.map((s) => (
-            <button
+            <Chip
               key={s.id}
               role="tab"
-              aria-selected={source === s.id}
+              selected={source === s.id}
               onClick={() => switchSource(s.id)}
-              className={cn(
-                'h-11 rounded-md px-4 text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                source === s.id ? 'bg-primary text-primary-foreground' : 'bg-elevated hover:bg-accent',
-              )}
             >
               {t(s.labelKey)}
-            </button>
+            </Chip>
           ))}
         </div>
 
@@ -187,16 +184,9 @@ export function ImportPage() {
             <span className="text-sm text-muted-foreground">{t('import.startYear')}</span>
             <div className="flex gap-2">
               {[2024, 2025, 2026].map((y) => (
-                <button
-                  key={y}
-                  onClick={() => setYear(y)}
-                  className={cn(
-                    'h-11 rounded-md px-4 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                    year === y ? 'bg-primary text-primary-foreground' : 'bg-elevated hover:bg-accent',
-                  )}
-                >
+                <Chip key={y} selected={year === y} onClick={() => setYear(y)}>
                   {y}
-                </button>
+                </Chip>
               ))}
             </div>
           </div>

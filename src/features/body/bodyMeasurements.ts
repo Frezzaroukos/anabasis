@@ -1,7 +1,6 @@
+import type { BodyPoint } from '@/lib/db/queries';
 import {
-  formatLength,
   parseLengthToCm,
-  toDisplayLength,
   type LengthUnit,
 } from '@/lib/units';
 
@@ -23,8 +22,8 @@ export type MeasurementField =
 
 export const MEASUREMENT_FIELDS: ReadonlyArray<{
   key: MeasurementField;
-  /** Το αντίστοιχο camelCase πεδίο του BodyPoint (getBodyTrend). */
-  pointKey: string;
+  /** Το αντίστοιχο πεδίο της χρονοσειράς (getBodyTrend). */
+  pointKey: keyof BodyPoint;
   labelKey: string;
 }> = [
   { key: 'waist_cm', pointKey: 'waistCm', labelKey: 'body.waist' },
@@ -54,34 +53,6 @@ export function isValidMeasurementInput(displayValue: number, unit: LengthUnit):
   return cm > 0 && cm <= MAX_MEASUREMENT_CM;
 }
 
-/** «Διαφορά από την πρώτη καταχώριση» με πρόσημο (+/−) στη μονάδα του χρήστη. */
-export function measurementDelta(
-  points: Array<number | null>,
-  unit: LengthUnit,
-): { value: number; label: string } | null {
-  const nums = points.filter((p): p is number => p != null);
-  if (nums.length < 2) return null;
-  const first = nums[0]!;
-  const last = nums[nums.length - 1]!;
-  const deltaCm = last - first;
-  if (deltaCm === 0) return null;
-  const shown = toDisplayLength(Math.abs(deltaCm), unit);
-  const sign = deltaCm > 0 ? '+' : '−';
-  return { value: deltaCm, label: `${sign}${shown} ${unit}` };
-}
-
-/** Σημεία για το chart — αντιστοιχίζει το cm πεδίο του BodyPoint σε τιμή μονάδας. */
-export function measurementSeries<T extends Record<string, unknown>>(
-  trend: T[],
-  pointKey: string,
-  unit: LengthUnit,
-): Array<Record<string, unknown>> {
-  return trend.map((p) => {
-    const cm = p[pointKey] as number | null | undefined;
-    return { ...p, value: cm != null ? toDisplayLength(cm, unit) : null };
-  });
-}
-
 /** Τιμές μιας ημέρας (cm) — μόνο όσες έχουν τιμή, για compact σύνοψη. */
 export function presentMeasurements(
   entry: Partial<Record<MeasurementField, number | null>>,
@@ -92,5 +63,3 @@ export function presentMeasurements(
     value: entry[key]!,
   }));
 }
-
-export { formatLength };

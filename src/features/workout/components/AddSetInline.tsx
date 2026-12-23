@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { Chip } from '@/components/ui/chip';
 import { isCoarsePointer } from '@/lib/touch';
 import { useKeepAboveKeyboard } from '@/hooks/useKeepAboveKeyboard';
 import { StepperField } from './StepperField';
@@ -315,31 +315,20 @@ export function AddSetInline({
         >
           {/* Το τρέχον custom type (αν δεν είναι builtin) εμφανίζεται πρώτο ως ενεργό chip */}
           {!(BUILTIN_SET_TYPES as readonly string[]).includes(setType ?? 'normal') && setType && (
-            <button
-              type="button"
-              role="radio"
-              aria-checked
-              className="min-h-11 shrink-0 snap-start whitespace-nowrap rounded-full border border-border bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
-            >
+            <Chip role="radio" selected className="snap-start px-3.5">
               {setType}
-            </button>
+            </Chip>
           )}
           {SET_TYPES.map((st) => (
-            <button
+            <Chip
               key={st}
-              type="button"
               role="radio"
-              aria-checked={setType === st}
+              selected={setType === st}
               onClick={() => onSetTypeChange(st)}
-              className={cn(
-                'min-h-11 shrink-0 snap-start whitespace-nowrap rounded-full border border-border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-                setType === st
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-accent',
-              )}
+              className="snap-start px-3.5"
             >
               {setTypeLabel(st, t)}
-            </button>
+            </Chip>
           ))}
           {customOpen ? (
             <Input

@@ -17,6 +17,31 @@ export async function chooseAction(page, name, action) {
   await menu.waitFor({ state: 'detached' });
 }
 
+/** Weight for today: log it, correct it, delete it. */
+export async function logBodyWeight(page) {
+  const weight = page.getByRole('textbox', { name: /^Weight/ });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await weight.fill('78.5');
+  await save.click();
+  await expectText(page, 'Recent entries');
+
+  const recent = page.locator('section', { has: page.getByRole('heading', { name: 'Recent entries' }) });
+  const choose = async (action) => {
+    await recent.getByRole('button', { name: /^Actions for / }).first().click();
+    const menu = page.getByRole('dialog');
+    await menu.getByRole('button', { name: action, exact: true }).click();
+    await menu.waitFor({ state: 'detached' });
+  };
+  await choose('Edit');
+  await weight.fill('79.5');
+  await save.click();
+  await recent.getByText('79.5 kg').waitFor({ state: 'visible' });
+
+  await choose('Delete');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await recent.waitFor({ state: 'detached' });
+}
+
 /** The sets of the open workout. Tapping one edits it. */
 export const setRows = (page) => page.getByRole('button', { name: /^#\d+ .*Edit$/ });
 
