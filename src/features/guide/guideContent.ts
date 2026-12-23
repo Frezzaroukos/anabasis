@@ -147,7 +147,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     id: 'skills',
     titleKey: 'guide.sections.skills.title',
     introKey: 'guide.sections.skills.intro',
-    stepKeys: [1, 2, 3, 4].map((n) => `guide.sections.skills.step${n}`),
+    stepKeys: [1, 2, 3, 4, 5].map((n) => `guide.sections.skills.step${n}`),
     labelKeys: [
       'skills.newSkill',
       'skills.addStep',
@@ -156,6 +156,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'skills.lastAchieved',
       'skills.markAchieved',
       'skills.undoAchieved',
+      'skills.fromSets.yes',
     ],
   },
   {

@@ -16,6 +16,7 @@ import { restoreExerciseInWorkout } from '@/lib/db/workoutRestore';
 import { formatHMS } from '@/hooks/useSessionTimer';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { ClimbMoment } from '@/features/ascent/ClimbMoment';
+import { StepSuggestions } from '@/features/skills/components/StepSuggestions';
 import { useAscent } from '@/features/ascent/useAscent';
 import { toMeters } from '@/lib/ascent';
 import { formatDay } from '@/lib/format';
@@ -133,6 +134,7 @@ export function WorkoutDetailPage() {
   return (
     <div className="space-y-6">
       {justFinished && ascent && <ClimbMoment ascent={ascent} day={day} />}
+      {justFinished && <StepSuggestions workoutId={workout.id} />}
       <header>
         <h1 className="break-words font-display text-[1.75rem] font-bold leading-tight tracking-tight">
           {title}

@@ -544,6 +544,8 @@ export interface AppSettings {
   theme: Theme;
   /** Coach mode: smart suggestions & deload detection (default false, opt-in) */
   coach_enabled: boolean;
+  /** Σκαλιά skill για τα οποία απάντησε «όχι ακόμα» (βλ. stepEvidence.ts). */
+  steps_not_yet?: UUID[];
   created_at: ISOTimestamp;
   updated_at: ISOTimestamp;
 }

@@ -1756,6 +1756,8 @@ export async function achieveStep(
   stepId: string,
   achievedValue: number,
   addedWeightKg: number | null = null,
+  /** Αν έγινε σε παλιότερη προπόνηση. */
+  { at, workoutId = null }: { at?: string; workoutId?: string | null } = {},
 ): Promise<void> {
   const t = now();
   const steps = (await db.skill_steps.where('skill_id').equals(skillId).sortBy('step_number'))
@@ -1776,8 +1778,8 @@ export async function achieveStep(
       skill_step_id: stepId,
       achieved_value: achievedValue,
       added_weight_kg: addedWeightKg,
-      achieved_at: t,
-      workout_id: null,
+      achieved_at: at ?? t,
+      workout_id: workoutId,
       notes: null,
       created_at: t,
       updated_at: t,
@@ -1788,7 +1790,7 @@ export async function achieveStep(
   await upsertProgress(skillId, {
     current_step_id: next ? next.id : stepId,
     status: next ? 'in_progress' : 'mastered',
-    mastered_at: next ? null : t,
+    mastered_at: next ? null : (at ?? t),
   });
 }
 

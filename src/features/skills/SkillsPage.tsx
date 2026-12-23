@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/Logo';
 import { SkillCreateForm } from './components/SkillCreateForm';
 import { SkillRow } from './components/SkillRow';
+import { StepSuggestions } from './components/StepSuggestions';
 
 export function SkillsPage() {
   const { t } = useTranslation();
@@ -82,6 +83,8 @@ export function SkillsPage() {
           onCancel={() => setCreating(false)}
         />
       )}
+
+      <StepSuggestions />
 
       {visibleSkills.length === 0 && !creating ? (
         <div className="flex flex-col items-center gap-3 rounded-xl bg-card px-6 py-10 text-center">

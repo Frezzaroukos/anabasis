@@ -368,7 +368,17 @@
     "undoAchieved": "Undo mark achieved",
     "yourResult": "Your result ({{unit}})",
     "masteredCount": "{{count}} mastered",
-    "masteredCount_other": "{{count}} mastered"
+    "masteredCount_other": "{{count}} mastered",
+    "fromSets": {
+      "title": "{{skill}}: you may already be higher",
+      "text": "{{date}}: {{what}}. That is the step “{{step}}”.",
+      "below_one": "The step below it is marked too.",
+      "below_other": "The {{count}} steps below it are marked too.",
+      "yes": "Yes, I did it",
+      "no": "Not yet",
+      "done_one": "You climbed one step, +{{meters}} m",
+      "done_other": "You climbed {{count}} steps, +{{meters}} m"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -1315,7 +1325,8 @@
         "step1": "Tap “New skill”, then “Add step” for each stage and its target. “Edit step”, in the “⋯” of a step, changes its name, target or video.",
         "step2": "At the top of the page you see your staircase, the “Current step” with its target and the “Last achieved”.",
         "step3": "“Mark achieved” saves your result, with added weight if you used any, and opens the next step. “Undo mark achieved” takes back a wrong tap.",
-        "step4": "A skill with progress can be archived but not deleted, so you never lose what you achieved."
+        "step4": "When your sets show that you reached a step, the app asks you. “Yes, I did it” marks that step and the ones below it, on the day it happened.",
+        "step5": "A skill with progress can be archived but not deleted, so you never lose what you achieved."
       },
       "activities": {
         "title": "Activities (run, bike, swim…)",
@@ -1474,7 +1485,7 @@
           "A new look everywhere, with four spaces and a “+” that is always in the same place.",
           "A profile with a picture, a name and a few words, closed from the start. Change your name, email and password from one place.",
           "Friends by QR code or link, all on the same mountain. Block and report where you need them.",
-          "The app knows which day of your program comes next, and keeps counting in your workout names.",
+          "The app knows which day of your program comes next, keeps counting in your workout names, and asks you when your sets show that you reached a step of a skill.",
           "Progress shows your best in every exercise, and the calendar shows the metres of each day."
         ]
       },

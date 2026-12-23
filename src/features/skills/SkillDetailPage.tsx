@@ -52,6 +52,7 @@ import {
   TOOLTIP_STYLE,
 } from '@/components/charts/chartTheme';
 import { StepFormSheet } from './components/StepFormSheet';
+import { StepSuggestions } from './components/StepSuggestions';
 import { moveSkillStep } from './skillSteps';
 import { SectionTitle } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
@@ -239,6 +240,8 @@ export function SkillDetailPage() {
           </p>
         )}
       </header>
+
+      <StepSuggestions skillId={skill.id} />
 
       {/*
         Η σκάλα — κύκλοι συνδεδεμένοι με κάθετη γραμμή, όχι ξεχωριστές
