@@ -2,11 +2,23 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
-import { landing } from './vite.landing';
+import { landing } from './vite.landing.ts';
 
 /** Μέσα στο Tauri τα αρχεία είναι ήδη τοπικά: ούτε service worker, ούτε landing. */
 const desktop = Boolean(process.env.TAURI_ENV_PLATFORM);
-const page = (name: string) => path.resolve(__dirname, name);
+const page = (name: string) => path.resolve(import.meta.dirname, name);
+
+const LANDING = /\/(src\/landing|en|el)\//;
+
+/** Φορτώνει το landing αυτό το αρχείο μόλις ανοίξει; */
+function usedByLanding(
+  id: string,
+  importsOf: (id: string) => { importedIds: readonly string[] } | null,
+): boolean {
+  const files = new Set([page('en/index.html'), page('el/index.html')]);
+  for (const file of files) importsOf(file)?.importedIds.forEach((next) => files.add(next));
+  return files.has(id);
+}
 
 export default defineConfig({
   plugins: [
@@ -69,7 +81,7 @@ export default defineConfig({
   ].filter(Boolean),
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': page('src'),
     },
   },
   build: {
@@ -81,32 +93,30 @@ export default defineConfig({
         ? page('index.html')
         : { app: page('index.html'), en: page('en/index.html'), el: page('el/index.html') },
       output: {
-        // Το recharts + d3 είναι το βαρύτερο dependency· δικό του chunk ώστε
-        // να cache-άρεται ξεχωριστά και να μη φουσκώνει το κύριο bundle.
-        manualChunks(id: string) {
-          // Μικρά utils που χρησιμοποιεί το `cn()` (utils.ts) ΠΑΝΤΟΥ, eager:
-          // δέσ' τα στο σταθερό 'react' chunk. Αλλιώς, επειδή το recharts
-          // εξαρτάται κι αυτό από το clsx, το clsx απορροφιόταν μέσα στο
-          // recharts chunk — και το `cn()` έσερνε ΟΛΟ το recharts (~107KB gz)
-          // σε κάθε σελίδα, ακόμη κι εκεί που δεν υπάρχει γράφημα.
-          if (
-            id.includes('node_modules/clsx') ||
-            id.includes('node_modules/class-variance-authority') ||
-            id.includes('node_modules/tailwind-merge')
-          ) {
-            return 'react';
-          }
-          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3')) {
-            return 'recharts';
-          }
-          if (
-            id.includes('node_modules/react-dom') ||
-            id.includes('node_modules/react-router') ||
-            id.includes('node_modules/react/')
-          ) {
-            return 'react';
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            // Το cn() χρειάζεται τα τρία μικρά σε κάθε σελίδα. Χωρίς σταθερή θέση
+            // καταλήγουν δίπλα στο recharts, και κάθε σελίδα κατεβάζει και τα γραφήματα.
+            {
+              name: 'react',
+              test: /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler|clsx|class-variance-authority|tailwind-merge)\//,
+              priority: 2,
+            },
+            { name: 'recharts', test: /node_modules\/(recharts|d3-)/, priority: 1 },
+            // Όσα θέλει και το landing μένουν χωριστά, αλλιώς ο επισκέπτης του θα κατέβαζε
+            // όλη την εφαρμογή.
+            {
+              name: (id, bundle) =>
+                !LANDING.test(id) && usedByLanding(id, (file) => bundle.getModuleInfo(file))
+                  ? 'shared'
+                  : null,
+              debugName: 'shared',
+              priority: 1,
+            },
+            // Ό,τι χρειάζεται για να ανοίξει η εφαρμογή κατεβαίνει μαζί, όχι σε είκοσι
+            // μικρά αρχεία.
+            { name: 'app', test: (id) => !LANDING.test(id), tags: ['$initial'] },
+          ],
         },
       },
     },

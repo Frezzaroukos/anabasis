@@ -147,7 +147,6 @@ h2,
   padding-top: env(safe-area-inset-top);
   background: hsl(0 0% 99% / 0.88);
   backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 .top .wrap,
 .top nav {

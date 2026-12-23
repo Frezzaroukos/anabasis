@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, } from '@/lib/db';
+import { db } from '@/lib/db/schema';
 import { getCurrentUserId } from '@/lib/db/session';
 import type { Workout } from '@/lib/db/types';
 

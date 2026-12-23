@@ -7,7 +7,7 @@
  * circular import.
  */
 
-import { db } from './index';
+import { db } from './schema';
 import { getCurrentUserId } from './session';
 
 /**

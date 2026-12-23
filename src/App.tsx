@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RouterProvider } from 'react-router-dom';
 import { router } from '@/app/routes';
-import { bootstrapDB } from '@/lib/db';
+import { bootstrapDB } from '@/lib/db/bootstrap';
 import { getCurrentUserId } from '@/lib/db/session';
 import { readStoredAuth } from '@/lib/api/client';
 import { AppBootContext } from '@/app/BootContext';

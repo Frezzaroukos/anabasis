@@ -103,8 +103,8 @@ serve.py          production file server: caching, languages, old releases
 
 ## Stack
 
-**Frontend** — TypeScript (strict) · React 18 · Vite 5 · Tailwind 4 · Dexie 4 ·
-React Router 6 · Recharts · i18next · Workbox · Vitest · Playwright
+**Frontend** — TypeScript (strict) · React 18 · Vite 8 · Tailwind 4 · Dexie 4 ·
+React Router 7 · Recharts · i18next · Workbox · Vitest · Playwright
 **Backend** — Rust · Axum 0.8 · SQLite (sqlx) · Stripe
 **Desktop** — Tauri 2, same frontend
 
