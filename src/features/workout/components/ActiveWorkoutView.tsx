@@ -432,7 +432,7 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
               }}
               onBlur={onWorkoutTypeBlur}
               placeholder={t('workout.typePlaceholder')}
-              className="min-w-40 flex-1"
+              className="min-w-40 flex-[99_1_10rem]"
             />
             <Input
               type="date"
