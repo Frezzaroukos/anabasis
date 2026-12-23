@@ -12,9 +12,11 @@
  * Το παλιό `exportAll` έβγαζε σιωπηλά ΚΑΙ τα άλλα προφίλ ενώ το UI έλεγε «your
  * data» — διαρροή ιδιωτικότητας σε κοινόχρηστη συσκευή (Codex audit §2).
  */
+import { requestFullPush } from '../sync/cursors';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 import { USER_DATA_TABLES } from './queries';
+import { mergeRows, type AnyRow, type AnyTable, type MergeStats } from './uniqueMerge';
 
 const now = () => new Date().toISOString();
 
@@ -133,32 +135,12 @@ export interface ImportPreview {
   perTable?: Record<string, { add: number; update: number; skip: number }>;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type Row = Record<string, any>;
-
-function hasStringId(r: unknown): r is Row {
-  return !!r && typeof r === 'object' && typeof (r as Row).id === 'string';
-}
-
-/**
- * Last-write-wins στο import: ένα εισερχόμενο row κερδίζει μόνο αν ΔΕΝ υπάρχει
- * τοπικά ή αν είναι γνήσια νεότερο (`updated_at` ως ISO string — lexicographic,
- * ίδια σύμβαση με τον server sync). Ισοπαλία ή παλιότερο → κρατάμε ό,τι υπάρχει.
- * Έτσι ένα παλιό backup ΔΕΝ πατάει σιωπηλά νεότερες αλλαγές (Codex audit §2).
- */
-function incomingWins(incoming: Row, existing: Row | undefined): boolean {
-  if (!existing) return true;
-  const inc = typeof incoming.updated_at === 'string' ? incoming.updated_at : '';
-  const ex = typeof existing.updated_at === 'string' ? existing.updated_at : '';
-  return inc > ex;
-}
-
 interface ParsedBackup {
   format: string;
   version?: number;
   scope?: BackupScope;
   profile_id?: string;
-  data: Record<string, unknown[]>;
+  data: Record<string, AnyRow[]>;
 }
 
 type ParseOk = { ok: true; backup: ParsedBackup };
@@ -185,75 +167,86 @@ function parseBackup(json: string): ParseOk | ParseErr {
 }
 
 /**
- * Αποφασίζει ποια rows γράφονται και ποια αγνοούνται (LWW) για έναν πίνακα.
- * Rows χωρίς έγκυρο `id` μπαίνουν σκόπιμα στο `toPut` ώστε το `bulkPut` να τα
- * απορρίψει και να κάνει rollback ΟΛΟ το import (atomic — καμία μισο-εγγραφή).
+ * Το αρχείο γράφτηκε από άλλο προφίλ (π.χ. παλιός λογαριασμός του ίδιου
+ * ανθρώπου): τα δεδομένα περνούν σε αυτόν που κάνει την επαναφορά. Χωρίς αυτό
+ * έμπαιναν στη βάση με ξένο `user_id` — «επιτυχία», και τίποτα στην οθόνη.
+ *
+ * Αρχείο με πολλά προφίλ μένει όπως είναι: δεν μαντεύουμε ποιο είναι δικό σου.
  */
-async function decideRows(
-  table: { bulkGet: (keys: unknown[]) => Promise<unknown[]> },
-  rows: unknown[],
-): Promise<{ toPut: Row[]; skipped: number }> {
-  const withId = rows.filter(hasStringId);
-  const withoutId = rows.filter((r) => !hasStringId(r)) as Row[];
-  const existing = withId.length ? await table.bulkGet(withId.map((r) => r.id)) : [];
-  const toPut: Row[] = [...withoutId];
-  let skipped = 0;
-  withId.forEach((row, i) => {
-    if (incomingWins(row, existing[i] as Row | undefined)) toPut.push(row);
-    else skipped++;
-  });
-  return { toPut, skipped };
+function claimOwnership(data: Record<string, AnyRow[]>, me: string): Record<string, AnyRow[]> {
+  const owners = new Set<string>();
+  for (const [name, rows] of Object.entries(data)) {
+    if (!Array.isArray(rows)) continue;
+    for (const r of rows) {
+      const owner = name === 'users' ? r?.id : r?.user_id;
+      if (typeof owner === 'string') owners.add(owner);
+    }
+  }
+  if (owners.size !== 1 || owners.has(me)) return data;
+  const [other] = owners;
+  return Object.fromEntries(
+    Object.entries(data).map(([name, rows]) => [
+      name,
+      Array.isArray(rows)
+        ? rows.map((r) => {
+            if (name === 'users') return { ...r, id: me };
+            return r?.user_id === other ? { ...r, user_id: me } : r;
+          })
+        : rows,
+    ]),
+  );
 }
 
+type TableStats = Record<string, MergeStats>;
+
+/** Rows χωρίς έγκυρο `id` ρίχνουν το `put` και μαζί του ΟΛΟ το import. */
+async function applyBackup(data: Record<string, AnyRow[]>): Promise<TableStats> {
+  const tables = USER_DATA_TABLES() as unknown as Record<string, AnyTable>;
+  const perTable: TableStats = {};
+  for (const [name, table] of Object.entries(tables)) {
+    const rows = data[name];
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    perTable[name] = await mergeRows(name, table, rows);
+  }
+  return perTable;
+}
+
+class DryRun extends Error {}
+
 /**
- * Προεπισκόπηση import — ΜΗΔΕΝ εγγραφές. Επιστρέφει πόσα θα προστεθούν, θα
- * ενημερωθούν και πόσα θα κρατηθούν (τοπική νεότερη έκδοση). Το UI το δείχνει
- * πριν ζητήσει επιβεβαίωση, ώστε κανένα overwrite να μην είναι σιωπηλό.
+ * Προεπισκόπηση import: τρέχει το ΙΔΙΟ import και το αναιρεί, ώστε τα νούμερα
+ * που βλέπει ο χρήστης να είναι αυτά που θα γίνουν. Καμία εγγραφή δεν μένει.
  */
 export async function previewImport(json: string): Promise<ImportPreview> {
   const parsed = parseBackup(json);
   if (!parsed.ok) return { ok: false, message: parsed.error, add: 0, update: 0, skip: 0 };
   const b = parsed.backup;
-  const tables = USER_DATA_TABLES();
-  const perTable: Record<string, { add: number; update: number; skip: number }> = {};
-  let add = 0;
-  let update = 0;
-  let skip = 0;
+  let stats: TableStats = {};
   try {
-    for (const [name, table] of Object.entries(tables)) {
-      const rows = b.data[name];
-      if (!Array.isArray(rows) || rows.length === 0) continue;
-      const withId = rows.filter(hasStringId);
-      const existing = withId.length
-        ? await (table as unknown as { bulkGet: (k: unknown[]) => Promise<unknown[]> }).bulkGet(
-            withId.map((r) => r.id),
-          )
-        : [];
-      let a = rows.length - withId.length; // rows χωρίς id → θα δοκιμαστούν ως νέα
-      let u = 0;
-      let s = 0;
-      withId.forEach((row, i) => {
-        const ex = existing[i] as Row | undefined;
-        if (!ex) a++;
-        else if (incomingWins(row, ex)) u++;
-        else s++;
-      });
-      perTable[name] = { add: a, update: u, skip: s };
-      add += a;
-      update += u;
-      skip += s;
+    await db.transaction('rw', Object.values(USER_DATA_TABLES()), async () => {
+      stats = await applyBackup(claimOwnership(b.data, getCurrentUserId()));
+      throw new DryRun();
+    });
+  } catch (err) {
+    if (!(err instanceof DryRun)) {
+      return { ok: false, message: 'importFailed', add: 0, update: 0, skip: 0 };
     }
-  } catch {
-    return { ok: false, message: 'importFailed', add: 0, update: 0, skip: 0 };
   }
+  const perTable = Object.fromEntries(
+    Object.entries(stats).map(([name, s]) => [
+      name,
+      { add: s.added, update: s.updated, skip: s.skipped },
+    ]),
+  );
+  const sum = (key: keyof MergeStats) => Object.values(stats).reduce((n, s) => n + s[key], 0);
   return {
     ok: true,
     version: typeof b.version === 'number' ? b.version : 1,
     scope: b.scope,
     profileId: typeof b.profile_id === 'string' ? b.profile_id : undefined,
-    add,
-    update,
-    skip,
+    add: sum('added'),
+    update: sum('updated'),
+    skip: sum('skipped'),
     perTable,
   };
 }
@@ -261,34 +254,30 @@ export async function previewImport(json: string): Promise<ImportPreview> {
 /**
  * Επαναφορά από backup. Merge, όχι wipe: δεν σβήνει ό,τι δεν είναι στο αρχείο.
  * Δέχεται v1/v2/v3 (παλιά keys αγνοούνται)· απορρίπτει format νεότερο από το
- * γνωστό. Εφαρμόζει LWW ανά row ώστε ένα παλιό backup να ΜΗΝ πατά νεότερα rows
- * (Codex audit §2). Όλο το import σε ΜΙΑ transaction: ή όλα ή τίποτα.
+ * γνωστό. Ίδιοι κανόνες με το sync (`mergeRows`): παλιό backup δεν πατά νεότερα
+ * rows, και οι μοναδικοί δείκτες δεν ρίχνουν την επαναφορά. Όλο το import σε ΜΙΑ
+ * transaction: ή όλα ή τίποτα.
  */
 export async function importAll(json: string): Promise<ImportResult> {
   const parsed = parseBackup(json);
   if (!parsed.ok) return { ok: false, message: parsed.error };
-  const b = parsed.backup;
-
-  const tables = USER_DATA_TABLES();
-  const counts: Record<string, number> = {};
-  let skippedTotal = 0;
+  let stats: TableStats = {};
   try {
-    await db.transaction('rw', Object.values(tables), async () => {
-      for (const [name, table] of Object.entries(tables)) {
-        const rows = b.data[name];
-        if (!Array.isArray(rows) || rows.length === 0) continue;
-        const { toPut, skipped } = await decideRows(
-          table as unknown as { bulkGet: (k: unknown[]) => Promise<unknown[]> },
-          rows,
-        );
-        if (toPut.length) await (table as unknown as { bulkPut: (r: Row[]) => Promise<unknown> }).bulkPut(toPut);
-        counts[name] = toPut.length;
-        skippedTotal += skipped;
-      }
+    await db.transaction('rw', Object.values(USER_DATA_TABLES()), async () => {
+      stats = await applyBackup(claimOwnership(parsed.backup.data, getCurrentUserId()));
     });
-  } catch {
+  } catch (err) {
+    console.error('[import]', err);
     return { ok: false, message: 'importFailed' };
   }
-  return { ok: true, message: 'imported', counts, skipped: skippedTotal };
+  // Οι γραμμές κρατούν την αρχική τους ώρα, άρα το κανονικό push δεν θα τις έβλεπε.
+  requestFullPush();
+  return {
+    ok: true,
+    message: 'imported',
+    counts: Object.fromEntries(
+      Object.entries(stats).map(([name, s]) => [name, s.added + s.updated]),
+    ),
+    skipped: Object.values(stats).reduce((n, s) => n + s.skipped, 0),
+  };
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */

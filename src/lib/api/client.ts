@@ -124,6 +124,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Το αίτημα δεν έφτασε ή δεν απάντησε κανείς (offline, DNS, timeout). */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super('Network unavailable', { cause });
+    this.name = 'NetworkError';
+  }
+}
+
 function resolveBaseUrl(): string {
   const fromEnv = import.meta.env.VITE_API_BASE as string | undefined;
   if (fromEnv) return fromEnv;
@@ -155,6 +163,27 @@ interface RequestOptions {
   /** login/signup: ΜΗΝ καθαρίσεις αποθηκευμένη σύνδεση σε 401 — δεν υπάρχει
    * ήδη κάποια να ακυρωθεί, το 401 εδώ σημαίνει απλώς "λάθος κωδικός". */
   isAuthCall?: boolean;
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+/** Το πρώτο sync ανεβάζει ή κατεβάζει ολόκληρο ιστορικό, ίσως από αργό δίκτυο. */
+const SYNC_TIMEOUT_MS = 90_000;
+
+/**
+ * Κινητό που ξυπνά από ύπνο αφήνει καμιά φορά το αίτημα να κρέμεται για πάντα.
+ * Χωρίς όριο, το sync θα περίμενε για πάντα και δεν θα ξαναδοκίμαζε.
+ */
+async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    throw new NetworkError(err);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -162,13 +191,15 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (stored?.token) headers.Authorization = `Bearer ${stored.token}`;
 
-  // Δίκτυο εκτός (fetch reject) φεύγει ΩΣ ΕΧΕΙ — ο caller (sync engine) το
-  // ξεχωρίζει από ApiError για σιωπηλό offline handling.
-  const res = await fetch(`${resolveBaseUrl()}${path}`, {
-    method: opts.method ?? 'GET',
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
+  const res = await fetchWithTimeout(
+    `${resolveBaseUrl()}${path}`,
+    {
+      method: opts.method ?? 'GET',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    },
+    opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  );
 
   if (!res.ok) {
     let code = 'unknown_error';
@@ -276,11 +307,19 @@ export const api = {
   },
 
   syncPush(body: SyncPushRequest): Promise<SyncPushResponse> {
-    return request<SyncPushResponse>('/sync/push', { method: 'POST', body });
+    return request<SyncPushResponse>('/sync/push', {
+      method: 'POST',
+      body,
+      timeoutMs: SYNC_TIMEOUT_MS,
+    });
   },
 
   syncPull(body: SyncPullRequest): Promise<SyncPullResponse> {
-    return request<SyncPullResponse>('/sync/pull', { method: 'POST', body });
+    return request<SyncPullResponse>('/sync/pull', {
+      method: 'POST',
+      body,
+      timeoutMs: SYNC_TIMEOUT_MS,
+    });
   },
 
   adminListUsers(): Promise<AdminUser[]> {

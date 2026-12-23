@@ -7,10 +7,15 @@
  * Idempotent: safe to call on every app boot.
  */
 
-import { v4 as uuid } from 'uuid';
 import { db, SCHEMA_VERSION } from './schema';
-import type { AppSettings, User } from './types';
+import type { User } from './types';
 import { getCurrentUserId, initSession } from './session';
+import {
+  defaultSettingsRow,
+  settingsRowId,
+  toCanonicalSettings,
+  UNTOUCHED_AT,
+} from './rowIdentity';
 
 export { DEFAULT_USER_ID as LOCAL_USER_ID } from './session';
 
@@ -48,37 +53,24 @@ export async function bootstrapDB(): Promise<void> {
           language: 'en',
           schema_version: SCHEMA_VERSION,
           created_at: now,
-          updated_at: now,
+          // Κανείς δεν το έχει αγγίξει ακόμη: χάνει από ό,τι ξέρει το cloud.
+          updated_at: UNTOUCHED_AT,
           is_pro: false,
           pro_expires_at: null,
         };
         await db.users.add(user);
       }
 
-      const settingsExists = await db.app_settings
+      const settings = await db.app_settings
         .where('user_id')
         .equals(activeUserId)
         .first();
-      if (!settingsExists) {
-        const settings: AppSettings = {
-          id: uuid(),
-          user_id: activeUserId,
-          default_rest_timer_seconds: 180,
-          notify_pr: true,
-          notify_session_reminder: false,
-          notify_rest_timer: true,
-          auto_start_rest_timer: true,
-          reminder_time: null,
-          reminder_days: [],
-          show_e1rm: true,
-          weight_unit: 'kg',
-          theme: 'dark',
-          dashboard_cards: [],
-          coach_enabled: false,
-          created_at: now,
-          updated_at: now,
-        };
-        await db.app_settings.add(settings);
+      if (!settings) {
+        await db.app_settings.add(defaultSettingsRow(activeUserId));
+      } else if (settings.id !== settingsRowId(activeUserId)) {
+        // Εγκατάσταση πριν τις 23/12/2026: τυχαίο id → το σταθερό.
+        await db.app_settings.delete(settings.id);
+        await db.app_settings.add(toCanonicalSettings(settings));
       }
 
       /**

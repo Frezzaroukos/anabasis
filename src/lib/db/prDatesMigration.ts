@@ -47,6 +47,27 @@ function markDone(uid: string): void {
   }
 }
 
+/**
+ * Τύποι που γράφει ΜΟΝΟ η τρέχουσα έκδοση των κανόνων. Αν ανεβάσεις την έκδοση
+ * της σημαίας, άλλαξέ τους μαζί.
+ */
+const CURRENT_RULES_ONLY = new Set(['rep_equivalent', 'reps_at_load']);
+
+/**
+ * Μετά από login: αν τα ρεκόρ ήρθαν από το cloud ήδη υπολογισμένα με τους
+ * τρέχοντες κανόνες, η νέα συσκευή δεν τα ξαναϋπολογίζει. Σε κινητό με μεγάλο
+ * ιστορικό αυτό έπαιρνε κοντά ένα λεπτό.
+ */
+export async function trustSyncedRecords(uid: string): Promise<void> {
+  if (isDone(uid)) return;
+  const current = await db.personal_records
+    .where('user_id')
+    .equals(uid)
+    .filter((r) => r.deleted_at == null && CURRENT_RULES_ONLY.has(r.type))
+    .first();
+  if (current) markDone(uid);
+}
+
 async function snapshotLivePRs(uid: string): Promise<Map<string, string>> {
   const rows = await db.personal_records.where('user_id').equals(uid).toArray();
   return new Map(rows.filter((r) => r.deleted_at == null).map((r) => [r.id, r.achieved_at]));

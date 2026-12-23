@@ -19,9 +19,19 @@ import {
   updateStoredAccount,
   type StoredAuth,
 } from './client';
-import { createProfile, deleteProfile, migrateProfileUserId } from '../db/queries';
+import { createProfile } from '../db/queries';
+import {
+  deleteProfile,
+  isAccountProfile,
+  markAccountProfile,
+  migrateProfileUserId,
+} from '../db/profileData';
+import { db } from '../db/schema';
+import { trustSyncedRecords } from '../db/prDatesMigration';
 import { getCurrentUserId, setCurrentUserId } from '../db/session';
-import { fullResync, flushUnsynced } from '../sync';
+import { countPendingChanges, flushUnsynced, fullResync } from '../sync';
+import { resetCursors } from '../sync/cursors';
+import { clearPersonalStorage } from '../personalStorage';
 import type { Account } from './types';
 
 /**
@@ -78,34 +88,48 @@ export function isLoggedIn(): boolean {
 }
 
 /**
- * Δένει το τρέχον τοπικό προφίλ στον λογαριασμό (migrateProfileUserId) και
- * ρίχνει πλήρες sync — server API-CONTRACT.md «Binding κατά το login/signup».
+ * Ανοίγει στη συσκευή το προφίλ του λογαριασμού και ρίχνει πλήρες sync —
+ * server API-CONTRACT.md «Binding κατά το login/signup».
+ *
+ * Δεδομένα επισκέπτη περνούν στον λογαριασμό. Δεδομένα ΑΛΛΟΥ λογαριασμού (η
+ * σύνδεσή του έληξε χωρίς αποσύνδεση) ποτέ: φεύγουν από τη συσκευή αν τα έχει
+ * ήδη το cloud, αλλιώς μένουν στην άκρη μέχρι να ξαναμπεί εκείνος.
  */
 async function bindLocalProfileAndResync(
   accountId: string,
   order: 'push-first' | 'pull-first',
 ): Promise<void> {
   const localId = getCurrentUserId();
-  await migrateProfileUserId(localId, accountId);
+  if (localId !== accountId) {
+    if (isAccountProfile(localId)) {
+      const pending = await countPendingChanges();
+      const known = await db.users.get(accountId);
+      setCurrentUserId(known ? accountId : (await createProfile('')).id);
+      if (pending === 0) await deleteProfile(localId);
+    }
+    resetCursors();
+    await migrateProfileUserId(getCurrentUserId(), accountId, {
+      intoExisting: order === 'pull-first',
+    });
+  }
+  markAccountProfile(accountId);
   await fullResync(order);
+  if (order === 'pull-first') await trustSyncedRecords(accountId);
 }
 
 /**
- * Repair a cached cloud session whose local profile binding was lost (e.g.
- * storage cleared while `anabasis.auth` survived). Only acts when the active
- * profile key is absent, so an explicitly chosen local profile is untouched.
+ * Στην εκκίνηση, συνδεδεμένος χρήστης = ανοιχτό το δικό του προφίλ. Αποκλίνει
+ * όταν καθαρίστηκε μέρος του storage, ή όταν η παλιά σελίδα «Προφίλ συσκευής»
+ * είχε αφήσει ανοιχτό άλλο τοπικό προφίλ (που δεν συγχρονιζόταν ποτέ).
  */
 export async function repairMissingProfileBinding(): Promise<void> {
-  const auth = readStoredAuth();
-  if (!auth?.account) return;
-  let stored: string | null = null;
-  try {
-    stored = globalThis.localStorage?.getItem('anabasis.activeProfile') ?? null;
-  } catch {
+  const account = readStoredAuth()?.account;
+  if (!account) return;
+  if (getCurrentUserId() === account.id) {
+    markAccountProfile(account.id);
     return;
   }
-  if (stored) return;
-  await bindLocalProfileAndResync(auth.account.id, 'pull-first');
+  await bindLocalProfileAndResync(account.id, 'pull-first');
 }
 
 export async function login(email: string, password: string): Promise<Account> {
@@ -153,14 +177,22 @@ export async function logout(opts: { force?: boolean } = {}): Promise<void> {
     // client.ts καθάρισε ήδη το τοπικό token ό,τι κι αν έγινε το δίκτυο —
     // συνεχίζουμε το τοπικό logout ούτως ή άλλως.
   }
+  await leaveDevice(previous);
+}
+
+/** Καθαρή συσκευή: φρέσκο προφίλ πρώτα, μετά σβήσιμο όσων άφησε ο προηγούμενος. */
+async function leaveDevice(previous: string): Promise<void> {
   const fresh = await createProfile('');
   setCurrentUserId(fresh.id);
   try {
     await deleteProfile(previous);
-  } catch {
-    // Αν το σβήσιμο αποτύχει, το ενεργό προφίλ είναι ήδη το φρέσκο/κενό —
-    // δεν αφήνουμε τον χρήστη χωρίς session, κι ας μείνει (σπάνια) ορφανό data.
+  } catch (err) {
+    // Το ενεργό προφίλ είναι ήδη το φρέσκο/κενό — δεν αφήνουμε τον χρήστη
+    // χωρίς session, κι ας μείνει (σπάνια) ορφανό data.
+    console.warn('[auth] local purge failed', err);
   }
+  resetCursors();
+  clearPersonalStorage();
   if (typeof window !== 'undefined') window.location.reload();
 }
 
@@ -172,14 +204,7 @@ export async function logout(opts: { force?: boolean } = {}): Promise<void> {
 export async function deleteAccount(confirmEmail: string): Promise<void> {
   const previous = getCurrentUserId();
   await api.deleteAccount(confirmEmail);
-  const fresh = await createProfile('');
-  setCurrentUserId(fresh.id);
-  try {
-    await deleteProfile(previous);
-  } catch {
-    // βλ. logout — το ενεργό προφίλ είναι ήδη φρέσκο· δεν μπλοκάρουμε τον χρήστη.
-  }
-  if (typeof window !== 'undefined') window.location.reload();
+  await leaveDevice(previous);
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {

@@ -7,9 +7,9 @@
  */
 
 import { v4 as uuid } from 'uuid';
-import type { Table } from 'dexie';
 import { db, SCHEMA_VERSION } from './schema';
-import { getCurrentUserId, setCurrentUserId } from './session';
+import { getCurrentUserId } from './session';
+import { defaultSettingsRow, UNTOUCHED_AT } from './rowIdentity';
 import {
   candidatesFromSet,
   candidatesFromWorkout,
@@ -677,7 +677,12 @@ async function detectActivityPRs(workout: Workout): Promise<void> {
   }
 
   for (const c of candidates) {
-    const current = existing.find((r) => r.type === c.type) ?? null;
+    // Ίδια σύγκριση με το detectPRs: με την ΚΑΛΥΤΕΡΗ γραμμή, όχι με την πρώτη.
+    let current: PersonalRecord | null = null;
+    for (const r of existing) {
+      if (r.type !== c.type) continue;
+      if (current == null || isNewPR({ ...c, value: r.value }, current)) current = r;
+    }
     if (!isNewPR(c, current)) continue;
     await db.personal_records.add({
       id: uuid(),
@@ -3492,31 +3497,13 @@ export async function createProfile(displayName: string): Promise<User> {
     language: 'en',
     schema_version: SCHEMA_VERSION,
     created_at: t,
-    updated_at: t,
+    updated_at: displayName.trim() ? t : UNTOUCHED_AT,
     is_pro: false,
     pro_expires_at: null,
   };
   await db.users.add(user);
   // Κάθε προφίλ έχει δικές του ρυθμίσεις — αλλιώς θα κληρονομούσε του προηγούμενου.
-  await db.app_settings.add({
-    id: uuid(),
-    user_id: id,
-    default_rest_timer_seconds: 180,
-    // Κενό = «καμία προτίμηση» → η Αρχική πέφτει στην προεπιλεγμένη διάταξη.
-    dashboard_cards: [],
-    notify_pr: true,
-    notify_session_reminder: false,
-    notify_rest_timer: true,
-    auto_start_rest_timer: true,
-    reminder_time: null,
-    reminder_days: [],
-    show_e1rm: true,
-    weight_unit: 'kg',
-    theme: 'dark',
-    coach_enabled: false,
-    created_at: t,
-    updated_at: t,
-  });
+  await db.app_settings.add(defaultSettingsRow(id));
   return user;
 }
 
@@ -3527,108 +3514,8 @@ export async function renameProfile(id: string, displayName: string): Promise<vo
   });
 }
 
-/**
- * Σβήνει το προφίλ ΚΑΙ όλα του τα δεδομένα. Μη αναστρέψιμο — το UI οφείλει
- * να ζητήσει ρητή επιβεβαίωση. Τα seeded δεδομένα (`user_id === null`)
- * είναι κοινά και δεν αγγίζονται.
- *
- * Η λίστα πινάκων ΔΕΝ γράφεται πια με το χέρι — παράγεται από το ΙΔΙΟ
- * `USER_DATA_TABLES` που τρέφει το export/import/sync, ώστε να μην ξεσυγχρονίζεται
- * (πριν έλειπαν `program_days`, `custom_trackers`, `custom_tracker_entries`:
- * σβήνοντας προφίλ έμεναν ορφανές μέρες προγράμματος και όλοι οι custom
- * trackers/entries — η λίστα cascade δεν ακολουθούσε το σχήμα). Οι 4 πίνακες
- * χωρίς δικό τους `user_id` (`sets`, `skill_steps`, `program_days`,
- * `program_exercises`) σβήνονται μέσω των γονικών ids — ίδιο μοτίβο ιδιοκτησίας
- * με `exportProfile`/`migrateProfileUserId`. Όλο το σβήσιμο τρέχει σε ΜΙΑ
- * transaction: ή φεύγουν όλα μαζί ή τίποτα — ένα crash στη μέση δεν πρέπει να
- * αφήνει το προφίλ μισοσβημένο.
- *
- * Tombstones: skills, skill_steps, user_skill_progress, user_skill_step_completions
- * και body_metrics ΔΕΝ διαγράφονται οριστικά — παίρνουν `deleted_at` ώστε το
- * deletion να συγχρονιστεί (server: `deleted` από `payload.deleted_at`). Τα
- * υπόλοιπα user-data tables μένουν hard delete (χωρίς tombstone column).
- */
-export async function deleteProfile(id: string): Promise<void> {
-  const tables = USER_DATA_TABLES();
-  // Πίνακες χωρίς δικό τους `user_id` (ανήκουν μέσω γονέα) + ο `users` (PK=id).
-  // Local (όχι top-level) ώστε να μη σπάσει το oxc parse-threshold του queries.ts.
-  const CASCADE_NON_OWNER = new Set<string>([
-    'users', 'sets', 'skill_steps', 'program_days', 'program_exercises',
-  ]);
-  await db.transaction(
-    'rw',
-    [...Object.values(tables), db.events_outgoing],
-    async () => {
-      // 1) Child tables (χωρίς user_id) — βρες τα ids των γονέων μου, σβήσε τα
-      //    παιδιά ΠΡΙΝ φύγουν οι γονείς.
-      const workoutIds = new Set(
-        (await db.workouts.where('user_id').equals(id).toArray()).map((w) => w.id),
-      );
-      const allSets = await db.sets.toArray();
-      await db.sets.bulkDelete(
-        allSets.filter((s) => workoutIds.has(s.workout_id)).map((s) => s.id),
-      );
-
-      const programIds = new Set(
-        (await db.programs.where('user_id').equals(id).toArray()).map((p) => p.id),
-      );
-      const allProgEx = await db.program_exercises.toArray();
-      await db.program_exercises.bulkDelete(
-        allProgEx.filter((r) => programIds.has(r.program_id)).map((r) => r.id),
-      );
-      // program_days: ΕΛΕΙΠΕ — έμεναν ορφανές μέρες προγράμματος (child των programs).
-      const allProgDays = await db.program_days.toArray();
-      await db.program_days.bulkDelete(
-        allProgDays.filter((d) => programIds.has(d.program_id)).map((d) => d.id),
-      );
-
-      // Δικά του skills (τα seeded, user_id === null, μένουν κοινά) + τα
-      // βήματά τους — αλλιώς ένα skill_step μένει πίσω δείχνοντας σε ένα
-      // skill_id που δεν υπάρχει πια.
-      const t = now();
-      const skillIds = new Set(
-        (await db.skills.where('user_id').equals(id).toArray()).map((s) => s.id),
-      );
-      if (skillIds.size > 0) {
-        await db.skill_steps
-          .where('skill_id')
-          .anyOf([...skillIds])
-          .modify({ deleted_at: t, updated_at: t });
-      }
-
-      // 2) Direct-owner tables (δικό τους `user_id`) — παράγονται από το
-      //    USER_DATA_TABLES, άρα ένας νέος πίνακας εκεί σβήνεται αυτόματα εδώ
-      //    (εκτός αν είναι child: τότε μπαίνει στο CASCADE_NON_OWNER + handler).
-      //    Οι 4 πίνακες με `deleted_at` κάνουν tombstone, ώστε η διαγραφή να
-      //    μη μπορεί να «αναστηθεί» από pull άλλης συσκευής.
-      const TOMBSTONE_OWNER = new Set([
-        'skills',
-        'user_skill_progress',
-        'user_skill_step_completions',
-        'body_metrics',
-        'scheduled_sessions',
-      ]);
-      for (const [name, table] of Object.entries(tables)) {
-        if (CASCADE_NON_OWNER.has(name)) continue;
-        if (TOMBSTONE_OWNER.has(name)) {
-          await (table as unknown as Table<Record<string, unknown>, string>)
-            .where('user_id')
-            .equals(id)
-            .modify({ deleted_at: t, updated_at: t });
-          continue;
-        }
-        await (table as Table<{ user_id: string }, string>)
-          .where('user_id')
-          .equals(id)
-          .delete();
-      }
-
-      // 3) events_outgoing (νεκρό sync stub, εκτός USER_DATA_TABLES) + ο ίδιος ο χρήστης.
-      await db.events_outgoing.where('user_id').equals(id).delete();
-      await db.users.delete(id);
-    },
-  );
-}
+/** Τοπικό σβήσιμο και υιοθεσία προφίλ — βλ. `./profileData`. */
+export { deleteProfile, migrateProfileUserId } from './profileData';
 
 /** Πόσα δεδομένα κρέμονται από ένα προφίλ — για να ξέρει ΤΙ σβήνει. */
 export async function getProfileStats(id: string) {
@@ -3701,53 +3588,6 @@ export async function getCurrentProfileDataCounts(): Promise<{
     steps: stepsRows.length,
     scheduled: scheduledRows.length,
   };
-}
-
-/**
- * Δένει το τρέχον τοπικό προφίλ σε λογαριασμό — server API-CONTRACT.md
- * «Binding κατά το login/signup». Ξαναγράφει το `user_id` σε όλα τα personal
- * δεδομένα, το ίδιο το `users.id`, και μεταθέτει το ενεργό session.
- *
- * Τρεις πίνακες (`sets`, `skill_steps`, `program_exercises`) ΔΕΝ έχουν δικό
- * τους `user_id` στο τοπικό schema — ανήκουν μέσω workout_id/skill_id/
- * program_id, ίδιο μοτίβο με το `deleteProfile` παραπάνω. Αφού ο γονέας τους
- * αλλάζει owner εδώ, ακολουθούν αυτόματα χωρίς δική τους εγγραφή.
- *
- * No-op όταν `oldId === newId`. Αν αυτή η συσκευή έχει ΗΔΗ ένα προφίλ δεμένο
- * στο `newId` (προηγούμενο login σε αυτό το device), ΔΕΝ ενοποιούμε τα δύο
- * σύνολα δεδομένων (θα συγκρούονταν τα ids) — απλώς εναλλάσσουμε session.
- */
-export async function migrateProfileUserId(oldId: string, newId: string): Promise<void> {
-  if (oldId === newId) return;
-
-  if (await db.users.get(newId)) {
-    setCurrentUserId(newId);
-    return;
-  }
-
-  const directOwnerTables = [
-    db.exercises, db.workouts, db.personal_records, db.skills,
-    db.user_skill_progress, db.user_skill_step_completions, db.app_settings,
-    db.body_metrics, db.programs, db.activities, db.goals,
-    db.scheduled_sessions,
-    // Ετερόκλητα Table<T> — γενικεύουμε τον τύπο ώστε το .modify() να έχει
-    // ΜΙΑ συμβατή υπογραφή αντί για union από 11 διαφορετικές.
-  ] as unknown as Table<Record<string, unknown>, string>[];
-  const t = now();
-
-  await db.transaction('rw', [db.users, ...directOwnerTables], async () => {
-    for (const table of directOwnerTables) {
-      await table.where('user_id').equals(oldId).modify({ user_id: newId, updated_at: t });
-    }
-
-    const me = await db.users.get(oldId);
-    if (me) {
-      await db.users.add({ ...me, id: newId, updated_at: t });
-      await db.users.delete(oldId);
-    }
-  });
-
-  setCurrentUserId(newId);
 }
 
 /* ─────────── Analytics: activity progress, insights, feel, heatmap (v7) ─────────── */

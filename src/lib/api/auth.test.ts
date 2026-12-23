@@ -130,9 +130,13 @@ describe('repairMissingProfileBinding', () => {
     await bootstrapDB();
   });
 
-  it('does not override an explicitly selected local profile', async () => {
+  it('returns to the account profile and leaves another local profile untouched', async () => {
     const accountId = 'account-repair-explicit';
-    setCurrentUserId('explicit-local-profile');
+    const mine = await queries.createProfile('mine');
+    await queries.migrateProfileUserId(mine.id, accountId);
+    const other = await queries.createProfile('someone else');
+    setCurrentUserId(other.id);
+    await queries.createExercise({ name: 'Theirs' });
     completeOAuthLogin('tok-explicit', {
       id: accountId,
       email: 'explicit@example.com',
@@ -148,7 +152,9 @@ describe('repairMissingProfileBinding', () => {
 
     await repairMissingProfileBinding();
 
-    expect(getCurrentUserId()).toBe('explicit-local-profile');
+    expect(getCurrentUserId()).toBe(accountId);
+    expect(await db.exercises.where('user_id').equals(other.id).count()).toBe(1);
+    expect(await db.exercises.where('user_id').equals(accountId).count()).toBe(0);
   });
 });
 

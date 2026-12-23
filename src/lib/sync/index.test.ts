@@ -109,6 +109,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Ανοιχτό προφίλ και συνδεδεμένος λογαριασμός είναι πάντα το ίδιο πρόσωπο. */
+function signInAs(userId: string): void {
+  setCurrentUserId(userId);
+  localStorage.setItem(
+    'anabasis.auth',
+    JSON.stringify({ token: 'tok-123', account: { ...ACCOUNT, id: userId } }),
+  );
+}
+
 describe('syncNow — push', () => {
   it('στέλνει μόνο rows του τρέχοντος χρήστη, με το σωστό σχήμα ({ changes: [{ tbl, rows }] })', async () => {
     await createExercise({ name: 'Sync Test Exercise' });
@@ -479,6 +488,17 @@ describe('syncNow — pull', () => {
   });
 });
 
+describe('ανοιχτό προφίλ ≠ συνδεδεμένος λογαριασμός', () => {
+  it('δεν στέλνει τίποτα στον λογαριασμό άλλου', async () => {
+    setCurrentUserId('someone-else');
+    await createExercise({ name: 'Not Yours' });
+    const { calls } = stubFetch({});
+    await syncNow();
+    expect(calls).toHaveLength(0);
+    setCurrentUserId(DEFAULT_USER_ID);
+  });
+});
+
 describe('σφάλματα δικτύου', () => {
   it('401 κατά το sync κάνει σιωπηλό sign-out (καθαρίζει localStorage, δεν πετάει)', async () => {
     stubFetch({
@@ -581,7 +601,7 @@ describe('gc_floor reset (Codex §3 — παλιές offline συσκευές)',
     // Ξεχωριστός χρήστης ώστε το localBefore του reset να είναι ΜΟΝΟ το ghost
     // (καθαρή απομόνωση — δεν αγγίζει rows άλλων tests).
     const ghostUser = 'ghost-device-user';
-    setCurrentUserId(ghostUser);
+    signInAs(ghostUser);
 
     // «Φάντασμα»: ζωντανή τοπική άσκηση, ΠΑΛΙΑ (synced πριν το boundary), που ο
     // server έχει GC-άρει — δεν θα επιστραφεί στο snapshot από cursor 0.
@@ -639,7 +659,7 @@ describe('gc_floor reset (Codex §3 — παλιές offline συσκευές)',
 describe('destructiveReset compares instants, not ISO text', () => {
   it('ξαναστέλνει τοπικό row που είναι νεότερο μόνο σε milliseconds', async () => {
     const user = 'frac-reset-user';
-    setCurrentUserId(user);
+    signInAs(user);
     const exercise = await createExercise({ name: 'Local Precise' });
     await db.exercises.update(exercise.id, {
       name: 'Local Precise',
@@ -699,7 +719,7 @@ describe('destructiveReset compares instants, not ISO text', () => {
 describe('gc_floor reset ΑΠΟ το push (push→pull order — Grok probe)', () => {
   it('reset_required στο push: destructive reset — ghost purged, γνήσιο row σώζεται', async () => {
     const probeUser = 'push-reset-probe-user';
-    setCurrentUserId(probeUser);
+    signInAs(probeUser);
 
     // Ghost: ζωντανό τοπικό row, ΠΑΛΙΟ (synced πριν το boundary, GC-αρισμένο στον
     // server) — δεν περνά το cutoff στο push, καθαρίζεται στον reset.
@@ -831,14 +851,15 @@ describe('pull does not clobber a newer local row', () => {
 
 describe('two-device unique-index convergence (δεν κολλάει το sync)', () => {
   it('pull ξένου app_settings (ίδιο user_id, άλλο id) ΔΕΝ σκάει — συγκλίνει στον νικητή', async () => {
-    // Το bootstrap έχει ήδη φτιάξει ΤΟΠΙΚΟ app_settings με τυχαίο id για το
-    // DEFAULT_USER_ID. Ο server στέλνει ΑΛΛΟ row: ίδιο user_id, άλλο id, νεότερο.
+    // Το bootstrap έχει ήδη φτιάξει ΤΟΠΙΚΟ app_settings για το DEFAULT_USER_ID. Ο
+    // server στέλνει row παλιάς συσκευής: ίδιο user_id, τυχαίο id, δικές του επιλογές.
     const localBefore = await db.app_settings.where('user_id').equals(DEFAULT_USER_ID).first();
     expect(localBefore).toBeTruthy();
     const foreign = {
       ...localBefore,
       id: 'device-A-settings-id',
-      updated_at: '2099-01-01T00:00:00.000Z', // νεότερο → πρέπει να νικήσει
+      theme: 'light',
+      updated_at: '2026-11-01T00:00:00.000Z',
     };
     stubFetch({
       pull: (call) => {
@@ -859,7 +880,8 @@ describe('two-device unique-index convergence (δεν κολλάει το sync)'
 
     const all = await db.app_settings.where('user_id').equals(DEFAULT_USER_ID).toArray();
     expect(all).toHaveLength(1); // ΕΝΑ row, όχι σπασμένος index
-    expect(all[0]!.id).toBe('device-A-settings-id'); // ο νεότερος νίκησε
+    expect(all[0]!.theme).toBe('light'); // οι επιλογές του νίκησαν τις προεπιλογές
+    expect(all[0]!.id).toBe(`settings:${DEFAULT_USER_ID}`); // σταθερό id, όχι τυχαίο
     const sync = JSON.parse(localStorage.getItem('anabasis.sync')!);
     expect(sync.lastSyncAt).not.toBeNull(); // το sync ΟΛΟΚΛΗΡΩΘΗΚΕ
   });

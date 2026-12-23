@@ -23,7 +23,7 @@ import {
 import { createScheduledSession } from './scheduledSessions';
 
 /**
- * Wave 2 — tombstones. Κάθε διαγραφή σε skills/steps/progress/completions/
+ * Wave 2 — tombstones. Κάθε διαγραφή του ΧΡΗΣΤΗ σε skills/steps/progress/completions/
  * body_metrics πρέπει να αφήνει `deleted_at` (για να ταξιδέψει με sync) και
  * ΚΑΘΕ reader να φιλτράρει τα σβησμένα. Εδώ κλειδώνονται και τα unique-index
  * revival paths (progress/body έχουν &[user_id+...]).
@@ -153,29 +153,25 @@ describe('body metric tombstones', () => {
 });
 
 describe('deleteProfile', () => {
-  it('κάνει tombstone skills/steps/progress/completions/body αντί για hard delete', async () => {
+  it('είναι τοπικό σβήσιμο: δεν αφήνει tombstones που θα διέγραφαν το cloud', async () => {
     const skill = await createSkill({ name: 'Handstand' });
     const step = await addSkillStep(skill.id, { name: 'Wall' });
     await achieveStep(skill.id, step.id, step.target_value);
     await saveBodyMetric('2026-08-02', { weight_kg: 75 });
-    await createScheduledSession({ date: '2026-08-03', title: 'Planned tombstone' });
+    await createScheduledSession({ date: '2026-08-03', title: 'Planned' });
 
     await deleteProfile(UID);
 
-    const skills = await db.skills.toArray();
-    const steps = await db.skill_steps.toArray();
-    const progress = await db.user_skill_progress.toArray();
-    const completions = await db.user_skill_step_completions.toArray();
-    const body = await db.body_metrics.toArray();
-    const scheduled = await db.scheduled_sessions.toArray();
-    expect(skills.every((s) => s.deleted_at != null)).toBe(true);
-    expect(steps.every((s) => s.deleted_at != null)).toBe(true);
-    expect(progress.every((p) => p.deleted_at != null)).toBe(true);
-    expect(completions.every((c) => c.deleted_at != null)).toBe(true);
-    expect(body.every((m) => m.deleted_at != null)).toBe(true);
-    expect(scheduled).toHaveLength(1);
-    expect(scheduled[0]!.deleted_at).toBeTruthy();
-
+    for (const table of [
+      db.skills,
+      db.skill_steps,
+      db.user_skill_progress,
+      db.user_skill_step_completions,
+      db.body_metrics,
+      db.scheduled_sessions,
+    ]) {
+      expect(await table.count(), table.name).toBe(0);
+    }
     expect(await getCurrentProfileDataCounts()).toMatchObject({ steps: 0, scheduled: 0 });
   });
 });

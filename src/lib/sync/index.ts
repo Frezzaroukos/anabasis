@@ -12,13 +12,14 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import type { Table } from 'dexie';
 import { db } from '../db/schema';
 import { getCurrentUserId } from '../db/session';
 import { USER_DATA_TABLES } from '../db/queries';
-import { api, readStoredAuth, ApiError, type SyncChange } from '../api/client';
+import { dedupeRecords } from '../db/recordDedupe';
+import { mergeRows, updatedAtMs, type AnyRow, type AnyTable } from '../db/uniqueMerge';
+import { api, readStoredAuth, ApiError, NetworkError, type SyncChange } from '../api/client';
+import { readCursors, writeCursors } from './cursors';
 
-const SYNC_STORAGE_KEY = 'anabasis.sync';
 /** Επικάλυψη στο incremental push: καλύπτει clock skew/late writes γύρω από το προηγούμενο push. */
 const PUSH_OVERLAP_MS = 5 * 60_000;
 const AUTO_SYNC_INTERVAL_MS = 5 * 60_000;
@@ -26,16 +27,6 @@ const WRITE_DEBOUNCE_MS = 15_000;
 const PULL_LIMIT = 1000;
 /** Server όριο 5000 rows/request (413) — μένουμε με περιθώριο. */
 const PUSH_BATCH_LIMIT = 2000;
-
-interface SyncCursors {
-  pullCursor: number;
-  lastPushAt: string | null;
-  lastSyncAt: string | null;
-  /** Ταυτότητα της server βάσης — αν αλλάξει (restore/recreate), οι cursors μας δεν ισχύουν. */
-  epoch: string | null;
-  /** Ποια έκδοση του push-set έχει ήδη σταλεί από ΑΥΤΗ τη συσκευή. */
-  pushSchemaVersion: number;
-}
 
 /**
  * Αυξήσου όταν ΠΡΟΣΤΙΘΕΤΑΙ πίνακας στο push set.
@@ -50,42 +41,6 @@ interface SyncCursors {
  * 2 = προστέθηκαν τα `scheduled_sessions` (planner, v19).
  */
 const PUSH_SCHEMA_VERSION = 2;
-
-const DEFAULT_CURSORS: SyncCursors = {
-  pullCursor: 0,
-  lastPushAt: null,
-  lastSyncAt: null,
-  epoch: null,
-  pushSchemaVersion: 0,
-};
-
-function safeLocalStorage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function readCursors(): SyncCursors {
-  try {
-    const raw = safeLocalStorage()?.getItem(SYNC_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_CURSORS };
-    return { ...DEFAULT_CURSORS, ...(JSON.parse(raw) as Partial<SyncCursors>) };
-  } catch {
-    return { ...DEFAULT_CURSORS };
-  }
-}
-
-function writeCursors(patch: Partial<SyncCursors>): SyncCursors {
-  const next = { ...readCursors(), ...patch };
-  try {
-    safeLocalStorage()?.setItem(SYNC_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* private mode */
-  }
-  return next;
-}
 
 /* ─────────── Status store (useSyncExternalStore) ─────────── */
 
@@ -122,9 +77,16 @@ function isLoggedIn(): boolean {
   return readStoredAuth() != null;
 }
 
-/* ─────────── Push: ποιες γραμμές μου ανήκουν ─────────── */
+/**
+ * Συνδεδεμένος ΚΑΙ με το δικό του προφίλ ανοιχτό. Αν δεν ταιριάζουν (σύνδεση
+ * στη μέση, άλλο tab), το push θα έστελνε γραμμές άλλου στον λογαριασμό.
+ */
+function canSync(): boolean {
+  const auth = readStoredAuth();
+  return auth?.account != null && auth.account.id === getCurrentUserId();
+}
 
-type AnyTable = Table<Record<string, unknown>, string>;
+/* ─────────── Push: ποιες γραμμές μου ανήκουν ─────────── */
 
 function userDataTablesGeneric(): Record<string, AnyTable> {
   return USER_DATA_TABLES() as unknown as Record<string, AnyTable>;
@@ -274,85 +236,7 @@ async function pushInBatches(changes: SyncChange[]): Promise<boolean> {
 
 /* ─────────── Pull ─────────── */
 
-type SyncRow = Record<string, unknown>;
-
-/*
- * Τρεις πίνακες έχουν ΔΕΥΤΕΡΕΥΟΝ unique index πέρα από το PK (schema.ts):
- * app_settings &user_id, user_skill_progress &[user_id+skill_id],
- * body_metrics &[user_id+date]. Κάθε συσκευή φτιάχνει το δικό της
- * app_settings με ΤΥΧΑΙΟ id (bootstrap) και μετά το login το δένει στο ίδιο
- * user_id — άρα δύο συσκευές = δύο rows, ίδιο user_id, άλλο id. Ένα τυφλό
- * bulkPut του ξένου row έσπαγε το unique index (ConstraintError) κι ΟΛΟ το
- * pull transaction αποτύγχανε για πάντα → ο cursor δεν προχωρούσε ποτέ →
- * μόνιμο κόλλημα του sync και στις δύο συσκευές. Λύση: ντετερμινιστικός
- * νικητής (νεότερο updated_at· ισοπαλία → μικρότερο id λεξικογραφικά) — ίδιος
- * σε ΚΑΘΕ συσκευή, άρα συγκλίνουν στο ίδιο row χωρίς να σπάει ο index.
- */
-const UNIQUE_DUP_FINDER: Record<
-  string,
-  (t: AnyTable, r: SyncRow) => Promise<SyncRow | undefined>
-> = {
-  app_settings: (t, r) => t.where('user_id').equals(r.user_id as string).first(),
-  user_skill_progress: (t, r) =>
-    t.where('[user_id+skill_id]').equals([r.user_id, r.skill_id] as [string, string]).first(),
-  body_metrics: (t, r) =>
-    t.where('[user_id+date]').equals([r.user_id, r.date] as [string, string]).first(),
-};
-
-/** Milliseconds since epoch. Invalid or empty timestamps sort as 0. */
-export function updatedAtMs(value: unknown): number {
-  const ms = new Date(String(value ?? '')).getTime();
-  return Number.isFinite(ms) ? ms : 0;
-}
-
-function incomingWins(incoming: SyncRow, existing: SyncRow): boolean {
-  const iTime = updatedAtMs(incoming.updated_at);
-  const eTime = updatedAtMs(existing.updated_at);
-  // Compare instants, not the raw ISO text. Equal time keeps the smaller id
-  // only when the ids differ; the same id is a tie and the local row stays.
-  if (iTime !== eTime) return iTime > eTime;
-  return String(incoming.id) < String(existing.id);
-}
-
-/** Drop pulled rows that are older than (or the same instant as) the local copy. */
-async function rowsNewerThanLocal(table: AnyTable, rows: SyncRow[]): Promise<SyncRow[]> {
-  // Ένα bulkGet αντί για ένα get ανά row: το πρώτο pull σε νέα συσκευή
-  // φέρνει χιλιάδες σετ.
-  const ids = rows.map((r) => (typeof r.id === 'string' ? r.id : null));
-  const lookup = ids.filter((id): id is string => id != null);
-  const found = (await table.bulkGet(lookup)) as (SyncRow | undefined)[];
-  const local = new Map<string, SyncRow>();
-  lookup.forEach((id, i) => {
-    const row = found[i];
-    if (row) local.set(id, row);
-  });
-  return rows.filter((incoming, i) => {
-    const id = ids[i];
-    if (id == null) return true;
-    const existing = local.get(id);
-    return !existing || incomingWins(incoming, existing);
-  });
-}
-
-async function putResolvingUnique(
-  table: AnyTable,
-  rows: SyncRow[],
-  findDup: (t: AnyTable, r: SyncRow) => Promise<SyncRow | undefined>,
-): Promise<void> {
-  for (const incoming of rows) {
-    const existing = await findDup(table, incoming);
-    if (existing && existing.id !== incoming.id) {
-      // Διαφορετικό id, ίδιο unique key: κράτα μόνο τον νικητή.
-      if (incomingWins(incoming, existing)) {
-        await table.delete(existing.id as string);
-        await table.put(incoming);
-      }
-      // αλλιώς ο τοπικός νικά — μην γράψεις το incoming (θα έσπαγε τον index).
-    } else if (!existing || incomingWins(incoming, existing)) {
-      await table.put(incoming);
-    }
-  }
-}
+type SyncRow = AnyRow;
 
 async function applyPulledChanges(changes: SyncChange[]): Promise<void> {
   const tables = userDataTablesGeneric();
@@ -377,16 +261,24 @@ async function applyPulledChanges(changes: SyncChange[]): Promise<void> {
               rest_pause_reps: row.rest_pause_reps ?? [],
             }))
           : (rows as SyncRow[]);
-      const findDup = UNIQUE_DUP_FINDER[tbl];
-      const winning = await rowsNewerThanLocal(table, compatibleRows as SyncRow[]);
-      if (winning.length === 0) continue;
-      if (findDup) {
-        await putResolvingUnique(table, winning, findDup);
-      } else {
-        await table.bulkPut(winning);
-      }
+      await mergeRows(tbl, table, compatibleRows);
+      if (tbl === 'personal_records') recordsNeedCheck = true;
     }
   });
+}
+
+/** Ένας έλεγχος ανά εκκίνηση, και μετά από κάθε pull που έφερε ρεκόρ. */
+let recordsNeedCheck = true;
+
+async function settleRecords(): Promise<void> {
+  if (!recordsNeedCheck) return;
+  recordsNeedCheck = false;
+  try {
+    await dedupeRecords(getCurrentUserId());
+  } catch (err) {
+    recordsNeedCheck = true;
+    console.warn('[sync] record cleanup failed', err);
+  }
 }
 
 /* ─────────── Destructive reset (gc_floor) ─────────── */
@@ -446,6 +338,30 @@ async function collectOwnedLocalRaw(uid: string): Promise<SyncChange[]> {
  * στον server και αν η τοπική μας έκδοση είναι νεότερη. */
 type SnapVersions = Map<string, Map<string, string>>;
 
+function noteVersions(snap: SnapVersions, changes: SyncChange[]): void {
+  for (const { tbl, rows } of changes) {
+    let m = snap.get(tbl);
+    if (!m) snap.set(tbl, (m = new Map()));
+    for (const r of rows as SyncRow[]) m.set(String(r.id), String(r.updated_at ?? ''));
+  }
+}
+
+/**
+ * Μόνο ό,τι ο server δεν έχει ή έχει παλιότερο. Χωρίς αυτό, κάθε login ξανάστελνε
+ * ολόκληρο το ιστορικό που μόλις είχε κατεβάσει — μερικά MB από δίκτυο κινητού.
+ */
+function newerThan(snap: SnapVersions, changes: SyncChange[]): SyncChange[] {
+  return changes
+    .map(({ tbl, rows }) => ({
+      tbl,
+      rows: (rows as SyncRow[]).filter((r) => {
+        const known = snap.get(tbl)?.get(String(r.id));
+        return known === undefined || updatedAtMs(r.updated_at) > updatedAtMs(known);
+      }),
+    }))
+    .filter((c) => c.rows.length > 0);
+}
+
 /** Κατεβάζει ΟΛΟ το ζωντανό snapshot από cursor 0, το εφαρμόζει τοπικά και
  * επιστρέφει τις server versions. (cursor-0 pull δεν flag-άρει ποτέ reset.) */
 async function drainSnapshotFromZero(): Promise<SnapVersions> {
@@ -456,14 +372,7 @@ async function drainSnapshotFromZero(): Promise<SnapVersions> {
   while (hasMore) {
     const res = await api.syncPull({ cursor, limit: PULL_LIMIT });
     if (readCursors().epoch === null) writeCursors({ epoch: res.epoch });
-    for (const { tbl, rows } of res.changes) {
-      let m = snap.get(tbl);
-      if (!m) {
-        m = new Map();
-        snap.set(tbl, m);
-      }
-      for (const r of rows as SyncRow[]) m.set(String(r.id), String(r.updated_at ?? ''));
-    }
+    noteVersions(snap, res.changes);
     if (res.changes.length > 0) await applyPulledChanges(res.changes);
     cursor = res.cursor;
     hasMore = res.has_more;
@@ -517,6 +426,16 @@ async function destructiveReset(): Promise<void> {
   for (const { tbl, rows } of localBefore) {
     const table = tables[tbl];
     if (!table) continue;
+    if (NEVER_PURGE.has(tbl)) {
+      // Μία γραμμή η καθεμία, ήδη συγχωνευμένη με το snapshot: στείλε ό,τι ισχύει
+      // τώρα εδώ και άσε το last-write-wins του server να κρίνει.
+      const current =
+        tbl === 'users'
+          ? await db.users.get(uid)
+          : await db.app_settings.where('user_id').equals(uid).first();
+      if (current) survivors.push({ tbl, rows: [toWireRow(tbl, current as never, uid)] });
+      continue;
+    }
     const serverVer = snap.get(tbl);
     const toDelete: string[] = [];
     const toPush: SyncRow[] = [];
@@ -531,14 +450,14 @@ async function destructiveReset(): Promise<void> {
         if (!tombstoned && updatedAtMs(upd) > updatedAtMs(boundary)) {
           // Γνήσια νέα τοπική γραμμή (ο server δεν την έχει) → κράτα & σπρώξε.
           toPush.push(toWireRow(tbl, raw, uid));
-        } else if (!NEVER_PURGE.has(tbl)) {
+        } else {
           // Ghost (παλιό synced row GC-αρισμένο) ή stale tombstone → σβήσε, ΜΗ σπρώξεις.
           toDelete.push(id);
         }
       } else if (!tombstoned && updatedAtMs(upd) > updatedAtMs(sv)) {
-        // Υπάρχει στον server· το bulkPut έγραψε τη server έκδοση. Το τοπικό edit
-        // είναι νεότερο → επανάφερέ το τοπικά και σπρώξ' το (LWW).
-        await table.put(raw as Record<string, unknown>);
+        // Υπάρχει και στον server, αλλά το τοπικό edit είναι νεότερο → μένει
+        // εδώ και σπρώχνεται (LWW).
+        await mergeRows(tbl, table, [raw]);
         toPush.push(toWireRow(tbl, raw, uid));
       }
     }
@@ -555,7 +474,7 @@ async function destructiveReset(): Promise<void> {
   }
 }
 
-async function pullLoop(): Promise<void> {
+async function pullLoop(seen?: SnapVersions): Promise<void> {
   let cursor = readCursors().pullCursor;
   let hasMore = true;
   while (hasMore) {
@@ -594,6 +513,7 @@ async function pullLoop(): Promise<void> {
     }
     if (stored.epoch === null) writeCursors({ epoch: res.epoch });
 
+    if (seen) noteVersions(seen, res.changes);
     if (res.changes.length > 0) await applyPulledChanges(res.changes);
     cursor = res.cursor;
     hasMore = res.has_more;
@@ -611,12 +531,15 @@ function handleSyncError(err: unknown): void {
     setStatus({ state: 'signed-out' });
     return;
   }
-  if (err instanceof ApiError) {
-    setStatus({ state: 'error' });
+  if (err instanceof NetworkError) {
+    // offline/DNS/timeout — όχι σφάλμα χρήστη, απλά καμία σύνδεση.
+    setStatus({ state: 'offline' });
     return;
   }
-  // fetch reject (offline/DNS/CORS) — όχι σφάλμα χρήστη, απλά καμία σύνδεση.
-  setStatus({ state: 'offline' });
+  // Ό,τι άλλο (server ή τοπική βάση) είναι πραγματικό σφάλμα. Παλιότερα ένα
+  // σφάλμα της βάσης εμφανιζόταν ως «εκτός σύνδεσης» και έμενε αόρατο.
+  if (!(err instanceof ApiError)) console.error('[sync]', err);
+  setStatus({ state: 'error' });
 }
 
 /*
@@ -680,6 +603,7 @@ export async function syncNow(): Promise<void> {
     setStatus({ state: 'signed-out' });
     return;
   }
+  if (!canSync()) return;
   return runExclusive(syncNowInner, { coalesce: true });
 }
 
@@ -710,6 +634,7 @@ async function syncNowInner(): Promise<void> {
       writeCursors({ lastPushAt: t0, pushSchemaVersion: PUSH_SCHEMA_VERSION });
       await pullLoop();
     }
+    await settleRecords();
 
     const finishedAt = new Date().toISOString();
     writeCursors({ lastSyncAt: finishedAt });
@@ -718,6 +643,14 @@ async function syncNowInner(): Promise<void> {
   } catch (err) {
     handleSyncError(err);
   }
+}
+
+/** Αλλαγές του ανοιχτού προφίλ που δεν έχουν φτάσει ποτέ στον server. */
+export async function countPendingChanges(): Promise<number> {
+  const cursors = readCursors();
+  const complete = cursors.pushSchemaVersion === PUSH_SCHEMA_VERSION && cursors.lastPushAt != null;
+  const changes = await collectPushChanges(complete ? cursors.lastPushAt! : '');
+  return changes.reduce((n, c) => n + c.rows.length, 0);
 }
 
 /**
@@ -731,7 +664,7 @@ async function syncNowInner(): Promise<void> {
  * και ο caller αποφασίζει (προειδοποίηση + επιλογή «logout ούτως ή άλλως»).
  */
 export async function flushUnsynced(): Promise<number> {
-  if (!isLoggedIn()) return 0;
+  if (!canSync()) return 0;
   const cursors = readCursors();
   const needsBackfill = cursors.pushSchemaVersion !== PUSH_SCHEMA_VERSION;
   const cutoff =
@@ -784,11 +717,16 @@ async function fullResyncInner(order: 'push-first' | 'pull-first'): Promise<void
      * με LWW πάνω στα ήδη συγχρονισμένα του λογαριασμού.
      */
     const t0 = new Date().toISOString();
+    const onServer: SnapVersions = new Map();
     if (order === 'pull-first') {
       writeCursors({ pullCursor: 0 });
-      await pullLoop();
+      await pullLoop(onServer);
+      // Πριν το push: μια συσκευή που είχε υπολογίσει μόνη της τα ρεκόρ δεν
+      // πρέπει να τα ανεβάσει δεύτερη φορά.
+      recordsNeedCheck = true;
+      await settleRecords();
     }
-    const changes = await collectPushChanges('');
+    const changes = newerThan(onServer, await collectPushChanges(''));
     const resetRequired = changes.length > 0 ? await pushInBatches(changes) : false;
 
     if (resetRequired) {
@@ -796,9 +734,14 @@ async function fullResyncInner(order: 'push-first' | 'pull-first'): Promise<void
       // μόνο γνήσια νέων). Δεν γράφουμε cursors εδώ· τα διαχειρίζεται ο reset.
       await destructiveReset();
     } else {
-      writeCursors({ lastPushAt: t0, pullCursor: order === 'pull-first' ? readCursors().pullCursor : 0 });
+      writeCursors({
+        lastPushAt: t0,
+        pushSchemaVersion: PUSH_SCHEMA_VERSION,
+        pullCursor: order === 'pull-first' ? readCursors().pullCursor : 0,
+      });
       await pullLoop();
     }
+    await settleRecords();
 
     const finishedAt = new Date().toISOString();
     writeCursors({ lastSyncAt: finishedAt });
@@ -826,6 +769,37 @@ export function notifyLocalWrite(): void {
   }, WRITE_DEBOUNCE_MS);
 }
 
+/** Μην ξαναρωτάς τον server σε κάθε γρήγορη εναλλαγή εφαρμογών. */
+const RESUME_MIN_GAP_MS = 30_000;
+let lastResumeAt = 0;
+
+/** Γύρισε το δίκτυο ή ο χρήστης στην εφαρμογή: φέρε ό,τι έγραψε άλλη συσκευή. */
+function onResume(): void {
+  const t = Date.now();
+  if (t - lastResumeAt < RESUME_MIN_GAP_MS) return;
+  lastResumeAt = t;
+  void syncNow();
+}
+
+function onOnline(): void {
+  void syncNow();
+}
+
+/**
+ * Κλείδωμα οθόνης ή αλλαγή εφαρμογής με αλλαγές στην αναμονή: το κινητό παγώνει
+ * τους timers στο παρασκήνιο, οπότε το σετ που μόλις γράφτηκε θα έμενε μόνο στη
+ * συσκευή μέχρι το επόμενο άνοιγμα. Φεύγει τώρα.
+ */
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') {
+    onResume();
+  } else if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+    void syncNow();
+  }
+}
+
 let autoSyncActive = false;
 
 /** Καλείται μία φορά στο boot του app (βλ. App.tsx). Επιστρέφει teardown. */
@@ -841,12 +815,22 @@ export function initAutoSync(): () => void {
     table.hook('deleting', onWrite);
   }
 
-  if (isLoggedIn()) void syncNow();
+  if (isLoggedIn()) {
+    lastResumeAt = Date.now();
+    void syncNow();
+  }
   const interval = setInterval(() => void syncNow(), AUTO_SYNC_INTERVAL_MS);
+  window.addEventListener('online', onOnline);
+  window.addEventListener('pageshow', onResume);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   return () => {
     clearInterval(interval);
     if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = null;
+    window.removeEventListener('online', onOnline);
+    window.removeEventListener('pageshow', onResume);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     for (const table of Object.values(tables)) {
       table.hook('creating').unsubscribe(onWrite);
       table.hook('updating').unsubscribe(onWrite);
