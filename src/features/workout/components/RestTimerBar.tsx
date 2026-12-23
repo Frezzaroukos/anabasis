@@ -12,29 +12,8 @@ import {
   stopRest,
   useRestTimer,
 } from '../restTimer';
-
-/** Σύντομο beep (WebAudio) — χωρίς asset. Σιωπηλό αν το API λείπει/μπλοκάρεται. */
-function beep(): void {
-  try {
-    const Ctx =
-      globalThis.AudioContext ??
-      (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.36);
-    osc.onended = () => void ctx.close();
-  } catch {
-    /* autoplay policy / unsupported */
-  }
-}
+import { playRestSound, unlockRestSound } from '../restSound';
+import { useWakeLock } from '../useWakeLock';
 
 /**
  * Μπάρα ανάπαυσης κάτω από τη λίστα ασκήσεων: countdown + −15/+15 + skip.
@@ -57,9 +36,14 @@ export function RestTimerBar() {
       } catch {
         /* unsupported */
       }
-      beep();
+      playRestSound();
     });
-    return () => setRestFinishHandler(null);
+    const unlock = () => void unlockRestSound();
+    globalThis.addEventListener('click', unlock, { capture: true });
+    return () => {
+      setRestFinishHandler(null);
+      globalThis.removeEventListener('click', unlock, { capture: true });
+    };
   }, [notify]);
 
   // Αν ο διακόπτης κλείσει (ή φορτώσει κλειστός) ενώ υπάρχει ενεργό/παλιό
@@ -76,6 +60,8 @@ export function RestTimerBar() {
   }, [finished]);
 
   const running = endsAt != null;
+  // Με κλειδωμένη οθόνη το τέλος δεν ακούγεται. Ισχύει και όσο κοιτάς άλλη σελίδα.
+  useWakeLock(enabled && running);
   // Κλειστό = ούτε μπάρα ούτε ήχος· και ό,τι έτρεχε σταματά αν το κλείσεις.
   if (!enabled || (!running && !finished)) return null;
   const progress = running && totalSeconds > 0 ? Math.min(1, remaining / totalSeconds) : 0;
@@ -94,7 +80,7 @@ export function RestTimerBar() {
         role="timer"
         aria-live="off"
         className={cn(
-          'border-t border-border/60 bg-card px-3 py-2',
+          'border-t border-border/60 bg-card px-3 py-2 md:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
           finished && 'bg-primary/10',
         )}
       >

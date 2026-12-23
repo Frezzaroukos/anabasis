@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { renderAt } from '@/test/render';
 import { db } from '@/lib/db';
 import { addSet, startWorkout } from '@/lib/db/queries';
@@ -36,11 +36,13 @@ describe('WorkoutBar', () => {
     expect(link.getAttribute('href')).toBe('/workout/active');
   });
 
-  it('όσο τρέχει η ανάπαυση δείχνει πόση μένει', async () => {
+  it('όσο τρέχει η ανάπαυση δείχνει πόση μένει, και στο τέλος το λέει', async () => {
     const workout = await startWorkout();
     renderAt('/history', <WorkoutBar workout={workout} />);
     await act(async () => startRest(90));
     expect(screen.getByRole('link').textContent).toContain('Rest 1:30');
+    await act(async () => startRest(5, Date.now() - 4900));
+    await waitFor(() => expect(screen.getByRole('link').textContent).toContain('Rest over'));
   });
 
   it('προπόνηση άλλης μέρας λέει τη μέρα της', async () => {

@@ -10,6 +10,9 @@ import { SettingsHeader } from '../components/SettingsList';
 
 const REST_PRESETS = [60, 90, 120, 180, 240, 300] as const;
 
+/** Εκεί δεν υπάρχει δόνηση για εφαρμογές web, και ο ήχος ακολουθεί το αθόρυβο. */
+const IS_IPHONE = /iPhone/.test(navigator.userAgent);
+
 const fmtRest = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
@@ -78,7 +81,7 @@ export function TrainingSettingsPage() {
             />
             <SwitchRow
               label={t('settings.restNotify')}
-              hint={t('settings.restNotifyHint')}
+              hint={t(IS_IPHONE ? 'settings.restNotifyHintIphone' : 'settings.restNotifyHint')}
               checked={!!settings?.notify_rest_timer}
               onChange={(notify_rest_timer) => void updateSettings({ notify_rest_timer })}
             />

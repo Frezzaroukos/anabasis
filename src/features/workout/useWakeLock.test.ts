@@ -36,6 +36,27 @@ describe('useWakeLock', () => {
     expect(release).toHaveBeenCalled();
   });
 
+  it('το ξαναζητά όταν γυρίζεις στην εφαρμογή, γιατί ο browser το άφησε όσο ήταν κρυμμένη', async () => {
+    const locks: { released: boolean }[] = [];
+    const request = vi.fn(async () => {
+      const lock = { released: false, release: async () => {} };
+      locks.push(lock);
+      return lock;
+    });
+    Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+    renderHook(() => useWakeLock(true));
+    await vi.waitFor(() => expect(locks).toHaveLength(1));
+
+    // Ορατή σελίδα που δεν έχασε το lock: δεν ζητά δεύτερο.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await Promise.resolve();
+    expect(locks).toHaveLength(1);
+
+    locks[0]!.released = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(locks).toHaveLength(2));
+  });
+
   it('αγνοεί ήσυχα permission errors κατά το request', async () => {
     const request = vi.fn().mockRejectedValue(new Error('not allowed'));
     Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });

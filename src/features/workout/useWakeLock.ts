@@ -5,8 +5,8 @@ import { useEffect, useRef } from 'react';
  * στο γυμναστήριο η οθόνη κλείνει ανάμεσα σε σετ και χάνεται το context.
  * Το Wake Lock API δεν υπάρχει σε όλα τα browsers/contexts (π.χ. iOS Safari
  * παλιότερες εκδόσεις, http χωρίς TLS) — no-op χωρίς console spam όταν λείπει.
- * Ξαναποκτά το lock όταν το tab ξαναγίνεται ορατό (ο browser το αποδεσμεύει
- * αυτόματα όταν κρύβεται).
+ * Όταν η σελίδα κρύβεται ο browser το αφήνει μόνος του (`released`)· το ξαναζητάμε
+ * μόλις ξαναφανεί.
  */
 export function useWakeLock(active: boolean): void {
   const sentinelRef = useRef<WakeLockSentinel | null>(null);
@@ -33,7 +33,7 @@ export function useWakeLock(active: boolean): void {
     void acquire();
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && sentinelRef.current == null) {
+      if (document.visibilityState === 'visible' && sentinelRef.current?.released !== false) {
         void acquire();
       }
     };

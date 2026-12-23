@@ -29,10 +29,11 @@ export default function FeelChart({ data }: { data: FeelPoint[] }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} syncWithTicks />
         <XAxis {...dateAxis(data)} />
         <YAxis
           domain={[1, 5]}
+          padding={{ top: 6, bottom: 10 }}
           ticks={[...FEELS]}
           interval={0}
           tick={{ ...CHART_TICK, fontSize: 12 }}

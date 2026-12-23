@@ -11,15 +11,17 @@ import { formatRest, useRestTimer } from '../restTimer';
 export function WorkoutBar({ workout }: { workout: Workout }) {
   const { t } = useTranslation();
   const sets = useWorkoutSets(workout.id)?.length ?? 0;
-  const { endsAt, remaining } = useRestTimer();
+  const { endsAt, finished, remaining } = useRestTimer();
   const day = localDay(new Date(workout.started_at));
 
   const state =
     endsAt != null
       ? `${t('workout.rest.restingShort')} ${formatRest(remaining)}`
-      : day === localDay()
-        ? t('workout.inProgress')
-        : formatRecentDay(day);
+      : finished
+        ? t('workout.rest.over')
+        : day === localDay()
+          ? t('workout.inProgress')
+          : formatRecentDay(day);
 
   return (
     <aside
