@@ -199,8 +199,8 @@ function Requests({ title, people }: { title: string; people: readonly KnownPers
             <Avatar name={p.display_name ?? p.username} url={p.avatar_url} className="h-11 w-11" />
             <span className="min-w-0 flex-1 basis-28">
               <span className="block truncate font-semibold">{nameOf(p, t('friends.someone'))}</span>
-              <span className="block truncate text-sm tabular-nums text-muted-foreground">
-                {formatNumber(p.altitude_m)} m
+              <span className="block truncate text-sm text-muted-foreground">
+                {p.friendship === 'out' ? t('friends.noAnswer') : `${formatNumber(p.altitude_m)} m`}
               </span>
             </span>
             <FriendButton person={p} />

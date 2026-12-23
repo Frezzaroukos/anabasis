@@ -292,6 +292,61 @@ async fn a_request_becomes_a_friendship_only_when_the_other_accepts() {
 }
 
 #[tokio::test]
+async fn asking_shows_nothing_of_the_other_until_they_accept() {
+    let (app, _state, _dir) = test_app(None).await;
+    let a = climber(&app, "aaa").await;
+    let b = climber(&app, "bbb").await;
+    for (person, name) in [(&a, "Άννα"), (&b, "Βασίλης")] {
+        let profile = json!({ "display_name": name, "bio": "Κάτι δικό μου", "avatar_url": PNG });
+        person.profile(&app, profile).await;
+        let stats = json!({ "xp": 5000, "week_xp": 300, "streak_days": 4,
+            "longest_streak_days": 9, "badges": ["first-ascent"],
+            "ladders": [{ "skill": 2, "done": 1, "total": 5 }] });
+        let (status, body) = person.post(&app, "/api/social/stats", stats).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let row = async |viewer: &Climber| {
+        let (_, list) = viewer.get(&app, "/api/social/friends").await;
+        list[0].clone()
+    };
+
+    a.ask(&app, "bbb").await;
+    let waiting = row(&a).await;
+    assert_eq!(waiting["username"], "bbb", "αυτό το ήξερε ήδη");
+    for hidden in ["display_name", "bio", "avatar_url"] {
+        assert_eq!(waiting[hidden], Value::Null, "{hidden}");
+    }
+    for number in ["altitude_m", "week_m", "streak_days", "longest_streak_days"] {
+        assert_eq!(waiting[number], 0, "{number}");
+    }
+    assert_eq!(
+        (&waiting["badges"], &waiting["ladders"]),
+        (&json!([]), &json!([]))
+    );
+
+    // Ο άλλος βλέπει ποιος του το ζητά, αλλιώς πώς θα αποφασίσει;
+    let asking = row(&b).await;
+    assert_eq!(
+        (&asking["display_name"], &asking["altitude_m"]),
+        (&json!("Άννα"), &json!(500))
+    );
+
+    // Με ανοιχτό προφίλ δεν υπάρχει τίποτα να κρυφτεί.
+    b.profile(&app, json!({ "share_profile": true })).await;
+    assert_eq!(row(&a).await["display_name"], "Βασίλης");
+    b.profile(&app, json!({ "share_profile": false })).await;
+    assert_eq!(row(&a).await["display_name"], Value::Null);
+
+    b.accept(&app, &a).await;
+    let friend = row(&a).await;
+    assert_eq!(
+        (&friend["display_name"], &friend["altitude_m"]),
+        (&json!("Βασίλης"), &json!(500))
+    );
+    assert_eq!(friend["ladders"][0]["done"], 1);
+}
+
+#[tokio::test]
 async fn asking_each_other_makes_one_friendship_even_at_the_same_moment() {
     let (app, state, _dir) = test_app(None).await;
     let a = climber(&app, "aaa").await;

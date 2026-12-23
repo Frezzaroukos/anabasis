@@ -93,11 +93,15 @@ impl From<AvatarToken> for Option<String> {
 
 /// `Person` για κάθε λογαριασμό `a` που επιτρέπεται να συναντήσει ο `?1`. Το `?2` είναι
 /// η αρχή της εβδομάδας. Το ποιοι και με ποια σειρά το λέει η συνέχεια.
+///
+/// Όλα πέρα από το username έρχονται από το `p`, που υπάρχει μόνο όταν ο `?1` έχει
+/// δικαίωμα να τα δει: είναι ο ίδιος, είναι φίλοι, ο άλλος του ζήτησε φιλία, ή έχει ανοίξει
+/// το προφίλ του σε όλους. Όποιος απλώς έστειλε αίτημα δεν μαθαίνει τίποτα καινούργιο.
 macro_rules! person {
     ($rest:literal) => {
         concat!(
-            "SELECT a.id AS account_id, a.username, a.display_name,
-                    a.avatar_token AS avatar_url, a.bio,
+            "SELECT a.id AS account_id, a.username, p.display_name,
+                    p.avatar_token AS avatar_url, p.bio,
                     COALESCE(ps.xp, 0) / 10 AS altitude_m,
                     CASE WHEN ps.week_xp_at >= ?2 THEN ps.week_xp ELSE 0 END / 10 AS week_m,
                     COALESCE(ps.streak_days, 0) AS streak_days,
@@ -109,9 +113,12 @@ macro_rules! person {
                          WHEN f.requester_id = ?1 THEN 'out'
                          WHEN f.addressee_id = ?1 THEN 'in' END AS friendship
              FROM accounts a
-             LEFT JOIN profile_stats ps ON ps.account_id = a.id
              LEFT JOIN friendships f ON (f.requester_id = ?1 AND f.addressee_id = a.id)
                                      OR (f.addressee_id = ?1 AND f.requester_id = a.id)
+             LEFT JOIN accounts p ON p.id = a.id
+                                 AND (a.id = ?1 OR a.share_profile = 1
+                                      OR f.status = 'accepted' OR f.addressee_id = ?1)
+             LEFT JOIN profile_stats ps ON ps.account_id = p.id
              WHERE a.disabled = 0
                AND NOT EXISTS (SELECT 1 FROM blocks b
                                WHERE (b.blocker_id = ?1 AND b.blocked_id = a.id)
@@ -826,15 +833,12 @@ pub async fn public_profile_anonymous(
 
 async fn find_profile(state: &AppState, viewer: &str, username: &str) -> Result<Person, AppError> {
     let username = normalize_username(username).ok_or_else(AppError::not_found)?;
-    let person = sqlx::query_as(person!(
-        "AND a.username = ?3
-         AND (a.share_profile = 1 OR a.id = ?1 OR f.status = 'accepted' OR f.addressee_id = ?1)"
-    ))
-    .bind(viewer)
-    .bind(week_start())
-    .bind(&username)
-    .fetch_optional(&state.pool)
-    .await?;
+    let person = sqlx::query_as(person!("AND a.username = ?3 AND p.id IS NOT NULL"))
+        .bind(viewer)
+        .bind(week_start())
+        .bind(&username)
+        .fetch_optional(&state.pool)
+        .await?;
     person.ok_or_else(AppError::not_found)
 }
 

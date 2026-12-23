@@ -285,6 +285,8 @@ Body: `{ code }` (one-time comp code, `ANB-…`). Ατομική κατανάλ�
 `Person` = `{ account_id, username, display_name, avatar_url, bio, altitude_m, week_m,
 streak_days, longest_streak_days, badges: [id], ladders: [{ skill, done, total }],
 friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσεις ή βάρη.
+Σε όποιον έστειλε αίτημα (`out`) και δεν έχει πάρει απάντηση, ένα κλειστό προφίλ δίνει μόνο
+`account_id` και `username`· τα υπόλοιπα είναι `null`, `0` ή `[]`.
 
 - `GET /api/social/me` → `{ username, display_name, avatar_url, bio, share_profile,
   friends_count, incoming_count, outgoing_count, moderation: { at, reason } | null }`.

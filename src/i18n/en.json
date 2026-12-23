@@ -435,7 +435,7 @@
     "aboutDesc": "What Anabasis is, who made it, and how to share it.",
     "storageNote": "One file with everything you have logged. You can import it back at any time.",
     "privacyTitle": "Privacy",
-    "privacySummary": "No ads and no analytics. Your workouts are stored on your devices and in your account on our server. Others see something only if you turn on your public profile, and then only totals. You can export your data or delete your account at any time.",
+    "privacySummary": "No ads and no analytics. Your workouts live on your devices and in your account, on our server. Friends see totals only, and everyone else nothing, unless you open your profile to everyone. You can download your data or delete the account whenever you like.",
     "coach": {
       "title": "Coach mode",
       "desc": "Smart progression suggestions and deload detection for your training.",
@@ -2086,7 +2086,7 @@
     "intro": "One mountain, everyone at their own height.",
     "add": "Add friend",
     "addTitle": "Add a friend",
-    "inviteHint": "They scan the QR code or open the link, and you are friends. They see your name, picture and altitude.",
+    "inviteHint": "They scan the QR code or open the link, and you are friends. They see how high you are, never workouts or weights.",
     "inviteOffline": "The invite link needs an internet connection.",
     "qrLabel": "QR code with your invite link",
     "shareText": "Come climb with me on Anabasis.",
@@ -2158,6 +2158,7 @@
     "inviteGone": "This invite no longer works. Ask for a new link.",
     "inviteOwn": "This is your own link. Send it to a friend.",
     "privateProfile": "This profile doesn’t exist or is private.",
-    "invitedLine": "invites you to climb together"
+    "invitedLine": "invites you to climb together",
+    "noAnswer": "No answer yet"
   }
 }
