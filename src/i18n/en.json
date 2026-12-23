@@ -885,8 +885,8 @@
     "sort": {
       "label": "Sort by",
       "name": "Name",
-      "recent": "Recent first",
-      "frequency": "Most sets"
+      "recent": "Recent",
+      "frequency": "Sets"
     },
     "usageCount": "{{count}} sets",
     "usageCount_one": "{{count}} set",

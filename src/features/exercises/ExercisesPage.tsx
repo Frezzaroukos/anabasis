@@ -178,7 +178,7 @@ export function ExercisesPage() {
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="flex gap-2 sm:grid sm:grid-cols-3">
         <Filter
           label={t('exercises.show')}
           value={view}
@@ -282,11 +282,16 @@ export function ExercisesPage() {
   );
 }
 
+/** Στο κινητό κάθε φίλτρο παίρνει χώρο ανάλογα με το κείμενό του, αλλιώς κοβόταν η επιλογή. */
 function Filter({ label, ...select }: ComponentProps<typeof Select> & { label: string }) {
   return (
-    <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
+    <label className="min-w-[5.5rem] flex-auto space-y-1 text-xs text-muted-foreground sm:min-w-0">
       <span className="block truncate">{label}</span>
-      <Select aria-label={label} {...select} />
+      <Select
+        aria-label={label}
+        className="[field-sizing:content] max-sm:bg-[position:right_0.375rem_center] max-sm:pl-2.5 max-sm:pr-6.5"
+        {...select}
+      />
     </label>
   );
 }
