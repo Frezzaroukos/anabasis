@@ -34,17 +34,21 @@ export function SkillRow({ skill, mastered, total, done, onToggleArchive }: Skil
         >
           <SkillMark code={skill.short_code} name={skill.name} />
           <div className="min-w-0 flex-1">
-            <p className="break-words text-sm font-medium">
-              {skill.name}
-              {mastered && (
-                <Trophy
-                  className="ml-1.5 inline h-3.5 w-3.5 align-[-0.15em] text-gold-strong"
-                  aria-hidden
-                />
-              )}
-            </p>
-            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-              <CategoryBadge category={skill.category} className="mr-1.5 py-0" />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <p className="min-w-0 break-words text-sm font-medium">
+                {skill.name}
+                {mastered && (
+                  <Trophy
+                    className="ml-1.5 inline h-3.5 w-3.5 align-[-0.15em] text-gold-strong"
+                    aria-hidden
+                  />
+                )}
+              </p>
+              {/* Έξω από το κείμενο που κόβεται: με ετικέτα μέσα του, το Safari βάζει «…»
+                  και όταν χωράει ολόκληρο. */}
+              <CategoryBadge category={skill.category} className="py-0" />
+            </div>
+            <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
               {skill.user_id !== null && `${t('skills.custom')} · `}
               {skillText(skill.ultimate_goal)}
             </p>
@@ -53,7 +57,7 @@ export function SkillRow({ skill, mastered, total, done, onToggleArchive }: Skil
               βλέπεις πού είσαι σε κάθε skill χωρίς να διαβάζεις. */}
           {total > 0 && (
             <div className="flex shrink-0 items-center gap-2">
-              <RungStack pct={pct / 100} mastered={mastered} />
+              <RungStack pct={pct / 100} mastered={mastered} className="max-[359px]:hidden" />
               <span className="w-8 text-right font-mono text-xs tabular-nums text-muted-foreground">
                 {done}/{total}
               </span>
