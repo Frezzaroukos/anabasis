@@ -1,0 +1,383 @@
+//! Κοινός σκελετός για τα integration tests: μία βάση ανά test, κλήσεις στον router
+//! χωρίς δίκτυο και ένα ψεύτικο Stripe/Google σε τοπική θύρα.
+
+#![allow(dead_code)] // κάθε test binary χρησιμοποιεί άλλο μέρος
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use anabasis_api::access::AccessPolicy;
+use anabasis_api::app::{build_state, router, AppState, EmailConfig, GoogleOAuthConfig};
+use anabasis_api::billing::{BillingConfig, PlanConfig, PlanKind};
+use anabasis_api::mail::Mail;
+use axum::body::Body;
+use axum::extract::{Request as AxumRequest, State};
+use axum::http::{HeaderMap, Request, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{Json, Router};
+use hmac::{Hmac, KeyInit, Mac};
+use serde_json::{json, Value};
+use sha2::Sha256;
+use tower::ServiceExt;
+
+pub const PASSWORD: &str = "correcthorsebattery";
+
+// ── Εφαρμογή ────────────────────────────────────────────────────────────────
+
+pub async fn test_state(
+    admin_email: Option<&str>,
+    admin_code: Option<&str>,
+    google: Option<GoogleOAuthConfig>,
+    email: Option<EmailConfig>,
+) -> (AppState, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = build_state(
+        dir.path().join("anabasis-test.db"),
+        admin_email.map(str::to_string),
+        admin_code.map(str::to_string),
+        google,
+        email,
+    )
+    .await
+    .expect("build_state");
+    (state, dir)
+}
+
+pub async fn test_app(admin_email: Option<&str>) -> (Router, AppState, tempfile::TempDir) {
+    test_app_full(admin_email, Some("test-admin-code")).await
+}
+
+pub async fn test_app_full(
+    admin_email: Option<&str>,
+    admin_code: Option<&str>,
+) -> (Router, AppState, tempfile::TempDir) {
+    let (state, dir) = test_state(admin_email, admin_code, None, None).await;
+    (router(state.clone()), state, dir)
+}
+
+pub fn email_config() -> EmailConfig {
+    EmailConfig {
+        host: "127.0.0.1".into(),
+        port: 1,
+        username: "test@example.com".into(),
+        password: "test-pass".into(),
+        from: "Anabasis <no-reply@example.com>".into(),
+        public_url: "https://anabasis.axonos.dev".into(),
+    }
+}
+
+/// Server που «στέλνει» email: μαζεύονται στο `state.outbox`.
+pub async fn test_app_with_email() -> (Router, AppState, tempfile::TempDir) {
+    let (mut state, dir) = test_state(None, None, None, Some(email_config())).await;
+    state.outbox = Some(Default::default());
+    (router(state.clone()), state, dir)
+}
+
+pub fn sent_mail(state: &AppState) -> Vec<Mail> {
+    state.outbox.as_ref().unwrap().lock().unwrap().clone()
+}
+
+/// Τα έξι ψηφία από το θέμα του τελευταίου email.
+pub fn last_code(state: &AppState) -> String {
+    let mail = sent_mail(state).pop().expect("ένα email");
+    let digits: String = mail
+        .subject
+        .chars()
+        .filter(char::is_ascii_digit)
+        .take(6)
+        .collect();
+    assert_eq!(digits.len(), 6, "{}", mail.subject);
+    digits
+}
+
+// ── Κλήσεις ─────────────────────────────────────────────────────────────────
+
+pub async fn call(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("cf-connecting-ip", "203.0.113.7")
+        .header("content-type", "application/json");
+    if let Some(t) = token {
+        builder = builder.header("authorization", format!("Bearer {t}"));
+    }
+    let body_bytes = body
+        .map(|v| serde_json::to_vec(&v).unwrap())
+        .unwrap_or_default();
+    let req = builder.body(Body::from(body_bytes)).unwrap();
+
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let value: Value = if bytes.is_empty() {
+        json!(null)
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, value)
+}
+
+pub async fn post(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
+    call(app, "POST", uri, None, Some(body)).await
+}
+
+/// Σαν την `call`, αλλά με ρητό `CF-Connecting-IP` — ώστε τα rate-limit tests
+/// να ελέγχουν per-IP buckets (ο governor κλειδώνει στο CF-Connecting-IP).
+pub async fn call_ip(app: &Router, method: &str, uri: &str, ip: &str) -> StatusCode {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("cf-connecting-ip", ip)
+        .header("content-type", "application/json")
+        .body(Body::empty())
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+pub async fn signup(app: &Router, email: &str, password: &str) -> (StatusCode, Value) {
+    post(
+        app,
+        "/api/auth/signup",
+        json!({ "email": email, "password": password }),
+    )
+    .await
+}
+
+pub async fn login(app: &Router, email: &str, password: &str) -> (StatusCode, Value) {
+    post(
+        app,
+        "/api/auth/login",
+        json!({ "email": email, "password": password }),
+    )
+    .await
+}
+
+/// Νέος λογαριασμός: `(token, account_id)`.
+pub async fn new_account(app: &Router, email: &str) -> (String, String) {
+    let (status, body) = signup(app, email, PASSWORD).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    (
+        body["token"].as_str().unwrap().to_string(),
+        body["account"]["id"].as_str().unwrap().to_string(),
+    )
+}
+
+pub async fn me(app: &Router, token: &str) -> Value {
+    let (status, body) = call(app, "GET", "/api/me", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// Μεταφέρει την εγγραφή τόσες μέρες πίσω, σαν να πέρασε ο χρόνος.
+pub async fn age_account(state: &AppState, account_id: &str, days: i64) {
+    sqlx::query("UPDATE accounts SET created_at = ? WHERE id = ?")
+        .bind(anabasis_api::util::iso_days_ago(days))
+        .bind(account_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+}
+
+// ── Ψεύτικο Stripe ──────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone)]
+pub struct StripeCall {
+    pub method: String,
+    pub path: String,
+    pub params: HashMap<String, String>,
+    pub version: String,
+}
+
+#[derive(Default)]
+pub struct StripeWorld {
+    pub subscriptions: HashMap<String, Value>,
+    pub invoices: HashMap<String, Value>,
+    pub calls: Vec<StripeCall>,
+    /// Όσο είναι `true`, κάθε αίτημα αποτυγχάνει με 500.
+    pub down: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct FakeStripe(pub Arc<Mutex<StripeWorld>>);
+
+impl FakeStripe {
+    pub fn set_subscription(&self, id: &str, value: Value) {
+        let mut value = value;
+        value["id"] = json!(id);
+        self.0
+            .lock()
+            .unwrap()
+            .subscriptions
+            .insert(id.to_string(), value);
+    }
+
+    pub fn set_down(&self, down: bool) {
+        self.0.lock().unwrap().down = down;
+    }
+
+    pub fn calls(&self, method: &str, path: &str) -> Vec<StripeCall> {
+        let world = self.0.lock().unwrap();
+        world
+            .calls
+            .iter()
+            .filter(|call| call.method == method && call.path == path)
+            .cloned()
+            .collect()
+    }
+
+    pub async fn serve(&self) -> String {
+        serve(Router::new().fallback(stripe_api).with_state(self.clone())).await
+    }
+}
+
+/// Ανοίγει έναν router σε ελεύθερη τοπική θύρα και επιστρέφει τη βάση του URL.
+pub async fn serve(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+
+async fn stripe_api(
+    State(stripe): State<FakeStripe>,
+    headers: HeaderMap,
+    request: AxumRequest,
+) -> Response {
+    let method = request.method().to_string();
+    let path = request.uri().path().trim_start_matches("/v1/").to_string();
+    let query = request.uri().query().unwrap_or_default().to_string();
+    let body = axum::body::to_bytes(request.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let raw = format!("{query}&{}", String::from_utf8_lossy(&body));
+    let params: HashMap<String, String> = reqwest::Url::parse(&format!("http://x/?{raw}"))
+        .unwrap()
+        .query_pairs()
+        .into_owned()
+        .collect();
+
+    let mut world = stripe.0.lock().unwrap();
+    world.calls.push(StripeCall {
+        method: method.clone(),
+        path: path.clone(),
+        params,
+        version: headers["stripe-version"].to_str().unwrap().to_string(),
+    });
+    if world.down {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({}))).into_response();
+    }
+    let missing = || {
+        let body = json!({ "error": { "code": "resource_missing" } });
+        (StatusCode::NOT_FOUND, Json(body)).into_response()
+    };
+    let (kind, id) = path.split_once('/').unwrap_or((&path, ""));
+    match (method.as_str(), kind) {
+        ("POST", "checkout" | "billing_portal") => {
+            Json(json!({ "id": "session_1", "url": format!("https://stripe.test/{kind}") }))
+                .into_response()
+        }
+        ("GET", "subscriptions") => match world.subscriptions.get(id) {
+            Some(subscription) => Json(subscription.clone()).into_response(),
+            None => missing(),
+        },
+        ("DELETE", "subscriptions") => match world.subscriptions.get_mut(id) {
+            Some(subscription) => {
+                subscription["status"] = json!("canceled");
+                Json(subscription.clone()).into_response()
+            }
+            None => missing(),
+        },
+        ("GET", "invoices") => match world.invoices.get(id) {
+            Some(invoice) => Json(invoice.clone()).into_response(),
+            None => missing(),
+        },
+        _ => panic!("το ψεύτικο Stripe δεν ξέρει το {method} {path}"),
+    }
+}
+
+/// Server με πληρωμές, υποχρεωτική συνδρομή και δοκιμή 14 ημερών.
+pub async fn test_app_with_billing() -> (Router, AppState, FakeStripe, tempfile::TempDir) {
+    let (mut state, dir) = test_state(Some("admin@example.com"), None, None, None).await;
+    let stripe = FakeStripe::default();
+    let plan = |id: &str, kind, amount, label: &str, days| PlanConfig {
+        id: id.into(),
+        price_id: format!("price_{id}"),
+        kind,
+        amount,
+        price_label: label.into(),
+        days,
+    };
+    state.billing = Some(BillingConfig {
+        secret_key: "sk_test".into(),
+        webhook_secret: "whsec_test".into(),
+        public_url: "https://anabasis.test".into(),
+        plans: vec![
+            plan(
+                "monthly",
+                PlanKind::Subscription,
+                299,
+                "€2.99 / month",
+                Some(31),
+            ),
+            plan("founding", PlanKind::Lifetime, 1499, "€14.99 once", None),
+            plan("standard", PlanKind::Lifetime, 2999, "€29.99 once", None),
+        ],
+        legacy_days: 60,
+        founding_limit: 250,
+        price_label: Some("€7 / 60 days".into()),
+        managed_payments: false,
+        api_base: stripe.serve().await,
+    });
+    state.access = AccessPolicy {
+        require_plan: true,
+        trial_days: 14,
+    };
+    (router(state.clone()), state, stripe, dir)
+}
+
+/// Στέλνει ένα υπογεγραμμένο event, όπως το Stripe.
+pub async fn stripe_event(app: &Router, id: &str, kind: &str, object: Value) -> StatusCode {
+    let body = serde_json::to_vec(&json!({
+        "id": id, "type": kind, "data": { "object": object }
+    }))
+    .unwrap();
+    let timestamp = anabasis_api::util::now().unix_timestamp();
+    let signature = sign_stripe("whsec_test", timestamp, &body);
+    post_stripe_webhook(app, timestamp, &signature, &body).await
+}
+
+pub fn sign_stripe(secret: &str, timestamp: i64, body: &[u8]) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+    mac.update(format!("{timestamp}.").as_bytes());
+    mac.update(body);
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+pub async fn post_stripe_webhook(
+    app: &Router,
+    timestamp: i64,
+    signature: &str,
+    body: &[u8],
+) -> StatusCode {
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/billing/webhook")
+        .header("cf-connecting-ip", "203.0.113.7")
+        .header("content-type", "application/json")
+        .header("stripe-signature", format!("t={timestamp},v1={signature}"))
+        .body(Body::from(body.to_vec()))
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}

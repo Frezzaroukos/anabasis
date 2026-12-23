@@ -1,4 +1,3 @@
-use crate::auth::{generate_token, sha256_hex};
 use axum::extract::{Path, Query, State};
 use axum::response::IntoResponse;
 use axum::Json;
@@ -9,8 +8,10 @@ use serde::{Deserialize, Serialize};
 use time::Duration as TimeDuration;
 use uuid::Uuid;
 
+use crate::access::{is_lifetime, plan_is_active};
 use crate::app::AppState;
-use crate::auth::AdminUser;
+use crate::auth::{generate_token, sha256_hex, AdminUser};
+use crate::billing;
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::util::{format_iso, now, parse_iso};
@@ -167,6 +168,9 @@ pub async fn disable_user(
             .bind(&id)
             .execute(&state.pool)
             .await?;
+        // Κλειστός λογαριασμός δεν χρεώνεται. Αν το Stripe δεν απαντήσει, ο
+        // διαχειριστής βλέπει σφάλμα και το ξαναπατά.
+        billing::cancel_all_subscriptions(&state, &id).await?;
     }
 
     Ok(Json(serde_json::json!({})))
@@ -192,12 +196,14 @@ pub async fn reset_password(
     }
 
     let temp_password = generate_temp_password();
-    let temp_hash = crate::auth::hash_password(&temp_password)?;
+    let temp_hash = crate::auth::hash_password(&temp_password).await?;
 
     // Νέος κωδικός = ακύρωσε ΟΛΑ τα ενεργά sessions του χρήστη (αλλιώς ένας
     // κλεμμένος token θα επιβίωνε του reset) και καθάρισε τυχόν lockout.
     sqlx::query(
-        "UPDATE accounts SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?",
+        "UPDATE accounts SET password_hash = ?, password_set = 1, failed_logins = 0,
+                locked_until = NULL
+         WHERE id = ?",
     )
     .bind(&temp_hash)
     .bind(&id)
@@ -221,8 +227,6 @@ pub struct PlanRequest {
     indefinite: Option<bool>,
 }
 
-/// POST /api/admin/users/{id}/plan — χειροκίνητη παροχή/ανάκληση Pro.
-/// Χρήσιμο για δώρα, δοκιμές και support πριν μπει αυτόματο billing.
 #[derive(Deserialize)]
 pub struct CompCodeRequest {
     /// 1..3650 όταν δεν είναι indefinite.
@@ -283,6 +287,7 @@ pub async fn create_comp_code(
     }))
 }
 
+/// POST /api/admin/users/{id}/plan — χειροκίνητη παροχή/ανάκληση Pro (δώρα, support).
 pub async fn set_plan(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -311,11 +316,14 @@ pub async fn set_plan(
                 None
             } else {
                 let days = body.days.unwrap_or(60).clamp(1, 3650);
-                let current: Option<String> =
-                    sqlx::query_scalar("SELECT plan_expires_at FROM accounts WHERE id = ?")
+                let (plan, current): (String, Option<String>) =
+                    sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
                         .bind(&id)
                         .fetch_one(&state.pool)
                         .await?;
+                if is_lifetime(&plan, current.as_deref()) {
+                    return Err(AppError::already_lifetime());
+                }
                 let base = current
                     .as_deref()
                     .and_then(parse_iso)
@@ -347,7 +355,7 @@ pub async fn set_plan(
     Ok(Json(serde_json::json!({
         "plan": plan,
         "plan_expires_at": plan_expires_at,
-        "plan_active": crate::auth::plan_is_active(&plan, plan_expires_at.as_deref()),
+        "plan_active": plan_is_active(&plan, plan_expires_at.as_deref()),
     })))
 }
 

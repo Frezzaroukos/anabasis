@@ -17,7 +17,9 @@ last-write-wins. Ο `sync_seq` είναι server-assigned ΜΟΝΟ για το c
 - Auth: `Authorization: Bearer <token>` — opaque 256-bit random token (base64url).
   Στη βάση αποθηκεύεται ΜΟΝΟ το SHA-256 hash του.
 - Όλα τα σώματα JSON. Σφάλματα: `{ "error": "<code>", "message": "<ανθρώπινο>" }`
-  με σωστό HTTP status (400/401/403/409/423/429/500).
+  με σωστό HTTP status (400/401/402/403/409/423/429/500/502). Τα `code` είναι σταθερά:
+  ο client τα μεταφράζει, το `message` είναι για logs και για άγνωστους κωδικούς.
+- `402 plan_required`: ο λογαριασμός δεν έχει πρόσβαση (δες «Πρόσβαση»).
 - Timestamps: ISO-8601 UTC strings (όπως ήδη στο IndexedDB schema).
 - CORS allowlist: `https://anabasis.axonos.dev`, `tauri://localhost`,
   `http://tauri.localhost`, `http://localhost:5173`, `http://localhost:8120`.
@@ -38,11 +40,13 @@ accounts(
   gc_floor INTEGER NOT NULL DEFAULT 0,  -- max seq με GC-αρισμένο tombstone (0006)
   created_at TEXT NOT NULL,
   last_sync_at TEXT,
-  auth_provider TEXT,        -- 'password' | 'google' | 'magic' (0003)
+  auth_provider TEXT,        -- 'password' | 'google' | 'email' (0003)
   password_set INTEGER NOT NULL DEFAULT 0, -- 0 = random unusable hash (0009)
   plan TEXT NOT NULL DEFAULT 'free',       -- 'free' | 'pro' (0010)
   plan_expires_at TEXT,      -- NULL για free· ISO expiry για pro
-  plan_source TEXT           -- 'admin' | 'stripe'
+  plan_source TEXT,          -- 'admin' (και κωδικός δώρου) | 'stripe' | 'refund'
+  email_verified_at TEXT,    -- πότε αποδείχθηκε το email (0018)· NULL = ποτέ
+  stripe_customer_id TEXT    -- ένας πελάτης Stripe ανά λογαριασμό (0018)
 )
 sessions(
   session_id TEXT UNIQUE,    -- public id για list/revoke (0009)
@@ -84,8 +88,16 @@ billing_subscriptions(       -- migration 0012· Stripe subscription → account
   account_id TEXT NOT NULL,
   status TEXT NOT NULL,
   current_period_end TEXT,
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0,  -- (0018)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+)
+email_codes(                 -- migration 0018· εξαψήφιοι κωδικοί σύνδεσης
+  id TEXT PK, email TEXT, code_hash TEXT, attempts INTEGER,
+  created_at TEXT, expires_at TEXT, consumed_at TEXT
+)
+oauth_exchanges(             -- migration 0018· από το Google στο session, μία χρήση
+  code_hash TEXT PK, account_id TEXT, is_new INTEGER, expires_at TEXT
 )
 
 gc_graveyard(                -- migration 0007· anti-resurrection ίχνος
@@ -124,13 +136,55 @@ user_skill_progress, user_skill_step_completions, app_settings, body_metrics,
 programs, program_days, program_exercises, activities, goals, custom_trackers,
 custom_tracker_entries, scheduled_sessions.
 
+## Πρόσβαση
+
+Ο server αποφασίζει ποιος χρησιμοποιεί την εφαρμογή (`src/access.rs`)· ο client μόνο
+το ζωγραφίζει. Κάθε απάντηση με λογαριασμό έχει `access: { allowed, level, until }`:
+
+| `level` | Πότε |
+|---|---|
+| `open` | server χωρίς υποχρεωτική συνδρομή |
+| `admin` | διαχειριστής |
+| `lifetime` | Pro χωρίς λήξη |
+| `pro` | Pro με λήξη· συνδρομή που ανανεώνεται έχει 3 μέρες περιθώριο ώσπου να πληρωθεί |
+| `trial` | πρώτες `ANABASIS_TRIAL_DAYS` μέρες από την εγγραφή (default 14, `0` = καμία) |
+| `expired` | τίποτα από τα παραπάνω: `allowed: false` |
+
+- `ANABASIS_REQUIRE_PLAN` (`1`/`0`)· χωρίς τιμή, ενεργό όπου υπάρχουν πληρωμές.
+- **Κλείνουν με 402 `plan_required`:** `sync/push` (3 μέρες μετά τη λήξη, για να ανέβει
+  ό,τι γράφτηκε offline) και τα κοινωνικά `stats`, `friends`, `requests`, `leaderboard`,
+  `search`, `user/{username}`.
+- **Δεν κλείνουν ποτέ:** `sync/pull`, `/me`, όλα τα `/auth`, οι πληρωμές, το δικό του
+  κοινωνικό προφίλ, αφαίρεση φίλου, αναφορά. Τα δεδομένα του ανήκουν στον χρήστη.
+
 ## Endpoints
 
+### POST /api/auth/email/start
+Body: `{ email, lang?: "en"|"el" }`. Στέλνει εξαψήφιο κωδικό· ίδια ροή για νέο και παλιό
+λογαριασμό. 200 `{ ok, resend_in }` (δευτερόλεπτα ως τον επόμενο). Μέσα στο λεπτό δεν
+στέλνει δεύτερο, απαντά όσα δευτερόλεπτα μένουν. 400 `invalid_email` /
+`email_login_unavailable`, 429 `too_many_codes` (12 τη μέρα ανά διεύθυνση, 400 συνολικά),
+502 `email_send_failed`.
+
+### POST /api/auth/email/verify
+Body: `{ email, code }`. 200 `{ token, account, is_new }`. 400 `wrong_code`, `expired_code`
+(10 λεπτά, 5 προσπάθειες, μία χρήση), 403 `disabled`. Αν ο λογαριασμός υπήρχε με
+αναπόδεικτο email, ο παλιός κωδικός και οι παλιές συνδέσεις του σβήνονται.
+
+### GET /api/auth/oauth/providers
+`{ google, email_code, password_signup }` — τι προσφέρει αυτός ο server.
+
+### GET /api/auth/oauth/google/start → callback → POST /api/auth/oauth/exchange
+Το callback γυρίζει πάντα στην εφαρμογή: `/login?google=done` μαζί με cookie μίας χρήσης
+(2 λεπτά, `HttpOnly`), ή `/login?error=<code>` (`invalid_state`, `oauth_denied`,
+`email_not_verified`, `oauth_provider_error`, `disabled`). Το `exchange` (ίδιο origin, χωρίς
+body) δίνει `{ token, account, is_new }` ή 400 `invalid_state`. Το token δεν μπαίνει σε URL.
+
 ### POST /api/auth/signup
-Body: `{ email, password }`. Password ≥ 8 chars. Αν το email == env
-`ANABASIS_ADMIN_EMAIL` → role 'admin'. Απάντηση 200:
-`{ token, account: { id, email, role, created_at, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active } }` (auto-login).
-409 `email_taken`. 429 από rate limiter.
+Body: `{ email, password }`. Μόνο όταν ο server δεν έχει ούτε email ούτε Google· αλλιώς
+403 `signup_needs_email`. Password ≥ 8 chars. Αν το email == env `ANABASIS_ADMIN_EMAIL` →
+role 'admin' (ισχύει σε κάθε τρόπο εγγραφής). 200 `{ token, account, is_new }`,
+409 `email_taken`.
 
 ### POST /api/auth/login
 Body: `{ email, password }`. 200 ίδιο σχήμα με signup.
@@ -144,28 +198,29 @@ Body: `{ email, password }`. 200 ίδιο σχήμα με signup.
 ### POST /api/auth/delete_account  (auth)
 Body: `{ confirm_email }`. Το email πρέπει να ταιριάζει με του session
 (case-insensitive). Διαγράφει μόνιμα account, sessions, sync rows, το
-gc_graveyard ίχνος του χρήστη, social profile/friendships και εκκρεμή magic
-links σε μία transaction (GDPR: δεν μένει καμία γραμμή). 200 `{}` ή
-400 `confirmation_mismatch`.
+gc_graveyard ίχνος του χρήστη, social profile/friendships και κωδικούς email σε μία
+transaction (GDPR). Πρώτα ακυρώνει τη συνδρομή στο Stripe· αν δεν γίνει, 502
+`billing_provider_error` και δεν σβήνεται τίποτα. Οι γραμμές πληρωμών μένουν ως
+παραστατικά. 200 `{}` ή 400 `confirmation_mismatch`.
 
 ### GET /api/me  (auth)
-200 `{ id, email, role, created_at, last_sync_at, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active }`.
-`plan_active` είναι server-computed: `pro` μόνο όσο δεν έχει λήξει.
-`plan_source` είναι `stripe` | `admin` | `refund` | `null` — χρήσιμο για να
-ξέρει το UI αν υπάρχει διαχείριση χρέωσης.
+200 `{ id, email, role, created_at, last_sync_at, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active, access, subscription, has_billing }` — το ίδιο
+`account` που δίνουν όλες οι συνδέσεις. `subscription` = `{ status, cancel_at_period_end,
+current_period_end }` ή `null`. `has_billing` = υπάρχει πελάτης Stripe, άρα και portal.
 
 ### POST /api/auth/change_password  (auth)
 Body: `{ current_password, new_password }`. Ακυρώνει όλα τα ΑΛΛΑ sessions.
 400 `password_not_set` αν ο λογαριασμός είναι passwordless — χρησιμοποίησε
-`/set_password` πρώτα.
+`/set_password` πρώτα. 400 `wrong_password` για λάθος τωρινό κωδικό (όχι 401: το session
+είναι ζωντανό).
 
 ### POST /api/auth/set_password  (auth)
-Body: `{ new_password }`. Μόνο για passwordless (Google/magic-link) λογαριασμούς.
+Body: `{ new_password }`. Μόνο για λογαριασμούς χωρίς κωδικό (Google/email).
 200 `{}`· 400 `password_already_set` αν υπάρχει ήδη κωδικός (τότε θέλει
 `change_password` με τον τρέχοντα). Ακυρώνει τα άλλα sessions.
 
 ### POST /api/auth/password/reset/request  (public, no enumeration)
-Body: `{ email }`. Πάντα 200 `{ ok: true }` όταν το SMTP είναι configured — ίδιο
+Body: `{ email, lang? }`. Πάντα 200 `{ ok: true }` όταν το SMTP είναι configured — ίδιο
 response για υπαρκτό/ανύπαρκτο email. 60s throttle/account· token TTL 30′,
 single-use, μόνο SHA-256 hash στη DB. Το email link είναι
 `<public_url>/reset-password#reset=<token>` (fragment, όχι query/log).
@@ -173,12 +228,14 @@ single-use, μόνο SHA-256 hash στη DB. Το email link είναι
 ### POST /api/auth/password/reset/consume  (public)
 Body: `{ token, password }` (password ≥8, ≤1024). 200 `{ ok: true }`· 400
 `invalid_reset` για ληγμένο/άκυρο/χρησιμοποιημένο token. Αλλάζει password hash,
-`password_set=1` και **ακυρώνει όλα τα sessions**· δεν εκδίδει session.
+`password_set=1`, **ακυρώνει όλα τα sessions** και ξεκλειδώνει τον λογαριασμό· δεν
+εκδίδει session.
 
 ### POST /api/auth/redeem_code  (auth)
 Body: `{ code }` (one-time comp code, `ANB-…`). Ατομική κατανάλωση κωδικού
 (`uses < max_uses`), μετά δίνει Pro για `days` ή indefinite. 400 `invalid_code`
-για άκυρο/χρησιμοποιημένο κωδικό. Επιστρέφει `{ ok, plan, plan_expires_at, plan_active }`.
+για άκυρο/χρησιμοποιημένο κωδικό, 409 `already_lifetime` (ο κωδικός δεν ξοδεύεται).
+Επιστρέφει το `account`.
 
 ### GET /api/auth/sessions  (auth)
 200 `[ { id, created_at, last_used_at, expires_at, user_agent, current } ]` —
@@ -238,12 +295,12 @@ payload (που ήδη κουβαλά deleted_at).
 
 ### Admin (auth + role=admin, αλλιώς 403)
 - GET  /api/admin/users → `[ { id, email, role, disabled, created_at, last_sync_at, row_count, sessions, auth_provider, password_set, plan, plan_expires_at, plan_active } ]`
-- POST /api/admin/users/:id/disable  body `{ disabled: bool }` — disable σκοτώνει και τα sessions του.
+- POST /api/admin/users/:id/disable  body `{ disabled: bool }` — disable σκοτώνει τα sessions του και ακυρώνει τη συνδρομή του.
   400 `self_disable` (δεν απενεργοποιείς τον εαυτό σου) / `last_admin` (δεν αδειάζει ποτέ η λίστα admins) — μόνο στο `disabled: true`.
 - POST /api/admin/users/:id/reset_password body `{}` → 200 `{ temp_password }` (τυχαίο, ο χρήστης το αλλάζει μετά)
 - POST /api/admin/users/:id/plan body `{ plan: "free"|"pro", days?: 1..3650, indefinite?: boolean }` → 200
   `{ plan, plan_expires_at, plan_active }`. Χειροκίνητη παροχή/ανάκληση Pro
-  (δώρα/support)· το `pro` επεκτείνεται από την τρέχουσα λήξη αν είναι ενεργή· `indefinite` δίνει Pro χωρίς expiry και revoke γίνεται με `{ plan: "free" }`.
+  (δώρα/support)· 409 `already_lifetime` για μέρες πάνω σε «για πάντα»· το `pro` επεκτείνεται από την τρέχουσα λήξη αν είναι ενεργή· `indefinite` δίνει Pro χωρίς expiry και revoke γίνεται με `{ plan: "free" }`.
 - POST /api/admin/comp_codes body `{ days?: 1..3650, indefinite?: boolean }` → 200 `{ id, code, code_prefix, days, indefinite, max_uses:1 }`. Το πλήρες `code` εμφανίζεται **μία φορά**· η DB κρατά μόνο SHA-256. Admin-only.
 - GET  /api/admin/reports?status=open|reviewed|dismissed|all → `[ { id, reporter_id, reporter_username, target_account_id, target_username, reason, note, status, created_at, reviewed_at, reviewer_id } ]`. Χωρίς φίλτρο: πρόσφατα με τα `open` πρώτα (max 200). 400 `invalid_status`.
 - POST /api/admin/reports/:id/review body `{ status?: "reviewed"|"dismissed" }` (default `reviewed`) → 200 `{ ok: true }`. Γράφει `reviewed_at` + `reviewer_id`. Idempotent (ξανα-σήμανση OK). Άγνωστο id → 404 `not_found`. 400 `invalid_status`. Δεν υπάρχει automation — καταγράφει ότι άνθρωπος admin κοίταξε την αναφορά.
@@ -261,40 +318,56 @@ Price env (ένα ή περισσότερα):
 `ANABASIS_STRIPE_LABEL_*`, `ANABASIS_STRIPE_AMOUNT_*`,
 `ANABASIS_STRIPE_FOUNDING_LIMIT` (default 250), legacy
 `ANABASIS_STRIPE_PRICE_LABEL` / `ANABASIS_STRIPE_DAYS` (default 60).
+- `ANABASIS_STRIPE_MANAGED_PAYMENTS=1` — το Stripe ως έμπορος (αποδίδει εκείνο τον ΦΠΑ).
+  Θέλει πρώτα ενεργοποίηση στο Dashboard.
+
+Τα αιτήματα προς το Stripe δηλώνουν `Stripe-Version: 2025-03-31.basil`· τα webhooks
+διαβάζονται και στην παλιά και στη νέα μορφή.
 - GET  /api/billing/config → public, no secrets:
-  `{ enabled, price_label, days, founding_limit, plans: [{ id, kind, price_label, amount,
-  currency, days, available, remaining }] }`. `remaining` υπάρχει μόνο στο
-  founding· `available=false` όταν εξαντλήθηκε.
+  `{ enabled, price_label, days, founding_limit, trial_days, plans: [{ id, kind,
+  price_label, amount, currency, days, available, remaining }] }`. `remaining` υπάρχει
+  μόνο στο founding· `available=false` όταν εξαντλήθηκε.
 - POST /api/billing/checkout (auth) body `{ plan?: "monthly"|"founding"|"standard" }`
-  (default `monthly`) → `{ url }` Stripe Checkout. 503
-  `billing_not_configured`, 400 `unknown_plan`, 409 `already_pro` ή
-  `founding_sold_out`. Lifetime checkout δημιουργεί Stripe customer + invoice
-  (απόδειξη/τιμολόγιο) και ακυρώνει τυχόν ενεργή μηνιαία συνδρομή στο τέλος
-  της πληρωμένης περιόδου.
-- POST /api/billing/portal (auth) → `{ url }` Stripe Billing Portal. 503
-  `billing_not_configured`, 409 `no_billing_account` όταν δεν υπάρχει
-  συνδρομή Stripe. Το portal επιτρέπει αλλαγή κάρτας, τιμολόγια και ακύρωση
-  στο τέλος της περιόδου.
-- POST /api/billing/webhook — Stripe signature over RAW body. Idempotent στο
-  Stripe event id. Χειρίζεται:
-  - `checkout.session.completed` — subscription ή lifetime grant.
-  - `invoice.paid` — monthly renewal, επεκτείνει τη λήξη.
-  - `customer.subscription.updated/deleted` — ενημερώνει το
-    `billing_subscriptions` status/period.
-  - `charge.refunded` — πλήρες refund revoke Pro μόνο αν το refunded
-    `payment_intent` είναι η τελευταία αγορά· ένα παλιό refund δεν κόβει
-    νεότερη αγορά. Λάθος υπογραφή → 400 `invalid_signature`.
+  (default `monthly`) → `{ url }` Stripe Checkout. Η πρώτη χρέωση της συνδρομής γίνεται
+  όταν τελειώσει η δοκιμή ή το δώρο που τρέχει (αν μένουν πάνω από 49 ώρες). 503
+  `billing_not_configured`, 400 `unknown_plan`, 409 `subscription_exists` (→ portal),
+  `already_lifetime` ή `founding_sold_out`.
+- POST /api/billing/portal (auth) → `{ url }` Stripe Billing Portal, και για όσους
+  αγόρασαν για πάντα (αποδείξεις). 409 `no_billing_account` χωρίς καμία πληρωμή.
+- POST /api/billing/webhook — υπογραφή πάνω στο RAW body, αλλιώς 400
+  `invalid_signature`. Αν κάτι αποτύχει απαντά 5xx και το Stripe ξαναστέλνει. Events
+  που πρέπει να είναι ενεργά στο Dashboard:
+  - `checkout.session.completed`, `checkout.session.async_payment_succeeded` — αγορά. Η
+    αγορά για πάντα ακυρώνει τη συνδρομή.
+  - `invoice.paid`, `customer.subscription.created|updated|deleted|paused|resumed` — η
+    κατάσταση διαβάζεται κάθε φορά από το Stripe, άρα η σειρά άφιξης δεν μετρά. Χρόνο
+    προσθέτει μόνο πληρωμένη περίοδος (ή δοκιμή του Stripe).
+  - `charge.refunded` (πλήρης), `charge.dispute.closed` (χαμένη) — σταματούν τη συνδρομή
+    και την πρόσβαση, εκτός αν υπάρχει νεότερη πληρωμή.
 
 ### GET /api/health
-200 `{ ok: true, version }` — χωρίς auth, για monitoring.
+200 `{ ok: true, version, epoch }` — χωρίς auth, για monitoring. 503 `ok: false` όταν δεν
+απαντά η βάση.
 
 ## Rate limiting
 
-tower_governor keyed από `CF-Connecting-IP` (fallback peer IP):
-auth endpoints 10 req/min/IP· sync 120 req/min/IP. Το `CF-Connecting-IP`
-γίνεται trusted μόνο σε loopback bind· σε άλλο bind απαιτεί ρητό
-`ANABASIS_TRUST_CF_IP=1` (μόνο πίσω από trusted proxy). Συν το persistent
-failed-login lockout στο accounts (πιο πάνω).
+tower_governor ανά `CF-Connecting-IP` (IPv6: ανά /64· fallback η IP της σύνδεσης).
+429 `rate_limited` με `Retry-After`. Burst και μετά ένα κάθε:
+
+| Τι | Burst | Ρυθμός |
+|---|---|---|
+| `/api/auth/*` | 30 | 2 s |
+| `email/start`, `password/reset/request` | 8 | 10 λεπτά |
+| `claim_admin` | 5 | 12 λεπτά |
+| `/api/me`, `/api/sync/*` | 120 | 0,5 s |
+| `/api/social/*`, `/api/admin/*` | 60 | 1 s |
+| avatars | 300 | 1 s |
+| `/api/billing/*` | 30 | 2 s |
+| `billing/webhook` | 300 | 0,1 s |
+
+Το `CF-Connecting-IP` γίνεται trusted μόνο σε loopback bind· σε άλλο bind απαιτεί ρητό
+`ANABASIS_TRUST_CF_IP=1` (μόνο πίσω από trusted proxy). Συν το persistent failed-login
+lockout στο accounts (πιο πάνω).
 
 ## Client-side συμβόλαιο (frontend)
 
@@ -317,7 +390,11 @@ failed-login lockout στο accounts (πιο πάνω).
 
 - Binary: `server/target/release/anabasis-api`, port 8121 (env `ANABASIS_API_PORT`).
 - DB: `~/.local/share/anabasis-server/anabasis.db` (env `ANABASIS_DB_PATH`) — WAL mode.
-- Env: `ANABASIS_ADMIN_EMAIL` (πρώτο signup με αυτό το email = admin).
+- Env: `ANABASIS_ADMIN_EMAIL` (πρώτη εγγραφή με αυτό το email = admin).
+- Email: `ANABASIS_SMTP_*` ή τα κοινά `SMTP_*`. Το όνομα αποστολέα είναι πάντα «Anabasis»·
+  άλλη διεύθυνση με `ANABASIS_SMTP_FROM`.
+- Rollback: παλιότερος binary αρνείται βάση με άγνωστο migration. Πριν τον γυρίσεις πίσω
+  από το 0018, με σταματημένο server: `sqlite3 anabasis.db < server/rollback/0018_access.sql`.
 - systemd user unit `anabasis-api.service` + Cloudflare tunnel ingress:
   `anabasis.axonos.dev` path `/api/*` → `http://localhost:8121` ΠΡΙΝ το
   υπάρχον rule του :8120.

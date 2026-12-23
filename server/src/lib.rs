@@ -1,12 +1,15 @@
+pub mod access;
 pub mod admin;
 pub mod app;
 pub mod auth;
 pub mod billing;
 pub mod db;
+pub mod email_code;
 pub mod error;
 pub mod json;
-pub mod magic;
+pub mod mail;
 pub mod oauth;
 pub mod social;
+pub mod stripe;
 pub mod sync;
 pub mod util;

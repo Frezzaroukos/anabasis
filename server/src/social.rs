@@ -3,9 +3,11 @@
 //! ΓΙΑΤΙ ξεχωριστό module αντί για sync_rows: ένα friendship συνδέει ΔΥΟ
 //! account_ids· ο `sync.rs` απορρίπτει κάθε row με `user_id != auth.account_id`.
 //! Άρα το social graph ΔΕΝ μπορεί ΠΟΤΕ να περάσει από το per-account LWW mirror.
-//! Τα κοινωνικά endpoints είναι πίσω από `AuthUser` + sync_governor rate-limit,
-//! με **SQL-enforced privacy**: leaderboard/profile views φιλτράρουν
-//! `share_profile`/friendship στο SQL, ποτέ client-side. Εξαίρεση το
+//! Τα κοινωνικά endpoints θέλουν ενεργή πρόσβαση (`EntitledUser`)· το δικό του
+//! προφίλ, η αφαίρεση φίλου και η αναφορά μένουν ανοιχτά και μετά τη λήξη, γιατί
+//! είναι έλεγχος ιδιωτικότητας. Όλα με **SQL-enforced privacy**: leaderboard και
+//! profile views φιλτράρουν `share_profile`/friendship στο SQL, ποτέ client-side.
+//! Εξαίρεση το
 //! `/public/user/{username}`: είναι σκόπιμα logged-out ώστε ένα invite link να
 //! ανοίγει για φίλο που δεν έχει ακόμα λογαριασμό — δείχνει ΜΟΝΟ προφίλ με
 //! `share_profile=1`. Ο server είναι authoritative για level/tier/altitude (τα
@@ -21,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
+use crate::access::EntitledUser;
 use crate::app::AppState;
 use crate::auth::AuthUser;
 use crate::error::AppError;
@@ -274,7 +277,7 @@ pub struct PublishStatsRequest {
 
 pub async fn publish_stats(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
     AppJson(body): AppJson<PublishStatsRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     // Clamp + server-authoritative derivation (αγνοούμε τυχόν client level/tier).
@@ -351,7 +354,7 @@ pub struct FriendRow {
 /// Accepted φίλοι + τα (aggregate) stats τους. UNION και στις δύο κατευθύνσεις.
 pub async fn friends(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
 ) -> Result<impl IntoResponse, AppError> {
     let rows = sqlx::query_as::<_, FriendRow>(
         "SELECT a.id AS account_id, a.username AS username, a.display_name AS display_name, a.avatar_token AS avatar_url,
@@ -379,7 +382,7 @@ pub async fn friends(
 /// Εκκρεμή αιτήματα — εισερχόμενα (προς αποδοχή) + εξερχόμενα (σε αναμονή).
 pub async fn requests(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
 ) -> Result<impl IntoResponse, AppError> {
     let rows = sqlx::query_as::<_, FriendRow>(
         "SELECT a.id AS account_id, a.username AS username, a.display_name AS display_name, a.avatar_token AS avatar_url,
@@ -414,7 +417,7 @@ pub struct FriendRequestBody {
 
 pub async fn send_request(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
     AppJson(body): AppJson<FriendRequestBody>,
 ) -> Result<impl IntoResponse, AppError> {
     let username = normalize_username(&body.username).ok_or_else(|| {
@@ -484,7 +487,7 @@ pub async fn send_request(
 
 pub async fn accept_request(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
     Path(other_id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     // Αποδοχή μόνο εισερχόμενου pending (εγώ = addressee).
@@ -640,7 +643,7 @@ pub struct LeaderboardRow {
 
 pub async fn leaderboard(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
     axum::extract::Query(q): axum::extract::Query<LeaderboardQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     // ΠΑΝΤΑ μέσα ο ίδιος (βλέπει τη θέση του) + οι επιλέξιμοι άλλοι. Η privacy
@@ -737,7 +740,7 @@ pub struct SearchResult {
 
 pub async fn search(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
     axum::extract::Query(q): axum::extract::Query<SearchQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let query = q.q.trim().to_lowercase();
@@ -837,7 +840,7 @@ pub async fn public_profile_anonymous(
 
 pub async fn public_profile(
     State(state): State<AppState>,
-    user: AuthUser,
+    EntitledUser(user): EntitledUser,
     Path(username): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     let username = normalize_username(&username).ok_or_else(AppError::not_found)?;

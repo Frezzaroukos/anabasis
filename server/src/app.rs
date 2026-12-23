@@ -1,12 +1,15 @@
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use argon2::{Argon2, PasswordHasher};
-use axum::http::{header, HeaderValue, Method};
-use axum::response::IntoResponse;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use lettre::message::Mailbox;
 use serde::Serialize;
 use time::OffsetDateTime;
 use tower_governor::governor::GovernorConfigBuilder;
@@ -15,7 +18,9 @@ use tower_governor::{GovernorError, GovernorLayer};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::{admin, auth, billing, magic, oauth, social, sync};
+use crate::access::AccessPolicy;
+use crate::error::AppError;
+use crate::{admin, auth, billing, email_code, mail, oauth, social, sync};
 
 /// "Sign in with Google" — παρών μόνο όταν έχουν οριστεί ΚΑΙ τα δύο env vars
 /// (ANABASIS_GOOGLE_CLIENT_ID/SECRET, βλ. main.rs)· `AppState.google_oauth ==
@@ -27,11 +32,25 @@ pub struct GoogleOAuthConfig {
     /// π.χ. `https://anabasis.axonos.dev` — base για το OAuth redirect_uri
     /// ΚΑΙ για το τελικό redirect προς τη SPA μετά το callback.
     pub public_url: String,
+    /// Στα tests δείχνουν σε τοπικό ψεύτικο Google.
+    pub token_url: String,
+    pub userinfo_url: String,
 }
 
-/// SMTP config για magic-link email. `AppState.email == None` σημαίνει το
-/// feature είναι πλήρως δορμάν (providers→magic:false, request→503), όπως το
-/// Google OAuth χωρίς creds. Ορίζεται από τα ANABASIS_SMTP_* env vars (main.rs).
+impl GoogleOAuthConfig {
+    pub fn new(client_id: String, client_secret: String, public_url: String) -> Self {
+        Self {
+            client_id,
+            client_secret,
+            public_url,
+            token_url: "https://oauth2.googleapis.com/token".into(),
+            userinfo_url: "https://openidconnect.googleapis.com/v1/userinfo".into(),
+        }
+    }
+}
+
+/// SMTP για κωδικούς σύνδεσης και αλλαγή κωδικού. `AppState.email == None` = ο
+/// server δεν στέλνει email και οι ροές αυτές απαντούν `email_login_unavailable`.
 #[derive(Debug, Clone)]
 pub struct EmailConfig {
     pub host: String,
@@ -68,16 +87,15 @@ impl EmailConfig {
             .unwrap_or(587);
         let public_url =
             pick(&["ANABASIS_PUBLIC_URL"]).unwrap_or_else(|| "https://anabasis.axonos.dev".into());
-        // From: explicit ANABASIS_SMTP_FROM wins; else build from the shared
-        // SMTP_FROM (+ optional display name); else fall back to the SMTP user.
-        let from = pick(&["ANABASIS_SMTP_FROM"])
-            .or_else(|| {
-                pick(&["SMTP_FROM"]).map(|addr| match pick(&["SMTP_FROM_NAME"]) {
-                    Some(name) => format!("{name} <{addr}>"),
-                    None => addr,
-                })
-            })
-            .unwrap_or_else(|| format!("Anabasis <{username}>"));
+        // Το κοινό email.env ανήκει και σε άλλα έργα: κρατάμε μόνο τη διεύθυνση, το
+        // όνομα που βλέπει ο χρήστης είναι πάντα Anabasis.
+        let from = pick(&["ANABASIS_SMTP_FROM"]).unwrap_or_else(|| {
+            let shared = pick(&["SMTP_FROM"]).unwrap_or_else(|| username.clone());
+            let address = shared
+                .parse::<Mailbox>()
+                .map_or(shared, |mailbox| mailbox.email.to_string());
+            format!("Anabasis <{address}>")
+        });
 
         Some(EmailConfig {
             host,
@@ -112,10 +130,14 @@ pub struct AppState {
     /// άλλο bind, εκτός αν ζητηθεί ρητά με ANABASIS_TRUST_CF_IP=1.
     pub trust_cf_ip: bool,
     pub google_oauth: Option<GoogleOAuthConfig>,
-    /// SMTP config για magic-link· None ⇒ δορμάν.
+    /// SMTP· None ⇒ ο server δεν στέλνει email.
     pub email: Option<EmailConfig>,
-    /// Ένα reused reqwest::Client (κρατάει connection pool/DNS cache) — μόνο
-    /// για τα Google token/userinfo calls του oauth module.
+    /// Μόνο στα tests: τα email μαζεύονται εδώ αντί να φύγουν.
+    pub outbox: Option<mail::Outbox>,
+    /// Ποιος μπορεί να χρησιμοποιεί την εφαρμογή (συνδρομή, δοκιμή).
+    pub access: AccessPolicy,
+    /// Ένα reused reqwest::Client (κρατάει connection pool/DNS cache) για Google
+    /// και Stripe, με όριο χρόνου ώστε να μη μένει ποτέ κρεμασμένο αίτημα.
     pub http_client: reqwest::Client,
     /// Ανώτατο πλήθος αποθηκευμένων sync_rows ανά λογαριασμό (abusive-growth
     /// φρένο· βλ. sync::push). Override μέσω ANABASIS_MAX_ROWS_PER_ACCOUNT.
@@ -148,6 +170,13 @@ pub async fn build_state(
         .hash_password(b"anabasis-dummy-timing-password")
         .map(|h| h.to_string())
         .map_err(|e| sqlx::Error::Configuration(e.to_string().into()))?;
+    let http_client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| sqlx::Error::Configuration(e.into()))?;
+    let env = |key: &str| std::env::var(key).ok();
+    let billing = billing::BillingConfig::resolve(env);
 
     Ok(AppState {
         pool,
@@ -163,13 +192,15 @@ pub async fn build_state(
         started_at: OffsetDateTime::now_utc(),
         google_oauth,
         email,
-        http_client: reqwest::Client::new(),
+        outbox: None,
+        access: AccessPolicy::resolve(env, billing.is_some()),
+        http_client,
         max_rows_per_account: std::env::var("ANABASIS_MAX_ROWS_PER_ACCOUNT")
             .ok()
             .and_then(|v| v.trim().parse::<i64>().ok())
             .filter(|n| *n > 0)
             .unwrap_or(DEFAULT_MAX_ROWS_PER_ACCOUNT),
-        billing: billing::BillingConfig::resolve(|key| std::env::var(key).ok()),
+        billing,
     })
 }
 
@@ -181,57 +212,102 @@ const ALLOWED_ORIGINS: &[&str] = &[
     "http://localhost:8120",
 ];
 
-/// Rate-limit key: προτιμά `CF-Connecting-IP` (πίσω από cloudflared), αλλιώς
-/// peer addr μέσω `ConnectInfo`. Ποτέ δεν αποτυγχάνει την εξαγωγή (fallback σε
-/// ένα κοινό bucket) — απουσία peer info δεν πρέπει να σκάει σε 500.
+/// Από ποιον έρχεται ένα αίτημα, για τα όρια: `CF-Connecting-IP` πίσω από το
+/// cloudflared, αλλιώς η διεύθυνση της σύνδεσης. Χωρίς καμία, κοινός κουβάς.
 #[derive(Debug, Clone, Copy)]
-struct CfConnectingIpKeyExtractor {
+struct ClientIp {
     trust_cf_ip: bool,
 }
 
-impl KeyExtractor for CfConnectingIpKeyExtractor {
+impl KeyExtractor for ClientIp {
     type Key = IpAddr;
 
     fn extract<T>(&self, req: &axum::http::Request<T>) -> Result<Self::Key, GovernorError> {
-        if self.trust_cf_ip {
-            if let Some(ip) = req
-                .headers()
-                .get("cf-connecting-ip")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.trim().parse::<IpAddr>().ok())
-            {
-                return Ok(ip);
-            }
-        }
-        if let Some(connect_info) = req
-            .extensions()
-            .get::<axum::extract::ConnectInfo<SocketAddr>>()
-        {
-            return Ok(connect_info.0.ip());
-        }
-        Ok(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        let forwarded = || {
+            let value = req.headers().get("cf-connecting-ip")?.to_str().ok()?;
+            value.trim().parse::<IpAddr>().ok()
+        };
+        let peer = || {
+            let info = req
+                .extensions()
+                .get::<axum::extract::ConnectInfo<SocketAddr>>()?;
+            Some(info.0.ip())
+        };
+        let ip = self
+            .trust_cf_ip
+            .then(forwarded)
+            .flatten()
+            .or_else(peer)
+            .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+        Ok(rate_limit_key(ip))
     }
 }
 
+/// Μία συνδρομή IPv6 έχει ολόκληρο /64: ανά διεύθυνση, κανένα όριο δεν θα έπιανε.
+fn rate_limit_key(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => {
+            let network = u128::from(v6) & !u128::from(u64::MAX);
+            IpAddr::V6(Ipv6Addr::from(network))
+        }
+        v4 => v4,
+    }
+}
+
+/// `$burst` αιτήματα μονομιάς ανά πελάτη και μετά ένα κάθε `$every`. Macro και όχι
+/// συνάρτηση, γιατί ο τύπος του layer έχει μέσα τύπους του `governor` που δεν
+/// εξάγει το `tower_governor`.
+macro_rules! limit {
+    ($state:expr, $burst:expr, $every:expr) => {{
+        let config = GovernorConfigBuilder::default()
+            .key_extractor(ClientIp {
+                trust_cf_ip: $state.trust_cf_ip,
+            })
+            .period($every)
+            .burst_size($burst)
+            .finish()
+            .expect("μη μηδενικό όριο");
+        let limiter = config.limiter().clone();
+        tokio::spawn(async move {
+            // Χωρίς αυτό ο πίνακας των IP μεγαλώνει για πάντα.
+            loop {
+                tokio::time::sleep(LIMITER_CLEANUP).await;
+                limiter.retain_recent();
+            }
+        });
+        GovernorLayer::new(config).error_handler(rate_limited)
+    }};
+}
+
+const LIMITER_CLEANUP: Duration = Duration::from_secs(600);
+
+fn rate_limited(err: GovernorError) -> Response<Body> {
+    let GovernorError::TooManyRequests { wait_time, .. } = err else {
+        return AppError::internal("Αποτυχία ελέγχου ορίων.").into_response();
+    };
+    let mut response = AppError::rate_limited().into_response();
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(wait_time.max(1)));
+    response
+}
+
 pub fn router(state: AppState) -> Router {
-    let auth_governor = GovernorConfigBuilder::default()
-        .key_extractor(CfConnectingIpKeyExtractor {
-            trust_cf_ip: state.trust_cf_ip,
-        })
-        .period(Duration::from_secs(6)) // 10 req/min: burst 10, refill 1 ανά 6s
-        .burst_size(10)
-        .finish()
-        .expect("έγκυρο governor config για auth");
+    let secs = Duration::from_secs;
 
-    let sync_governor = GovernorConfigBuilder::default()
-        .key_extractor(CfConnectingIpKeyExtractor {
-            trust_cf_ip: state.trust_cf_ip,
-        })
-        .period(Duration::from_millis(500)) // 120 req/min: burst 120, refill 1 ανά 500ms
-        .burst_size(120)
-        .finish()
-        .expect("έγκυρο governor config για sync");
-
+    // Κινητά δίκτυα μοιράζονται μία IP σε πολλούς: το γενικό όριο είναι χαλαρό και τον
+    // κωδικό τον προστατεύει το κλείδωμα ανά λογαριασμό. Ό,τι στέλνει email ή δίνει
+    // δικαιώματα έχει δικό του, σφιχτό όριο.
+    let mail_routes = Router::new()
+        .route("/email/start", post(email_code::start))
+        .route(
+            "/password/reset/request",
+            post(auth::password_reset_request),
+        )
+        .layer(limit!(state, 8, secs(600)));
+    let claim_routes = Router::new()
+        .route("/claim_admin", post(auth::claim_admin))
+        .layer(limit!(state, 5, secs(720)));
     let auth_routes = Router::new()
         .route("/signup", post(auth::signup))
         .route("/login", post(auth::login))
@@ -241,54 +317,34 @@ pub fn router(state: AppState) -> Router {
         .route("/change_password", post(auth::change_password))
         .route("/set_password", post(auth::set_password))
         .route(
-            "/password/reset/request",
-            post(auth::password_reset_request),
-        )
-        .route(
             "/password/reset/consume",
             post(auth::password_reset_consume),
         )
         .route("/redeem_code", post(auth::redeem_code))
         .route("/sessions", get(auth::sessions))
         .route("/sessions/{id}/revoke", post(auth::revoke_session))
-        .route("/claim_admin", post(auth::claim_admin))
+        .route("/email/verify", post(email_code::verify))
         .route("/oauth/providers", get(oauth::providers))
         .route("/oauth/google/start", get(oauth::google_start))
         .route("/oauth/google/callback", get(oauth::google_callback))
-        .route("/magic/request", post(magic::request))
-        .route("/magic/consume", post(magic::consume))
-        .layer(GovernorLayer::new(auth_governor));
+        .route("/oauth/exchange", post(oauth::exchange))
+        .layer(limit!(state, 30, secs(2)))
+        .merge(mail_routes)
+        .merge(claim_routes);
 
     let sync_routes = Router::new()
         .route("/push", post(sync::push))
         .route("/pull", post(sync::pull))
-        .layer(GovernorLayer::new(sync_governor));
-
-    // Social: πιο σφιχτό rate-limit (60/min) — το send_request είναι το κύριο
-    // enumeration surface· uniform not-found + αυτό το όριο το καλύπτουν.
-    let social_governor = GovernorConfigBuilder::default()
-        .key_extractor(CfConnectingIpKeyExtractor {
-            trust_cf_ip: state.trust_cf_ip,
-        })
-        .period(Duration::from_secs(1)) // 60 req/min: burst 60, refill 1 ανά 1s
-        .burst_size(60)
-        .finish()
-        .expect("έγκυρο governor config για social");
+        .layer(limit!(state, 120, Duration::from_millis(500)));
 
     // Avatars are fetched by <img> for every leaderboard row, so they must not
     // share the 60/min social governor. Tokens are unguessable and immutable.
-    let avatar_governor = GovernorConfigBuilder::default()
-        .key_extractor(CfConnectingIpKeyExtractor {
-            trust_cf_ip: state.trust_cf_ip,
-        })
-        .period(Duration::from_secs(1))
-        .burst_size(300)
-        .finish()
-        .expect("έγκυρο governor config για avatars");
     let avatar_routes = Router::new()
         .route("/api/social/avatar/{token}", get(social::avatar))
-        .layer(GovernorLayer::new(avatar_governor));
+        .layer(limit!(state, 300, secs(1)));
 
+    // Social: πιο σφιχτό rate-limit (60/min) — το send_request είναι το κύριο
+    // enumeration surface· uniform not-found + αυτό το όριο το καλύπτουν.
     let social_routes = Router::new()
         .route("/me", get(social::me))
         .route("/profile", post(social::update_profile))
@@ -308,13 +364,19 @@ pub fn router(state: AppState) -> Router {
             "/public/user/{username}",
             get(social::public_profile_anonymous),
         )
-        .layer(GovernorLayer::new(social_governor));
+        .layer(limit!(state, 60, secs(1)));
 
+    // Το Stripe στέλνει όλα τα events από λίγες IP: το webhook δεν μοιράζεται όριο
+    // με τους πελάτες.
+    let webhook_routes = Router::new()
+        .route("/webhook", post(billing::stripe_webhook))
+        .layer(limit!(state, 300, Duration::from_millis(100)));
     let billing_routes = Router::new()
         .route("/config", get(billing::config))
         .route("/checkout", post(billing::checkout))
         .route("/portal", post(billing::portal))
-        .route("/webhook", post(billing::stripe_webhook));
+        .layer(limit!(state, 30, secs(2)))
+        .merge(webhook_routes);
 
     let admin_routes = Router::new()
         .route("/users", get(admin::list_users))
@@ -326,7 +388,14 @@ pub fn router(state: AppState) -> Router {
         .route("/reports/{id}/review", post(admin::review_report))
         .route("/comp_codes", post(admin::create_comp_code))
         .route("/stats", get(admin::stats))
-        .route("/gc", post(admin::gc));
+        .route("/gc", post(admin::gc))
+        .layer(limit!(state, 60, secs(1)));
+
+    let account_routes = Router::new().route("/api/me", get(auth::me)).layer(limit!(
+        state,
+        120,
+        Duration::from_millis(500)
+    ));
 
     let allow_origin: Vec<HeaderValue> = ALLOWED_ORIGINS
         .iter()
@@ -343,7 +412,7 @@ pub fn router(state: AppState) -> Router {
 
     Router::new()
         .route("/api/health", get(health))
-        .route("/api/me", get(auth::me))
+        .merge(account_routes)
         .nest("/api/auth", auth_routes)
         .nest("/api/sync", sync_routes)
         .nest("/api/social", social_routes)
@@ -364,12 +433,23 @@ struct HealthResponse {
     epoch: String,
 }
 
-async fn health(axum::extract::State(state): axum::extract::State<AppState>) -> impl IntoResponse {
-    Json(HealthResponse {
-        ok: true,
+/// «Ζει» σημαίνει ότι απαντά και η βάση, όχι μόνο ότι τρέχει η διεργασία.
+async fn health(State(state): State<AppState>) -> impl IntoResponse {
+    let ok = sqlx::query_scalar::<_, i64>("SELECT 1 FROM meta WHERE key = 'epoch'")
+        .fetch_one(&state.pool)
+        .await
+        .is_ok();
+    let status = if ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    let body = HealthResponse {
+        ok,
         version: env!("CARGO_PKG_VERSION"),
-        epoch: state.epoch.clone(),
-    })
+        epoch: state.epoch,
+    };
+    (status, Json(body))
 }
 
 /// Βοηθητικό για main.rs: default path όταν δεν έχει οριστεί `ANABASIS_DB_PATH`.
@@ -433,14 +513,14 @@ mod email_config_tests {
     }
 
     #[test]
-    fn shared_smtp_vars_resolve_with_from_name() {
-        // The axonos email.env shape: SMTP_* names, display name separate.
+    fn shared_smtp_vars_keep_the_address_but_never_the_other_projects_name() {
+        // The axonos email.env shape: SMTP_* names, display name of another project.
         let cfg = EmailConfig::resolve(lookup(&[
             ("SMTP_HOST", "smtp.gmail.com"),
             ("SMTP_USER", "axonos@gmail.com"),
             ("SMTP_PASS", "apppassword16ch"),
-            ("SMTP_FROM", "no-reply@axonos.dev"),
-            ("SMTP_FROM_NAME", "Anabasis"),
+            ("SMTP_FROM", "Someone Else <no-reply@axonos.dev>"),
+            ("SMTP_FROM_NAME", "Someone Else"),
         ]))
         .expect("should resolve from shared vars");
         assert_eq!(cfg.host, "smtp.gmail.com");
@@ -470,5 +550,19 @@ mod email_config_tests {
         ]))
         .expect("resolves");
         assert_eq!(cfg.from, "Anabasis <solo@gmail.com>");
+    }
+}
+
+#[cfg(test)]
+mod rate_limit_tests {
+    use super::rate_limit_key;
+
+    #[test]
+    fn one_ipv6_network_is_one_client() {
+        let key = |ip: &str| rate_limit_key(ip.parse().unwrap()).to_string();
+        assert_eq!(key("2a02:587:1:2:aaaa::1"), key("2a02:587:1:2:bbbb::9"));
+        assert_ne!(key("2a02:587:1:2::1"), key("2a02:587:1:3::1"));
+        assert_eq!(key("203.0.113.7"), "203.0.113.7");
+        assert_eq!(key("::ffff:203.0.113.7"), "203.0.113.7");
     }
 }

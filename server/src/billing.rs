@@ -1,10 +1,10 @@
-//! Stripe billing: monthly subscription + lifetime purchases.
+//! Πληρωμές με Stripe: μηνιαία συνδρομή και αγορά για πάντα.
 //!
-//! Dormant by default: without `ANABASIS_STRIPE_SECRET_KEY`,
-//! `ANABASIS_STRIPE_WEBHOOK_SECRET`, and at least one price id, checkout
-//! returns 503 and the UI shows "upgrade coming soon". The webhook is the only
-//! place that grants a paid plan automatically; the admin endpoint remains for
-//! gifts/support. No secret value is ever logged.
+//! Ανενεργό χωρίς `ANABASIS_STRIPE_SECRET_KEY`, `ANABASIS_STRIPE_WEBHOOK_SECRET` και
+//! τουλάχιστον μία τιμή. Πρόσβαση δίνει μόνο το webhook, ποτέ η επιστροφή του
+//! browser. Για τις συνδρομές το webhook είναι απλώς ειδοποίηση: η κατάσταση
+//! διαβάζεται κάθε φορά από το Stripe (`sync_subscription`), άρα δεν πειράζει αν τα
+//! events φτάσουν με λάθος σειρά, δύο φορές ή καθυστερημένα. Κανένα μυστικό στα logs.
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -12,24 +12,24 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
 use hmac::{Hmac, KeyInit, Mac};
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Sha256;
 use time::{Duration as TimeDuration, OffsetDateTime};
 
+use crate::access::is_lifetime;
 use crate::app::AppState;
-use crate::auth::{plan_is_active, AuthUser};
+use crate::auth::AuthUser;
 use crate::error::AppError;
 use crate::json::AppJson;
+use crate::stripe::{self, id_of, Subscription};
 use crate::util::{constant_time_eq, format_iso, now, now_iso, parse_iso};
 
 type HmacSha256 = Hmac<Sha256>;
 
-fn format_unix_iso(seconds: i64) -> String {
-    OffsetDateTime::from_unix_timestamp(seconds)
-        .map(format_iso)
-        .unwrap_or_else(|_| format_iso(now()))
-}
+/// Όριο του Stripe για ημερομηνία πρώτης χρέωσης στο Checkout, με λίγο περιθώριο.
+const MIN_TRIAL_AHEAD: TimeDuration = TimeDuration::hours(49);
 
 const DEFAULT_MONTHLY_DAYS: i64 = 31;
 const DEFAULT_FOUNDING_LIMIT: i64 = 250;
@@ -41,6 +41,7 @@ const STANDARD_ID: &str = "standard";
 pub enum PlanKind {
     Subscription,
     Lifetime,
+    Refund,
 }
 
 impl PlanKind {
@@ -48,6 +49,7 @@ impl PlanKind {
         match self {
             Self::Subscription => "subscription",
             Self::Lifetime => "lifetime",
+            Self::Refund => "refund",
         }
     }
 }
@@ -71,6 +73,11 @@ pub struct BillingConfig {
     pub legacy_days: i64,
     pub founding_limit: i64,
     pub price_label: Option<String>,
+    /// Το Stripe ως έμπορος (merchant of record): αποδίδει εκείνο τον ΦΠΑ κάθε
+    /// χώρας. Θέλει πρώτα ενεργοποίηση και έγκριση στο Dashboard.
+    pub managed_payments: bool,
+    /// Στα tests δείχνει σε τοπικό ψεύτικο Stripe.
+    pub api_base: String,
 }
 
 impl BillingConfig {
@@ -149,6 +156,8 @@ impl BillingConfig {
             legacy_days,
             founding_limit,
             price_label: pick("ANABASIS_STRIPE_PRICE_LABEL"),
+            managed_payments: pick("ANABASIS_STRIPE_MANAGED_PAYMENTS").as_deref() == Some("1"),
+            api_base: stripe::API_BASE.into(),
         })
     }
 
@@ -177,6 +186,8 @@ pub struct BillingConfigResponse {
     plans: Vec<PlanResponse>,
     /// Public campaign cap — the landing counter uses this, not a hardcoded 250.
     founding_limit: i64,
+    /// Μέρες δωρεάν δοκιμής για νέο λογαριασμό· 0 = καμία.
+    trial_days: i64,
 }
 
 pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse> {
@@ -187,6 +198,7 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
             days: DEFAULT_MONTHLY_DAYS,
             plans: Vec::new(),
             founding_limit: 0,
+            trial_days: state.access.trial_days,
         });
     };
 
@@ -219,6 +231,7 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
         days: cfg.legacy_days,
         plans,
         founding_limit: cfg.founding_limit,
+        trial_days: state.access.trial_days,
     })
 }
 
@@ -232,230 +245,212 @@ fn require_config(state: &AppState) -> Result<&BillingConfig, AppError> {
     })
 }
 
+fn param(key: &str, value: impl Into<String>) -> (String, String) {
+    (key.into(), value.into())
+}
+
 #[derive(Deserialize, Default)]
 pub struct CheckoutRequest {
     plan: Option<String>,
 }
 
-/// POST /api/billing/checkout — authenticated; returns a Stripe Checkout URL.
-/// The plan is granted only by the webhook, never by this response.
+#[derive(Serialize)]
+pub struct HostedPage {
+    url: String,
+}
+
+/// POST /api/billing/checkout — σύνδεσμος για τη σελίδα πληρωμής του Stripe.
 pub async fn checkout(
     State(state): State<AppState>,
     auth: AuthUser,
     AppJson(body): AppJson<CheckoutRequest>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<Json<HostedPage>, AppError> {
     let cfg = require_config(&state)?;
     let plan = cfg
         .plan(body.plan.as_deref().unwrap_or(MONTHLY_ID))
         .ok_or_else(|| AppError::bad_request("unknown_plan", "Άγνωστο πλάνο πληρωμής."))?;
 
-    let current: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
-            .bind(&auth.account_id)
-            .fetch_optional(&state.pool)
-            .await?;
-    let Some((current_plan, current_expires)) = current else {
-        return Err(AppError::not_found());
-    };
-    let current_active = plan_is_active(&current_plan, current_expires.as_deref());
-    let current_lifetime = current_active && current_expires.is_none();
-    if current_lifetime || (current_active && plan.kind == PlanKind::Subscription) {
-        return Err(AppError::conflict(
-            "already_pro",
-            "Το Pro είναι ήδη ενεργό σε αυτόν τον λογαριασμό.",
-        ));
+    // Η βάση μπορεί να έχασε ένα webhook: πριν αρνηθούμε, ρωτάμε το Stripe.
+    for (id, _) in open_subscriptions(&state, &auth.account_id).await? {
+        sync_subscription(&state, cfg, &id, None).await?;
     }
 
-    if plan.id == FOUNDING_ID {
-        let sold = founding_sold(&state.pool).await?;
-        if sold >= cfg.founding_limit {
+    let (email, created_at, current_plan, expires_at, customer): (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT email, created_at, plan, plan_expires_at, stripe_customer_id
+         FROM accounts WHERE id = ?",
+    )
+    .bind(&auth.account_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if is_lifetime(&current_plan, expires_at.as_deref()) {
+        return Err(AppError::already_lifetime());
+    }
+    if plan.kind == PlanKind::Subscription {
+        // Μια `incomplete` δεν πληρώθηκε ποτέ και σβήνει μόνη της σε 23 ώρες: δεν
+        // εμποδίζει δεύτερη προσπάθεια.
+        let has_subscription = open_subscriptions(&state, &auth.account_id)
+            .await?
+            .iter()
+            .any(|(_, status)| status != "incomplete");
+        if has_subscription {
             return Err(AppError::conflict(
-                "founding_sold_out",
-                "Η founding προσφορά έχει εξαντληθεί.",
+                "subscription_exists",
+                "Υπάρχει ήδη συνδρομή. Άνοιξε τη διαχείριση πληρωμής.",
             ));
         }
     }
-
-    let email: String = sqlx::query_scalar("SELECT email FROM accounts WHERE id = ?")
-        .bind(&auth.account_id)
-        .fetch_one(&state.pool)
-        .await?;
+    if plan.id == FOUNDING_ID && founding_sold(&state.pool).await? >= cfg.founding_limit {
+        return Err(AppError::conflict(
+            "founding_sold_out",
+            "Η founding προσφορά έχει εξαντληθεί.",
+        ));
+    }
 
     let base = cfg.public_url.trim_end_matches('/');
-    let success_url = format!("{base}/settings/account?billing=success&plan={}", plan.id);
-    let cancel_url = format!("{base}/settings/account?billing=cancel");
-    let days = plan.days.unwrap_or(0).to_string();
-    let mut params: Vec<(String, String)> = vec![
-        ("success_url".into(), success_url),
-        ("cancel_url".into(), cancel_url),
-        ("client_reference_id".into(), auth.account_id.clone()),
-        ("customer_email".into(), email),
-        ("line_items[0][price]".into(), plan.price_id.clone()),
-        ("line_items[0][quantity]".into(), "1".into()),
-        ("metadata[account_id]".into(), auth.account_id.clone()),
-        ("metadata[plan]".into(), plan.id.clone()),
-        ("metadata[days]".into(), days),
-        (
-            "custom_text[submit][message]".into(),
-            format!("14-day withdrawal right. Refunds: {base}/legal/refund"),
+    let mut params = vec![
+        param(
+            "success_url",
+            format!("{base}/settings/account?billing=success&plan={}", plan.id),
         ),
+        param(
+            "cancel_url",
+            format!("{base}/settings/account?billing=cancel"),
+        ),
+        param("client_reference_id", &auth.account_id),
+        param("line_items[0][price]", &plan.price_id),
+        param("line_items[0][quantity]", "1"),
+        param("metadata[account_id]", &auth.account_id),
+        param("metadata[plan]", &plan.id),
+        param("metadata[days]", plan.days.unwrap_or(0).to_string()),
     ];
-    match plan.kind {
-        PlanKind::Subscription => {
-            params.push(("mode".into(), "subscription".into()));
-            params.push((
-                "subscription_data[metadata][account_id]".into(),
-                auth.account_id.clone(),
-            ));
-            params.push(("subscription_data[metadata][plan]".into(), plan.id.clone()));
-        }
-        PlanKind::Lifetime => {
-            params.push(("mode".into(), "payment".into()));
-            // One-time Pro needs a real customer + invoice for receipts and
-            // the 14-day refund record. Subscription mode does this by default.
-            params.push(("customer_creation".into(), "always".into()));
-            params.push(("invoice_creation[enabled]".into(), "true".into()));
-        }
+    match &customer {
+        Some(customer) => params.push(param("customer", customer)),
+        None => params.push(param("customer_email", email)),
     }
-
-    let res = state
-        .http_client
-        .post("https://api.stripe.com/v1/checkout/sessions")
-        .bearer_auth(&cfg.secret_key)
-        .form(&params)
-        .send()
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "stripe checkout request failed");
-            AppError::new(
-                StatusCode::BAD_GATEWAY,
-                "billing_provider_error",
-                "Δεν μπόρεσα να ξεκινήσω την πληρωμή. Δοκίμασε ξανά.",
-            )
-        })?;
-
-    if !res.status().is_success() {
-        let status = res.status();
-        let body = res.text().await.unwrap_or_default();
-        tracing::error!(%status, body = %body, "stripe checkout rejected");
-        return Err(AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Η πληρωμή δεν ξεκίνησε. Δοκίμασε ξανά.",
+    if cfg.managed_payments {
+        params.push(param("managed_payments[enabled]", "true"));
+    } else {
+        params.push(param(
+            "custom_text[submit][message]",
+            format!("14-day withdrawal right. Refunds: {base}/legal/refund"),
         ));
     }
+    match plan.kind {
+        PlanKind::Subscription => {
+            params.push(param("mode", "subscription"));
+            params.push(param(
+                "subscription_data[metadata][account_id]",
+                &auth.account_id,
+            ));
+            params.push(param("subscription_data[metadata][plan]", &plan.id));
+            // Η πρώτη χρέωση γίνεται όταν τελειώσει ό,τι έχει ήδη (δοκιμή ή δώρο):
+            // όποιος γράφεται νωρίς δεν χάνει μέρες.
+            let already_covered = state
+                .access
+                .trial_end(&created_at)
+                .max(expires_at.as_deref().and_then(parse_iso))
+                .filter(|until| *until - now() > MIN_TRIAL_AHEAD);
+            if let Some(until) = already_covered {
+                params.push(param(
+                    "subscription_data[trial_end]",
+                    until.unix_timestamp().to_string(),
+                ));
+            }
+        }
+        PlanKind::Lifetime => {
+            params.push(param("mode", "payment"));
+            // Απόδειξη και πελάτης για την επιστροφή των 14 ημερών· στις συνδρομές
+            // (και στο managed payments) το κάνει μόνο του το Stripe.
+            if customer.is_none() {
+                params.push(param("customer_creation", "always"));
+            }
+            if !cfg.managed_payments {
+                params.push(param("invoice_creation[enabled]", "true"));
+            }
+        }
+        PlanKind::Refund => return Err(AppError::bad_request("unknown_plan", "Άγνωστο πλάνο.")),
+    }
 
-    let body: Value = res.json().await.map_err(|err| {
-        tracing::error!(error = %err, "stripe checkout returned non-json");
-        AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Μη αναμενόμενη απάντηση από την πληρωμή.",
-        )
-    })?;
-    let url = body["url"].as_str().ok_or_else(|| {
-        AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Η πληρωμή δεν επέστρεψε σύνδεσμο.",
-        )
-    })?;
-
-    Ok(Json(json!({ "url": url })))
+    let session = stripe::request(&state, cfg, Method::POST, "checkout/sessions", &params).await?;
+    hosted_page(&session)
 }
 
-#[derive(Serialize)]
-pub struct BillingPortalResponse {
-    url: String,
+fn hosted_page(session: &Value) -> Result<Json<HostedPage>, AppError> {
+    let url = session["url"]
+        .as_str()
+        .ok_or(stripe::StripeError::Unreachable)?;
+    Ok(Json(HostedPage { url: url.into() }))
 }
 
-/// POST /api/billing/portal — authenticated; returns a Stripe Billing Portal URL.
-/// The portal is only useful for recurring subscriptions: lifetime owners have
-/// nothing to renew or cancel. The webhook remains the source of truth for plan
-/// changes; opening the portal never grants anything by itself.
+/// POST /api/billing/portal — σελίδα του Stripe για κάρτα, ακύρωση και αποδείξεις.
 pub async fn portal(
     State(state): State<AppState>,
     auth: AuthUser,
-) -> Result<Json<BillingPortalResponse>, AppError> {
+) -> Result<Json<HostedPage>, AppError> {
     let cfg = require_config(&state)?;
-    let subscription_id: Option<String> = sqlx::query_scalar(
-        "SELECT subscription_id FROM billing_subscriptions
-         WHERE account_id = ?
-         ORDER BY CASE status
-                    WHEN 'active' THEN 0
-                    WHEN 'trialing' THEN 0
-                    WHEN 'past_due' THEN 1
-                    ELSE 2
-                  END,
-                  updated_at DESC, created_at DESC
-         LIMIT 1",
-    )
-    .bind(&auth.account_id)
-    .fetch_optional(&state.pool)
-    .await?;
-    let Some(subscription_id) = subscription_id else {
-        return Err(AppError::conflict(
-            "no_billing_account",
-            "Δεν βρέθηκε συνδρομή Stripe για αυτόν τον λογαριασμό.",
-        ));
+    let customer = match account_customer(&state, &auth.account_id).await? {
+        Some(customer) => customer,
+        None => customer_from_subscription(&state, cfg, &auth.account_id).await?,
     };
-
-    let customer_id = subscription_customer(&state, cfg, &subscription_id).await?;
-    let return_url = format!("{}/settings/account", cfg.public_url.trim_end_matches('/'));
-    let res = state
-        .http_client
-        .post("https://api.stripe.com/v1/billing_portal/sessions")
-        .bearer_auth(&cfg.secret_key)
-        .form(&[
-            ("customer", customer_id.as_str()),
-            ("return_url", return_url.as_str()),
-        ])
-        .send()
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "stripe portal request failed");
-            AppError::new(
-                StatusCode::BAD_GATEWAY,
-                "billing_provider_error",
-                "Δεν μπόρεσα να ανοίξω τη διαχείριση χρέωσης. Δοκίμασε ξανά.",
-            )
-        })?;
-
-    if !res.status().is_success() {
-        let status = res.status();
-        let body = res.text().await.unwrap_or_default();
-        tracing::error!(%status, body = %body, "stripe portal rejected");
-        return Err(AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Η διαχείριση χρέωσης δεν άνοιξε. Δοκίμασε ξανά.",
-        ));
-    }
-
-    let body: Value = res.json().await.map_err(|err| {
-        tracing::error!(error = %err, "stripe portal returned non-json");
-        AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Μη αναμενόμενη απάντηση από την πληρωμή.",
-        )
-    })?;
-    let url = body["url"].as_str().ok_or_else(|| {
-        AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Η διαχείριση χρέωσης δεν επέστρεψε σύνδεσμο.",
-        )
-    })?;
-
-    Ok(Json(BillingPortalResponse {
-        url: url.to_string(),
-    }))
+    let params = [
+        param("customer", customer),
+        param(
+            "return_url",
+            format!("{}/settings/account", cfg.public_url.trim_end_matches('/')),
+        ),
+    ];
+    let session = stripe::request(
+        &state,
+        cfg,
+        Method::POST,
+        "billing_portal/sessions",
+        &params,
+    )
+    .await?;
+    hosted_page(&session)
 }
 
-/// POST /api/billing/webhook — Stripe signature verified over the RAW body.
-/// Event ids are idempotent. Handles checkout completions, subscription
-/// renewals, subscription state changes, and full refunds.
+async fn account_customer(state: &AppState, account_id: &str) -> Result<Option<String>, AppError> {
+    let customer: Option<Option<String>> =
+        sqlx::query_scalar("SELECT stripe_customer_id FROM accounts WHERE id = ?")
+            .bind(account_id)
+            .fetch_optional(&state.pool)
+            .await?;
+    Ok(customer.flatten())
+}
+
+/// Συνδρομές πριν από το 0018 δεν κράτησαν πελάτη: τον δίνει η ίδια η συνδρομή.
+async fn customer_from_subscription(
+    state: &AppState,
+    cfg: &BillingConfig,
+    account_id: &str,
+) -> Result<String, AppError> {
+    let latest: Option<String> = sqlx::query_scalar(
+        "SELECT subscription_id FROM billing_subscriptions
+         WHERE account_id = ? ORDER BY updated_at DESC LIMIT 1",
+    )
+    .bind(account_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some(id) = latest {
+        sync_subscription(state, cfg, &id, Some(account_id)).await?;
+    }
+    account_customer(state, account_id).await?.ok_or_else(|| {
+        AppError::conflict(
+            "no_billing_account",
+            "Δεν βρέθηκε πληρωμή για αυτόν τον λογαριασμό.",
+        )
+    })
+}
+
+/// POST /api/billing/webhook — η υπογραφή ελέγχεται πάνω στο ΑΚΑΤΕΡΓΑΣΤΟ σώμα.
+/// Κάθε σφάλμα εδώ απαντά 4xx/5xx, οπότε το Stripe ξαναστέλνει το event για μέρες.
 pub async fn stripe_webhook(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -480,25 +475,40 @@ pub async fn stripe_webhook(
 
     let event: Value = serde_json::from_slice(&body)
         .map_err(|_| AppError::bad_request("invalid_payload", "Μη έγκυρο σώμα webhook."))?;
-    let event_type = event["type"].as_str().unwrap_or_default();
     let event_id = event["id"]
         .as_str()
         .filter(|id| !id.is_empty())
         .ok_or_else(|| AppError::bad_request("missing_event_id", "Λείπει το event id."))?;
     let object = &event["data"]["object"];
 
-    match event_type {
+    match event["type"].as_str().unwrap_or_default() {
         "checkout.session.completed" | "checkout.session.async_payment_succeeded" => {
-            handle_checkout_completed(&state, cfg, event_id, object).await?;
+            checkout_completed(&state, cfg, event_id, object).await?;
         }
-        "invoice.paid" => {
-            handle_invoice_paid(&state, event_id, object).await?;
-        }
-        "customer.subscription.updated" | "customer.subscription.deleted" => {
-            handle_subscription_change(&state, object).await?;
+        "invoice.paid" => invoice_paid(&state, cfg, event_id, object).await?,
+        "customer.subscription.created"
+        | "customer.subscription.updated"
+        | "customer.subscription.deleted"
+        | "customer.subscription.paused"
+        | "customer.subscription.resumed" => {
+            if let Some(id) = object["id"].as_str() {
+                sync_subscription(&state, cfg, id, None).await?;
+            }
         }
         "charge.refunded" => {
-            handle_refund(&state, event_id, object).await?;
+            let (amount, refunded) = (
+                object["amount"].as_i64().unwrap_or(0),
+                object["amount_refunded"].as_i64().unwrap_or(0),
+            );
+            let is_full =
+                object["refunded"].as_bool() == Some(true) || (amount > 0 && refunded >= amount);
+            if is_full {
+                payment_reversed(&state, cfg, event_id, object).await?;
+            }
+        }
+        // Αμφισβήτηση χρέωσης που χάθηκε: τα χρήματα επέστρεψαν στον πελάτη.
+        "charge.dispute.closed" if object["status"].as_str() == Some("lost") => {
+            payment_reversed(&state, cfg, event_id, object).await?;
         }
         _ => {}
     }
@@ -506,230 +516,177 @@ pub async fn stripe_webhook(
     Ok(Json(json!({ "received": true })))
 }
 
-async fn handle_checkout_completed(
+async fn checkout_completed(
     state: &AppState,
     cfg: &BillingConfig,
     event_id: &str,
     session: &Value,
 ) -> Result<(), AppError> {
-    let account_id = session["client_reference_id"]
+    let Some(account_id) = session["client_reference_id"]
         .as_str()
         .or_else(|| session["metadata"]["account_id"].as_str())
-        .ok_or_else(|| AppError::bad_request("missing_account", "Λείπει ο λογαριασμός."))?;
+    else {
+        // Αγορά άλλου προϊόντος στον ίδιο λογαριασμό Stripe. Με σφάλμα εδώ το Stripe
+        // θα απενεργοποιούσε κάποια στιγμή όλο το webhook.
+        return Ok(());
+    };
+    if let Some(customer) = id_of(&session["customer"]) {
+        remember_customer(state, account_id, customer).await?;
+    }
+
+    if let Some(subscription_id) = id_of(&session["subscription"]) {
+        return sync_subscription(state, cfg, subscription_id, Some(account_id))
+            .await
+            .map(|_| ());
+    }
+
+    // Καθυστερημένοι τρόποι πληρωμής: το «completed» έρχεται πριν από τα χρήματα.
+    if !matches!(
+        session["payment_status"].as_str(),
+        Some("paid" | "no_payment_required")
+    ) {
+        return Ok(());
+    }
     let plan_id = session["metadata"]["plan"]
         .as_str()
         .filter(|id| !id.is_empty())
         .unwrap_or("legacy");
-    let is_subscription =
-        session["mode"].as_str() == Some("subscription") || session["subscription"].is_string();
-
-    if is_subscription {
-        if session["status"].as_str() != Some("complete") {
-            return Ok(());
-        }
-        // Delayed methods fire checkout.session.completed while payment_status
-        // is still unpaid. Granting here would open Pro before the charge.
-        let payment_status = session["payment_status"].as_str().unwrap_or("");
-        if payment_status != "paid" && payment_status != "no_payment_required" {
-            return Ok(());
-        }
-        let subscription_id = session["subscription"].as_str().unwrap_or_default();
-        let period_end = subscription_period_end(state, cfg, subscription_id).await;
-        let expires_at = period_end
-            .map(format_unix_iso)
-            .unwrap_or_else(|| format_iso(now() + TimeDuration::days(DEFAULT_MONTHLY_DAYS)));
-        upsert_subscription(
-            &state.pool,
-            subscription_id,
-            account_id,
-            "active",
-            Some(&expires_at),
-        )
-        .await?;
-        apply_plan(
-            &state.pool,
-            account_id,
-            MONTHLY_ID,
-            PlanKind::Subscription,
-            Some(&expires_at),
-            event_id,
-            session["id"].as_str(),
-            session["amount_total"].as_i64(),
-            session["currency"].as_str(),
-            Some(subscription_id),
-            session["payment_intent"].as_str(),
-        )
-        .await?;
-        return Ok(());
-    }
-
-    if session["payment_status"].as_str() != Some("paid") {
-        return Ok(());
-    }
-    let (kind, expires_at) = if plan_id == FOUNDING_ID || plan_id == STANDARD_ID {
-        (PlanKind::Lifetime, None)
+    let grant = if plan_id == FOUNDING_ID || plan_id == STANDARD_ID {
+        Grant::Lifetime
     } else {
         let days = session["metadata"]["days"]
             .as_str()
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(cfg.legacy_days)
             .clamp(1, 3650);
-        (
-            PlanKind::Subscription,
-            Some(format_iso(now() + TimeDuration::days(days))),
-        )
+        Grant::Until(now() + TimeDuration::days(days))
     };
-    apply_plan(
-        &state.pool,
-        account_id,
-        plan_id,
-        kind,
-        expires_at.as_deref(),
+
+    let payment = Payment {
         event_id,
-        session["id"].as_str(),
-        session["amount_total"].as_i64(),
-        session["currency"].as_str(),
-        None,
-        session["payment_intent"].as_str(),
-    )
-    .await?;
-    if kind == PlanKind::Lifetime {
-        // Fair transition: keep the already-paid month, but stop the renewal.
-        cancel_active_subscriptions(state, cfg, account_id).await;
+        account_id,
+        reference: session["id"].as_str(),
+        amount: session["amount_total"].as_i64(),
+        currency: session["currency"].as_str(),
+        plan: plan_id,
+        kind: match grant {
+            Grant::Lifetime => PlanKind::Lifetime,
+            Grant::Until(_) => PlanKind::Subscription,
+        },
+        subscription_id: None,
+        payment_intent: id_of(&session["payment_intent"]),
+    };
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if payment.record(&mut tx).await? {
+        grant.apply(&mut tx, account_id).await?;
+    }
+    tx.commit().await?;
+
+    // Όποιος αγόρασε για πάντα δεν ξαναχρεώνεται μήνα. Αν αποτύχει, το Stripe
+    // ξαναστέλνει το event και συνεχίζει από εδώ.
+    if matches!(grant, Grant::Lifetime) {
+        cancel_all_subscriptions(state, account_id).await?;
     }
     Ok(())
 }
 
-async fn handle_invoice_paid(
+async fn invoice_paid(
     state: &AppState,
+    cfg: &BillingConfig,
     event_id: &str,
     invoice: &Value,
 ) -> Result<(), AppError> {
-    if invoice["status"].as_str() != Some("paid") && invoice["paid"].as_bool() != Some(true) {
+    let Some(subscription_id) = stripe::invoice_subscription(invoice) else {
+        return Ok(()); // Τιμολόγιο αγοράς για πάντα: το χειρίζεται το checkout.
+    };
+    let Some(account_id) = sync_subscription(state, cfg, subscription_id, None).await? else {
         return Ok(());
-    }
-    let subscription_id = invoice["subscription"]
-        .as_str()
-        .or_else(|| invoice["subscription_details"]["subscription"].as_str())
-        .unwrap_or_default();
-    let Some(account_id) = subscription_account(&state.pool, subscription_id).await? else {
-        tracing::warn!(subscription_id, "invoice.paid for unknown subscription");
+    };
+    let amount = invoice["amount_paid"].as_i64().unwrap_or(0);
+    let Some(invoice_id) = invoice["id"].as_str().filter(|_| amount > 0) else {
         return Ok(());
     };
 
-    let period_end = invoice["lines"]["data"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|line| line["period"]["end"].as_i64())
-        .max()
-        .or_else(|| invoice["period_end"].as_i64());
-    let expires_at = period_end
-        .map(format_unix_iso)
-        .unwrap_or_else(|| format_iso(now() + TimeDuration::days(DEFAULT_MONTHLY_DAYS)));
-    upsert_subscription(
-        &state.pool,
-        subscription_id,
-        &account_id,
-        "active",
-        Some(&expires_at),
-    )
-    .await?;
-    apply_plan(
-        &state.pool,
-        &account_id,
-        MONTHLY_ID,
-        PlanKind::Subscription,
-        Some(&expires_at),
+    // Η πληρωμή κρατιέται για να βρεθεί ο λογαριασμός αν γίνει επιστροφή.
+    let full;
+    let payment_intent = match stripe::invoice_payment_intent(invoice) {
+        Some(id) => Some(id),
+        None => {
+            let path = format!("invoices/{invoice_id}");
+            let expand = [param("expand[]", "payments")];
+            full = stripe::request(state, cfg, Method::GET, &path, &expand).await?;
+            stripe::invoice_payment_intent(&full)
+        }
+    };
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    Payment {
         event_id,
-        invoice["id"].as_str(),
-        invoice["amount_paid"].as_i64(),
-        invoice["currency"].as_str(),
-        Some(subscription_id),
-        invoice["payment_intent"].as_str(),
-    )
-    .await?;
-    Ok(())
-}
-
-async fn handle_subscription_change(
-    state: &AppState,
-    subscription: &Value,
-) -> Result<(), AppError> {
-    let Some(subscription_id) = subscription["id"].as_str() else {
-        return Ok(());
-    };
-    let status = subscription["status"].as_str().unwrap_or("unknown");
-    let period_end = subscription["current_period_end"]
-        .as_i64()
-        .map(format_unix_iso);
-    sqlx::query(
-        "UPDATE billing_subscriptions
-         SET status = ?, current_period_end = COALESCE(?, current_period_end), updated_at = ?
-         WHERE subscription_id = ?",
-    )
-    .bind(status)
-    .bind(period_end)
-    .bind(now_iso())
-    .bind(subscription_id)
-    .execute(&state.pool)
-    .await?;
-    Ok(())
-}
-
-async fn handle_refund(state: &AppState, event_id: &str, charge: &Value) -> Result<(), AppError> {
-    let amount = charge["amount"].as_i64().unwrap_or(0);
-    let refunded = charge["amount_refunded"].as_i64().unwrap_or(0);
-    if charge["refunded"].as_bool() != Some(true) && (amount == 0 || refunded < amount) {
-        return Ok(());
+        account_id: &account_id,
+        reference: Some(invoice_id),
+        amount: Some(amount),
+        currency: invoice["currency"].as_str(),
+        plan: MONTHLY_ID,
+        kind: PlanKind::Subscription,
+        subscription_id: Some(subscription_id),
+        payment_intent,
     }
-    let Some(payment_intent) = charge["payment_intent"].as_str() else {
+    .record(&mut tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Πλήρης επιστροφή χρημάτων ή χαμένη αμφισβήτηση: η συνδρομή σταματά στο Stripe
+/// και κλείνει η πρόσβαση, εκτός αν υπάρχει νεότερη πληρωμή.
+async fn payment_reversed(
+    state: &AppState,
+    cfg: &BillingConfig,
+    event_id: &str,
+    object: &Value,
+) -> Result<(), AppError> {
+    let Some(payment_intent) = id_of(&object["payment_intent"]) else {
         return Ok(());
     };
-    let account_id: Option<String> = sqlx::query_scalar(
-        "SELECT account_id FROM billing_events
-         WHERE payment_intent = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+    let original: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT account_id, subscription_id FROM billing_events
+         WHERE payment_intent = ? AND kind != 'refund'
+         ORDER BY created_at DESC, rowid DESC LIMIT 1",
     )
     .bind(payment_intent)
     .fetch_optional(&state.pool)
     .await?;
-    let Some(account_id) = account_id else {
+    let Some((account_id, subscription_id)) = original else {
+        tracing::warn!("refund or dispute for a payment we never recorded");
         return Ok(());
     };
 
-    let mut tx = state.pool.begin().await?;
-    let inserted = sqlx::query(
-        "INSERT OR IGNORE INTO billing_events
-         (event_id, account_id, provider, session_id, amount_total, currency, days,
-          plan, kind, subscription_id, payment_intent, created_at)
-         VALUES (?, ?, 'stripe', ?, ?, ?, 0, 'refund', 'refund', NULL, ?, ?)",
-    )
-    .bind(event_id)
-    .bind(&account_id)
-    .bind(charge["id"].as_str())
-    .bind(amount)
-    .bind(charge["currency"].as_str())
-    .bind(payment_intent)
-    .bind(now_iso())
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if inserted == 0 {
-        tx.rollback().await?;
-        return Ok(());
+    if let Some(id) = &subscription_id {
+        cancel_now(state, cfg, id).await?;
     }
-    let latest_payment: Option<String> = sqlx::query_scalar(
+
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let latest: Option<String> = sqlx::query_scalar(
         "SELECT payment_intent FROM billing_events
-         WHERE account_id = ? AND plan != 'refund' AND payment_intent IS NOT NULL
+         WHERE account_id = ? AND kind != 'refund' AND payment_intent IS NOT NULL
          ORDER BY created_at DESC, rowid DESC LIMIT 1",
     )
     .bind(&account_id)
     .fetch_optional(&mut *tx)
     .await?;
-    if latest_payment.as_deref() == Some(payment_intent) {
+    let reversal = Payment {
+        event_id,
+        account_id: &account_id,
+        reference: object["id"].as_str(),
+        amount: object["amount"].as_i64(),
+        currency: object["currency"].as_str(),
+        plan: "refund",
+        kind: PlanKind::Refund,
+        subscription_id: subscription_id.as_deref(),
+        payment_intent: Some(payment_intent),
+    };
+    if reversal.record(&mut tx).await? && latest.as_deref() == Some(payment_intent) {
         sqlx::query(
-            "UPDATE accounts
-             SET plan = 'free', plan_expires_at = NULL, plan_source = 'refund'
+            "UPDATE accounts SET plan = 'free', plan_expires_at = NULL, plan_source = 'refund'
              WHERE id = ? AND plan_source = 'stripe'",
         )
         .bind(&account_id)
@@ -740,97 +697,234 @@ async fn handle_refund(state: &AppState, event_id: &str, charge: &Value) -> Resu
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn apply_plan(
-    pool: &sqlx::SqlitePool,
-    account_id: &str,
-    plan_id: &str,
-    kind: PlanKind,
-    expires_at: Option<&str>,
-    event_id: &str,
-    session_id: Option<&str>,
-    amount_total: Option<i64>,
-    currency: Option<&str>,
-    subscription_id: Option<&str>,
-    payment_intent: Option<&str>,
-) -> Result<bool, AppError> {
-    let current: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
-            .bind(account_id)
-            .fetch_optional(pool)
+/// Κάνει τη βάση να συμφωνεί με το Stripe για μία συνδρομή και επιστρέφει τον
+/// λογαριασμό της (`None` = δεν αντιστοιχεί σε κανέναν δικό μας).
+async fn sync_subscription(
+    state: &AppState,
+    cfg: &BillingConfig,
+    subscription_id: &str,
+    known_account: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let path = format!("subscriptions/{subscription_id}");
+    let expand = [param("expand[]", "latest_invoice")];
+    let subscription = match stripe::request(state, cfg, Method::GET, &path, &expand).await {
+        Ok(body) => Subscription::parse(&body).ok_or(stripe::StripeError::Unreachable)?,
+        Err(err) if err.is_missing() => {
+            sqlx::query(
+                "UPDATE billing_subscriptions SET status = 'canceled', updated_at = ?
+                 WHERE subscription_id = ?",
+            )
+            .bind(now_iso())
+            .bind(subscription_id)
+            .execute(&state.pool)
             .await?;
-    let Some((current_plan, current_expires)) = current else {
-        // Stripe can send a stale event for a deleted account; acknowledge it.
-        tracing::warn!(account_id, "stripe event for missing account");
-        return Ok(false);
+            return Ok(None);
+        }
+        Err(err) => return Err(err.into()),
     };
 
-    let days = expires_at
-        .and_then(parse_iso)
-        .map(|expires| (expires - now()).whole_days().max(0))
-        .unwrap_or(0);
-    let mut tx = pool.begin().await?;
-    let inserted = sqlx::query(
-        "INSERT OR IGNORE INTO billing_events
-         (event_id, account_id, provider, session_id, amount_total, currency, days,
-          plan, kind, subscription_id, payment_intent, created_at)
-         VALUES (?, ?, 'stripe', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    let account: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM accounts WHERE id = COALESCE(
+             ?1,
+             (SELECT account_id FROM billing_subscriptions WHERE subscription_id = ?2),
+             ?3,
+             (SELECT id FROM accounts WHERE stripe_customer_id = ?4))",
     )
-    .bind(event_id)
-    .bind(account_id)
-    .bind(session_id)
-    .bind(amount_total)
-    .bind(currency)
-    .bind(days)
-    .bind(plan_id)
-    .bind(kind.as_str())
+    .bind(known_account)
     .bind(subscription_id)
-    .bind(payment_intent)
-    .bind(now_iso())
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-
-    if inserted == 0 {
-        tx.rollback().await?;
-        return Ok(false);
+    .bind(&subscription.account_id)
+    .bind(&subscription.customer)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(account_id) = account else {
+        tracing::warn!(subscription_id, "stripe subscription without an account");
+        return Ok(None);
+    };
+    if let Some(customer) = &subscription.customer {
+        remember_customer(state, &account_id, customer).await?;
     }
 
-    let current_active = plan_is_active(&current_plan, current_expires.as_deref());
-    let current_lifetime = current_active && current_expires.is_none();
-    if !current_lifetime {
-        match kind {
-            PlanKind::Lifetime => {
-                sqlx::query(
-                    "UPDATE accounts
-                     SET plan = 'pro', plan_expires_at = NULL, plan_source = 'stripe'
-                     WHERE id = ?",
-                )
-                .bind(account_id)
-                .execute(&mut *tx)
-                .await?;
-            }
-            PlanKind::Subscription => {
-                let current_until = current_expires.as_deref().and_then(parse_iso);
-                let target = expires_at.and_then(parse_iso).unwrap_or_else(now);
-                let base = current_until
-                    .filter(|until| *until > now())
-                    .unwrap_or_else(now);
-                let final_expiry = format_iso(if target > base { target } else { base });
-                sqlx::query(
-                    "UPDATE accounts
-                     SET plan = 'pro', plan_expires_at = ?, plan_source = 'stripe'
-                     WHERE id = ?",
-                )
-                .bind(&final_expiry)
-                .bind(account_id)
-                .execute(&mut *tx)
-                .await?;
-            }
-        }
+    let period_end = subscription.period_end.and_then(from_unix);
+    let ts = now_iso();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT INTO billing_subscriptions
+         (subscription_id, account_id, status, cancel_at_period_end, current_period_end,
+          created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+         ON CONFLICT(subscription_id) DO UPDATE SET
+           status = excluded.status,
+           cancel_at_period_end = excluded.cancel_at_period_end,
+           current_period_end = COALESCE(excluded.current_period_end, current_period_end),
+           updated_at = excluded.updated_at",
+    )
+    .bind(subscription_id)
+    .bind(&account_id)
+    .bind(&subscription.status)
+    .bind(subscription.ends)
+    .bind(period_end.map(format_iso))
+    .bind(&ts)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(until) = subscription.paid_through().and_then(from_unix) {
+        Grant::Until(until).apply(&mut tx, &account_id).await?;
     }
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(account_id))
+}
+
+fn from_unix(seconds: i64) -> Option<OffsetDateTime> {
+    OffsetDateTime::from_unix_timestamp(seconds).ok()
+}
+
+async fn remember_customer(
+    state: &AppState,
+    account_id: &str,
+    customer: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE accounts SET stripe_customer_id = ?1 WHERE id = ?2 AND stripe_customer_id IS NOT ?1",
+    )
+    .bind(customer)
+    .bind(account_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(())
+}
+
+/// Συνδρομές που μπορούν ακόμα να χρεώσουν τον πελάτη: `(id, status)`.
+async fn open_subscriptions(
+    state: &AppState,
+    account_id: &str,
+) -> Result<Vec<(String, String)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT subscription_id, status FROM billing_subscriptions
+         WHERE account_id = ? AND status NOT IN ('canceled', 'incomplete_expired')",
+    )
+    .bind(account_id)
+    .fetch_all(&state.pool)
+    .await?)
+}
+
+async fn cancel_now(
+    state: &AppState,
+    cfg: &BillingConfig,
+    subscription_id: &str,
+) -> Result<(), AppError> {
+    let path = format!("subscriptions/{subscription_id}");
+    match stripe::request(state, cfg, Method::DELETE, &path, &[]).await {
+        Ok(_) => {}
+        Err(err) if err.is_missing() => {}
+        Err(err) => return Err(err.into()),
+    }
+    sqlx::query(
+        "UPDATE billing_subscriptions SET status = 'canceled', updated_at = ?
+         WHERE subscription_id = ?",
+    )
+    .bind(now_iso())
+    .bind(subscription_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(())
+}
+
+/// Καμία συνδρομή του λογαριασμού δεν μένει να χρεώνει.
+pub(crate) async fn cancel_all_subscriptions(
+    state: &AppState,
+    account_id: &str,
+) -> Result<(), AppError> {
+    for (id, _) in open_subscriptions(state, account_id).await? {
+        cancel_now(state, require_config(state)?, &id).await?;
+    }
+    Ok(())
+}
+
+enum Grant {
+    Lifetime,
+    Until(OffsetDateTime),
+}
+
+impl Grant {
+    /// Μόνο προσθέτει χρόνο: ποτέ δεν κόντυνε ό,τι έχει ήδη ο λογαριασμός.
+    async fn apply(
+        &self,
+        tx: &mut sqlx::SqliteConnection,
+        account_id: &str,
+    ) -> Result<(), AppError> {
+        let current: Option<(String, Option<String>)> =
+            sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
+                .bind(account_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some((plan, expires_at)) = current else {
+            tracing::warn!(account_id, "stripe payment for a missing account");
+            return Ok(());
+        };
+        if is_lifetime(&plan, expires_at.as_deref()) {
+            return Ok(());
+        }
+        let new_expiry = match self {
+            Self::Lifetime => None,
+            Self::Until(until) => {
+                let has_longer = plan == "pro"
+                    && expires_at
+                        .as_deref()
+                        .and_then(parse_iso)
+                        .is_some_and(|existing| existing >= *until);
+                if has_longer {
+                    return Ok(());
+                }
+                Some(format_iso(*until))
+            }
+        };
+        sqlx::query(
+            "UPDATE accounts SET plan = 'pro', plan_expires_at = ?, plan_source = 'stripe'
+             WHERE id = ?",
+        )
+        .bind(new_expiry)
+        .bind(account_id)
+        .execute(&mut *tx)
+        .await?;
+        Ok(())
+    }
+}
+
+/// Μία γραμμή στο βιβλίο πληρωμών. Το event id είναι μοναδικό, άρα το ίδιο event
+/// δεν μετρά ποτέ δεύτερη φορά.
+struct Payment<'a> {
+    event_id: &'a str,
+    account_id: &'a str,
+    reference: Option<&'a str>,
+    amount: Option<i64>,
+    currency: Option<&'a str>,
+    plan: &'a str,
+    kind: PlanKind,
+    subscription_id: Option<&'a str>,
+    payment_intent: Option<&'a str>,
+}
+
+impl Payment<'_> {
+    async fn record(&self, tx: &mut sqlx::SqliteConnection) -> Result<bool, AppError> {
+        let inserted = sqlx::query(
+            "INSERT OR IGNORE INTO billing_events
+             (event_id, account_id, provider, session_id, amount_total, currency, days,
+              plan, kind, subscription_id, payment_intent, created_at)
+             VALUES (?, ?, 'stripe', ?, ?, ?, 0, ?, ?, ?, ?, ?)",
+        )
+        .bind(self.event_id)
+        .bind(self.account_id)
+        .bind(self.reference)
+        .bind(self.amount)
+        .bind(self.currency)
+        .bind(self.plan)
+        .bind(self.kind.as_str())
+        .bind(self.subscription_id)
+        .bind(self.payment_intent)
+        .bind(now_iso())
+        .execute(tx)
+        .await?;
+        Ok(inserted.rows_affected() > 0)
+    }
 }
 
 async fn founding_sold(pool: &sqlx::SqlitePool) -> Result<i64, AppError> {
@@ -839,7 +933,7 @@ async fn founding_sold(pool: &sqlx::SqlitePool) -> Result<i64, AppError> {
          WHERE purchase.plan = ? AND purchase.kind = 'lifetime'
            AND NOT EXISTS (
              SELECT 1 FROM billing_events AS refund
-             WHERE refund.plan = 'refund'
+             WHERE refund.kind = 'refund'
                AND refund.payment_intent = purchase.payment_intent
            )",
     )
@@ -847,165 +941,6 @@ async fn founding_sold(pool: &sqlx::SqlitePool) -> Result<i64, AppError> {
     .fetch_one(pool)
     .await?;
     Ok(count)
-}
-
-async fn subscription_account(
-    pool: &sqlx::SqlitePool,
-    subscription_id: &str,
-) -> Result<Option<String>, AppError> {
-    if subscription_id.is_empty() {
-        return Ok(None);
-    }
-    let account_id: Option<String> = sqlx::query_scalar(
-        "SELECT account_id FROM billing_subscriptions WHERE subscription_id = ?",
-    )
-    .bind(subscription_id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(account_id)
-}
-
-async fn upsert_subscription(
-    pool: &sqlx::SqlitePool,
-    subscription_id: &str,
-    account_id: &str,
-    status: &str,
-    current_period_end: Option<&str>,
-) -> Result<(), AppError> {
-    if subscription_id.is_empty() {
-        return Ok(());
-    }
-    let ts = now_iso();
-    sqlx::query(
-        "INSERT INTO billing_subscriptions
-         (subscription_id, account_id, status, current_period_end, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(subscription_id) DO UPDATE SET
-           account_id = excluded.account_id,
-           status = excluded.status,
-           current_period_end = COALESCE(excluded.current_period_end, billing_subscriptions.current_period_end),
-           updated_at = excluded.updated_at",
-    )
-    .bind(subscription_id)
-    .bind(account_id)
-    .bind(status)
-    .bind(current_period_end)
-    .bind(&ts)
-    .bind(&ts)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-/// After a lifetime purchase, stop any recurring subscription at the end of
-/// the paid period. Best-effort: the lifetime grant is already committed and a
-/// provider hiccup must not fail the webhook (Stripe would retry, but the plan
-/// is correct). The subscription.updated webhook will record the final state.
-async fn cancel_active_subscriptions(state: &AppState, cfg: &BillingConfig, account_id: &str) {
-    let ids: Vec<String> = sqlx::query_scalar(
-        "SELECT subscription_id FROM billing_subscriptions
-         WHERE account_id = ? AND status IN ('active','trialing','past_due','unpaid')",
-    )
-    .bind(account_id)
-    .fetch_all(&state.pool)
-    .await
-    .unwrap_or_default();
-    for id in ids {
-        let res = state
-            .http_client
-            .post(format!("https://api.stripe.com/v1/subscriptions/{id}"))
-            .bearer_auth(&cfg.secret_key)
-            .form(&[("cancel_at_period_end", "true")])
-            .send()
-            .await;
-        match res {
-            Ok(res) if !res.status().is_success() => {
-                let status = res.status();
-                let body = res.text().await.unwrap_or_default();
-                tracing::warn!(%status, body = %body, subscription_id = %id, "stripe lifetime cancel rejected");
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, subscription_id = %id, "stripe lifetime cancel failed");
-            }
-            Ok(_) => {}
-        }
-    }
-}
-
-async fn subscription_customer(
-    state: &AppState,
-    cfg: &BillingConfig,
-    subscription_id: &str,
-) -> Result<String, AppError> {
-    let res = state
-        .http_client
-        .get(format!(
-            "https://api.stripe.com/v1/subscriptions/{subscription_id}"
-        ))
-        .bearer_auth(&cfg.secret_key)
-        .send()
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "stripe subscription lookup failed");
-            AppError::new(
-                StatusCode::BAD_GATEWAY,
-                "billing_provider_error",
-                "Δεν μπόρεσα να βρω τη συνδρομή. Δοκίμασε ξανά.",
-            )
-        })?;
-    if !res.status().is_success() {
-        let status = res.status();
-        let body = res.text().await.unwrap_or_default();
-        tracing::error!(%status, body = %body, "stripe subscription lookup rejected");
-        return Err(AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Δεν βρέθηκε η συνδρομή στην πληρωμή.",
-        ));
-    }
-    let body: Value = res.json().await.map_err(|err| {
-        tracing::error!(error = %err, "stripe subscription returned non-json");
-        AppError::new(
-            StatusCode::BAD_GATEWAY,
-            "billing_provider_error",
-            "Μη αναμενόμενη απάντηση από την πληρωμή.",
-        )
-    })?;
-    body["customer"]
-        .as_str()
-        .or_else(|| body["customer"]["id"].as_str())
-        .map(str::to_string)
-        .ok_or_else(|| {
-            AppError::new(
-                StatusCode::BAD_GATEWAY,
-                "billing_provider_error",
-                "Η συνδρομή δεν έχει πελάτη πληρωμής.",
-            )
-        })
-}
-
-async fn subscription_period_end(
-    state: &AppState,
-    cfg: &BillingConfig,
-    subscription_id: &str,
-) -> Option<i64> {
-    if subscription_id.is_empty() {
-        return None;
-    }
-    let res = state
-        .http_client
-        .get(format!(
-            "https://api.stripe.com/v1/subscriptions/{subscription_id}"
-        ))
-        .bearer_auth(&cfg.secret_key)
-        .send()
-        .await
-        .ok()?;
-    if !res.status().is_success() {
-        return None;
-    }
-    let body: Value = res.json().await.ok()?;
-    body["current_period_end"].as_i64()
 }
 
 /// `Stripe-Signature: t=<unix>,v1=<hex>,...`; HMAC-SHA256 over `t.body`.

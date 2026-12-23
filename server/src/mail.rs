@@ -1,0 +1,250 @@
+//! Τα δύο email που στέλνει η εφαρμογή: κωδικός σύνδεσης και αλλαγή κωδικού.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lettre::message::{Mailbox, Message, MultiPart};
+use lettre::transport::smtp::authentication::Credentials;
+use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
+use serde::Deserialize;
+
+use crate::app::{AppState, EmailConfig};
+use crate::error::AppError;
+
+const SEND_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_EMAIL_LEN: usize = 254;
+
+/// Στα tests τα email μαζεύονται εδώ αντί να φύγουν.
+pub type Outbox = Arc<Mutex<Vec<Mail>>>;
+
+#[derive(Debug, Clone)]
+pub struct Mail {
+    pub to: String,
+    pub subject: String,
+    pub text: String,
+    pub html: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    El,
+    #[default]
+    #[serde(other)]
+    En,
+}
+
+/// Κανονική μορφή ενός email που μπορεί όντως να λάβει μήνυμα, αλλιώς `None`.
+pub fn parse_email(raw: &str) -> Option<String> {
+    let email = raw.trim().to_lowercase();
+    let has_public_domain = email
+        .rsplit_once('@')
+        .is_some_and(|(_, domain)| domain.contains('.'));
+    (email.len() <= MAX_EMAIL_LEN && has_public_domain && email.parse::<Address>().is_ok())
+        .then_some(email)
+}
+
+pub async fn send(state: &AppState, cfg: &EmailConfig, mail: Mail) -> Result<(), AppError> {
+    if let Some(outbox) = &state.outbox {
+        outbox.lock().expect("outbox lock").push(mail);
+        return Ok(());
+    }
+
+    let from: Mailbox = cfg
+        .from
+        .parse()
+        .map_err(|_| AppError::internal("Άκυρο SMTP from address."))?;
+    let to: Mailbox = mail
+        .to
+        .parse()
+        .map_err(|_| AppError::bad_request("invalid_email", "Μη έγκυρο email."))?;
+    let message = Message::builder()
+        .from(from)
+        .to(to)
+        .subject(mail.subject)
+        .multipart(MultiPart::alternative_plain_html(mail.text, mail.html))
+        .map_err(|e| AppError::internal(format!("Αποτυχία σύνθεσης email: {e}")))?;
+
+    let delivery = build_mailer(cfg)?.send(message).await;
+    delivery.map(|_| ()).map_err(|err| {
+        tracing::error!(error = %err, "email delivery failed");
+        AppError::email_send_failed()
+    })
+}
+
+/// Η θύρα 465 θέλει TLS από την αρχή (SMTPS)· οι υπόλοιπες STARTTLS.
+fn uses_implicit_tls(port: u16) -> bool {
+    port == 465
+}
+
+fn build_mailer(cfg: &EmailConfig) -> Result<AsyncSmtpTransport<Tokio1Executor>, AppError> {
+    let builder = if uses_implicit_tls(cfg.port) {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(&cfg.host)
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&cfg.host)
+    }
+    .map_err(|e| AppError::internal(format!("SMTP relay error: {e}")))?;
+
+    Ok(builder
+        .port(cfg.port)
+        .credentials(Credentials::new(cfg.username.clone(), cfg.password.clone()))
+        .timeout(Some(SEND_TIMEOUT))
+        .build())
+}
+
+/// Ο κωδικός μπαίνει και στο θέμα: φαίνεται στην ειδοποίηση χωρίς να ανοίξει το email.
+pub fn login_code(to: &str, code: &str, lang: Lang) -> Mail {
+    let shown = format!("{} {}", &code[..3], &code[3..]);
+    let (subject, title, intro, ignore) = match lang {
+        Lang::En => (
+            format!("{shown} is your Anabasis code"),
+            "Your sign-in code",
+            "Type it in Anabasis. It works for 10 minutes.",
+            "If you didn't ask for it, ignore this email. Nobody can sign in without the code.",
+        ),
+        Lang::El => (
+            format!("{shown}: ο κωδικός σου για το Anabasis"),
+            "Ο κωδικός σύνδεσής σου",
+            "Γράψε τον στο Anabasis. Ισχύει για 10 λεπτά.",
+            "Αν δεν τον ζήτησες εσύ, αγνόησε το μήνυμα. Κανείς δεν μπαίνει χωρίς τον κωδικό.",
+        ),
+    };
+    Mail {
+        to: to.to_string(),
+        subject,
+        text: format!("{title}: {shown}\n\n{intro}\n\n{ignore}\n"),
+        html: layout(
+            title,
+            &format!(
+                "<p style=\"margin:0 0 20px;font-size:16px;line-height:1.5;color:#3d3650\">{intro}</p>\
+                 <p style=\"margin:0 0 24px;padding:18px 0;border-radius:14px;background:#f3edff;\
+                 text-align:center;font:700 34px/1 ui-monospace,Menlo,Consolas,monospace;\
+                 letter-spacing:6px;color:#3b1a86\">{shown}</p>"
+            ),
+            ignore,
+        ),
+    }
+}
+
+/// Το token μένει στο fragment (#), άρα δεν γράφεται ποτέ σε access log.
+pub fn password_reset(cfg: &EmailConfig, to: &str, token: &str, lang: Lang) -> Mail {
+    let link = format!(
+        "{}/reset-password#reset={token}",
+        cfg.public_url.trim_end_matches('/')
+    );
+    let (subject, title, intro, button, ignore) = match lang {
+        Lang::En => (
+            "Choose a new Anabasis password",
+            "Choose a new password",
+            "The link works once, for 30 minutes.",
+            "Choose password",
+            "If you didn't ask for it, ignore this email. Your current password stays the same.",
+        ),
+        Lang::El => (
+            "Νέος κωδικός για το Anabasis",
+            "Διάλεξε νέο κωδικό",
+            "Ο σύνδεσμος ισχύει για μία χρήση και 30 λεπτά.",
+            "Νέος κωδικός",
+            "Αν δεν το ζήτησες εσύ, αγνόησε το μήνυμα. Ο τωρινός σου κωδικός δεν αλλάζει.",
+        ),
+    };
+    Mail {
+        to: to.to_string(),
+        subject: subject.to_string(),
+        text: format!("{title}\n\n{intro}\n{link}\n\n{ignore}\n"),
+        html: layout(
+            title,
+            &format!(
+                "<p style=\"margin:0 0 20px;font-size:16px;line-height:1.5;color:#3d3650\">{intro}</p>\
+                 <p style=\"margin:0 0 24px\"><a href=\"{link}\" style=\"display:inline-block;\
+                 padding:14px 22px;border-radius:12px;background:#7c3aed;color:#fff;\
+                 font-weight:700;text-decoration:none\">{button}</a></p>\
+                 <p style=\"margin:0 0 24px;font-size:13px;color:#6b6480;word-break:break-all\">{link}</p>"
+            ),
+            ignore,
+        ),
+    }
+}
+
+fn layout(title: &str, body: &str, footer: &str) -> String {
+    format!(
+        "<div style=\"background:#faf8ff;padding:32px 16px;\
+         font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif\">\
+         <div style=\"max-width:440px;margin:0 auto;padding:28px;border-radius:20px;background:#fff\">\
+         <p style=\"margin:0 0 20px;font-size:14px;font-weight:700;color:#7c3aed\">Anabasis</p>\
+         <h1 style=\"margin:0 0 10px;font-size:22px;line-height:1.25;color:#1a1328\">{title}</h1>\
+         {body}\
+         <p style=\"margin:0;font-size:13px;line-height:1.5;color:#6b6480\">{footer}</p>\
+         </div></div>"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg(port: u16) -> EmailConfig {
+        EmailConfig {
+            host: "smtp.example.com".into(),
+            port,
+            username: "user@example.com".into(),
+            password: "secret".into(),
+            from: "Anabasis <user@example.com>".into(),
+            public_url: "https://anabasis.axonos.dev/".into(),
+        }
+    }
+
+    #[test]
+    fn port_465_uses_implicit_tls_and_others_starttls() {
+        assert!(uses_implicit_tls(465));
+        assert!(!uses_implicit_tls(587));
+        assert!(build_mailer(&cfg(465)).is_ok());
+        assert!(build_mailer(&cfg(587)).is_ok());
+    }
+
+    #[test]
+    fn only_deliverable_addresses_pass() {
+        assert_eq!(
+            parse_email("  Athlete@Example.COM ").as_deref(),
+            Some("athlete@example.com")
+        );
+        for bad in [
+            "",
+            "plain",
+            "a@b",
+            "@example.com",
+            "a@",
+            "a b@example.com",
+            "a@example.com\nBcc: x@y.com",
+        ] {
+            assert_eq!(parse_email(bad), None, "{bad:?}");
+        }
+        assert_eq!(
+            parse_email(&format!("{}@example.com", "a".repeat(250))),
+            None
+        );
+    }
+
+    #[test]
+    fn login_code_shows_the_code_in_the_subject_in_both_languages() {
+        let en = login_code("a@b.gr", "012345", Lang::En);
+        assert_eq!(en.subject, "012 345 is your Anabasis code");
+        assert!(en.text.contains("012 345") && en.html.contains("012 345"));
+        let el = login_code("a@b.gr", "012345", Lang::El);
+        assert!(el.subject.starts_with("012 345") && el.text.contains("10 λεπτά"));
+    }
+
+    #[test]
+    fn reset_link_keeps_the_token_out_of_the_query_string() {
+        let mail = password_reset(&cfg(587), "a@b.gr", "tok", Lang::En);
+        assert!(mail
+            .text
+            .contains("https://anabasis.axonos.dev/reset-password#reset=tok"));
+    }
+
+    #[test]
+    fn unknown_language_falls_back_to_english() {
+        assert_eq!(serde_json::from_str::<Lang>("\"el\"").unwrap(), Lang::El);
+        assert_eq!(serde_json::from_str::<Lang>("\"de\"").unwrap(), Lang::En);
+    }
+}

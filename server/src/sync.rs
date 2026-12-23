@@ -6,11 +6,12 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::access::require_uploads;
 use crate::app::AppState;
 use crate::auth::AuthUser;
 use crate::error::AppError;
 use crate::json::AppJson;
-use crate::util::{lww_store_timestamp, now_iso};
+use crate::util::{lww_store_timestamp, now, now_iso, parse_iso};
 
 /// 19 backup tables του client — allowlist, βλ. API-CONTRACT.md §SQLite schema.
 const ALLOWED_TABLES: &[&str] = &[
@@ -68,6 +69,8 @@ pub async fn push(
     auth: AuthUser,
     AppJson(body): AppJson<PushRequest>,
 ) -> Result<impl IntoResponse, AppError> {
+    require_uploads(&state, &auth.account_id).await?;
+
     let total_rows: usize = body.changes.iter().map(|c| c.rows.len()).sum();
     if total_rows > MAX_PUSH_ROWS {
         return Err(AppError::payload_too_large());
@@ -141,7 +144,10 @@ pub async fn push(
     }
 
     let now = now_iso();
-    let mut tx = state.pool.begin().await?;
+    // IMMEDIATE: το write lock πιάνεται από την αρχή. Μια deferred transaction που
+    // διαβάζει πρώτα και γράφει μετά παίρνει «database is locked» χωρίς αναμονή αν
+    // έγραψε κάποιος άλλος στο ενδιάμεσο.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut cursor = 0i64;
 
     // Per-account row quota (abusive-growth φρένο). Μετράμε ΟΛΑ τα sync_rows του
@@ -328,7 +334,7 @@ pub async fn prune_tombstones(
 ) -> Result<u64, sqlx::Error> {
     let cutoff = crate::util::iso_days_ago(horizon_days);
     let now = crate::util::now_iso();
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     // ΠΡΙΝ το delete (όσο τα tombstones υπάρχουν ακόμα): ανέβασε το gc_floor κάθε
     // λογαριασμού στον μεγαλύτερο seq που πρόκειται να κοπεί. Έτσι μένει μόνιμο
@@ -424,10 +430,11 @@ pub async fn pull(
     // cursor της συσκευής είναι κάτω από αυτό (και όχι 0 = φρέσκο pull), μπορεί
     // να έχασε διαγραφές που δεν στέλνονται πια — ζητάμε reset. cursor == 0
     // κατεβάζει ούτως ή άλλως ολόκληρο το ζωντανό σύνολο, άρα είναι ασφαλές.
-    let gc_floor: i64 = sqlx::query_scalar("SELECT gc_floor FROM accounts WHERE id = ?")
-        .bind(&auth.account_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (gc_floor, last_sync_at): (i64, Option<String>) =
+        sqlx::query_as("SELECT gc_floor, last_sync_at FROM accounts WHERE id = ?")
+            .bind(&auth.account_id)
+            .fetch_one(&mut *tx)
+            .await?;
     let reset_required = body.cursor > 0 && body.cursor < gc_floor;
 
     // limit+1 για να ξέρουμε αν υπάρχουν κι άλλα, χωρίς δεύτερο COUNT query.
@@ -446,14 +453,21 @@ pub async fn pull(
     }
     let new_cursor = rows.last().map(|r| r.seq).unwrap_or(body.cursor);
 
-    let now = now_iso();
-    sqlx::query("UPDATE accounts SET last_sync_at = ? WHERE id = ?")
-        .bind(&now)
-        .bind(&auth.account_id)
-        .execute(&mut *tx)
-        .await?;
-
     tx.commit().await?;
+
+    // Το pull είναι ανάγνωση: γράφει το «τελευταίος συγχρονισμός» το πολύ μία φορά
+    // το λεπτό, για να μην κλειδώνει τη βάση σε κάθε ανοιχτή καρτέλα.
+    let is_recent = last_sync_at
+        .as_deref()
+        .and_then(parse_iso)
+        .is_some_and(|at| now() - at < time::Duration::minutes(1));
+    if !is_recent {
+        sqlx::query("UPDATE accounts SET last_sync_at = ? WHERE id = ?")
+            .bind(now_iso())
+            .bind(&auth.account_id)
+            .execute(&state.pool)
+            .await?;
+    }
 
     let mut grouped: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for row in rows {

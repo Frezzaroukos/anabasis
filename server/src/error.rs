@@ -40,6 +40,66 @@ impl AppError {
         )
     }
 
+    /// 400 και όχι 401: ο χρήστης είναι συνδεδεμένος, απλώς έγραψε λάθος κωδικό.
+    pub fn wrong_password() -> Self {
+        Self::bad_request("wrong_password", "Ο τωρινός κωδικός δεν είναι σωστός.")
+    }
+
+    pub fn wrong_code() -> Self {
+        Self::bad_request("wrong_code", "Λάθος κωδικός. Έλεγξε τα έξι ψηφία.")
+    }
+
+    pub fn too_many_codes() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_codes",
+            "Στάλθηκαν πολλοί κωδικοί σήμερα. Δοκίμασε αργότερα ή με Google.",
+        )
+    }
+
+    pub fn rate_limited() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "Πολλές προσπάθειες μαζί. Περίμενε λίγο και δοκίμασε ξανά.",
+        )
+    }
+
+    pub fn invalid_email() -> Self {
+        Self::bad_request("invalid_email", "Το email δεν είναι έγκυρο.")
+    }
+
+    pub fn email_unavailable() -> Self {
+        Self::bad_request(
+            "email_login_unavailable",
+            "Ο server δεν στέλνει email αυτή τη στιγμή.",
+        )
+    }
+
+    pub fn email_send_failed() -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "email_send_failed",
+            "Το email δεν στάλθηκε. Δοκίμασε ξανά σε λίγο ή με Google.",
+        )
+    }
+
+    /// Τα δεδομένα δεν χάνονται· απλώς χρειάζεται συνδρομή για να συνεχίσει.
+    pub fn plan_required() -> Self {
+        Self::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "plan_required",
+            "Χρειάζεται ενεργή συνδρομή.",
+        )
+    }
+
+    pub fn already_lifetime() -> Self {
+        Self::conflict(
+            "already_lifetime",
+            "Ο λογαριασμός έχει ήδη πρόσβαση για πάντα.",
+        )
+    }
+
     /// Λείπει/έληξε/άκυρο bearer token.
     pub fn unauthorized() -> Self {
         Self::new(

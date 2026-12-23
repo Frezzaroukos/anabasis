@@ -1,7 +1,7 @@
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::extract::{FromRequestParts, Path, State};
-use axum::http::header;
 use axum::http::request::Parts;
+use axum::http::{header, HeaderMap};
 use axum::response::IntoResponse;
 use axum::Json;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -10,12 +10,15 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::Duration as TimeDuration;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::access::{self, plan_is_active, Access, AccessFacts};
 use crate::app::AppState;
+use crate::billing;
 use crate::error::AppError;
 use crate::json::AppJson;
-use crate::magic::send_password_reset_email;
+use crate::mail::{self, Lang};
 use crate::util::{constant_time_eq, format_iso, iso_in, now, now_iso, parse_iso};
 
 const SESSION_LIFETIME: TimeDuration = TimeDuration::days(90);
@@ -25,29 +28,60 @@ const MIN_PASSWORD_LEN: usize = 8;
 /// στα 72 bytes όπως το bcrypt), οπότε ένας τεράστιος κωδικός = ακριβό
 /// hash/verify ανά request = DoS. 1024 χαρακτήρες καλύπτουν κάθε passphrase.
 const MAX_PASSWORD_LEN: usize = 1024;
-/// Ανώτατο μήκος email — ίδιο όριο με το magic-link (RFC 5321).
-const MAX_EMAIL_LEN: usize = 254;
 const LOCKOUT_THRESHOLD: i64 = 5;
 const LOCKOUT_CAP_MINUTES: i64 = 60;
 
-pub(crate) fn normalize_email(email: &str) -> String {
-    email.trim().to_lowercase()
+/// Κάθε argon2 θέλει ~19 MiB και δεκάδες ms CPU: τρέχει εκτός των async threads
+/// και λίγα μαζί, αλλιώς μερικά login παγώνουν όλο τον server.
+static HASH_SLOTS: Semaphore = Semaphore::const_new(4);
+
+async fn on_hash_thread<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, AppError> {
+    let failed = |_| AppError::internal("Αποτυχία κρυπτογράφησης κωδικού.");
+    let _slot = HASH_SLOTS.acquire().await.map_err(|_| failed(()))?;
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| failed(()))
 }
 
-pub(crate) fn hash_password(password: &str) -> Result<String, AppError> {
-    Argon2::default()
-        .hash_password(password.as_bytes())
-        .map(|h| h.to_string())
-        .map_err(|_| AppError::internal("Αποτυχία κρυπτογράφησης κωδικού."))
+pub(crate) async fn hash_password(password: &str) -> Result<String, AppError> {
+    let password = password.to_owned();
+    on_hash_thread(move || {
+        Argon2::default()
+            .hash_password(password.as_bytes())
+            .map(|h| h.to_string())
+    })
+    .await?
+    .map_err(|_| AppError::internal("Αποτυχία κρυπτογράφησης κωδικού."))
 }
 
-fn verify_password(password: &str, hash: &str) -> bool {
-    let Ok(parsed) = PasswordHash::new(hash) else {
-        return false;
-    };
-    Argon2::default()
-        .verify_password(password.as_bytes(), &parsed)
-        .is_ok()
+async fn verify_password(password: &str, hash: &str) -> Result<bool, AppError> {
+    let (password, hash) = (password.to_owned(), hash.to_owned());
+    on_hash_thread(move || {
+        PasswordHash::new(&hash).is_ok_and(|parsed| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok()
+        })
+    })
+    .await
+}
+
+fn check_new_password(password: &str) -> Result<(), AppError> {
+    if password.len() < MIN_PASSWORD_LEN {
+        return Err(AppError::bad_request(
+            "weak_password",
+            format!("Ο κωδικός χρειάζεται τουλάχιστον {MIN_PASSWORD_LEN} χαρακτήρες."),
+        ));
+    }
+    if password.len() > MAX_PASSWORD_LEN {
+        return Err(AppError::bad_request(
+            "weak_password",
+            format!("Ο κωδικός δεν μπορεί να ξεπερνά τους {MAX_PASSWORD_LEN} χαρακτήρες."),
+        ));
+    }
+    Ok(())
 }
 
 pub fn sha256_hex(input: &str) -> String {
@@ -90,184 +124,212 @@ pub(crate) async fn create_session(
     Ok(token)
 }
 
-/// Ελαφρύ account handle (χωρίς το password_hash) — κοινό για τα passwordless
-/// μονοπάτια (Google OAuth, magic-link) που κάνουν find-or-create by email.
-#[derive(Debug, sqlx::FromRow)]
-pub(crate) struct AccountRef {
+/// Λογαριασμός που μόλις ταυτοποιήθηκε.
+pub(crate) struct SignedIn {
     pub id: String,
-    #[allow(dead_code)]
-    pub role: String,
-    pub disabled: bool,
+    pub is_new: bool,
 }
 
-/// Βρίσκει (ή δημιουργεί) λογαριασμό για ένα ΕΠΙΒΕΒΑΙΩΜΕΝΟ email. Νέος
-/// λογαριασμός παίρνει τυχαίο, ΠΟΤΕ αποκαλυπτόμενο password hash (έγκυρο PHC
-/// σαν κάθε άλλο· απλά κανείς δεν ξέρει το plaintext) + το δοσμένο
-/// `auth_provider`. Ο πρώτος με το admin_email γίνεται admin, ίδια με signup.
-/// Reused από `oauth` (provider="google") και `magic` (provider="email").
-pub(crate) async fn find_or_create_account(
+/// Βρίσκει (ή δημιουργεί) λογαριασμό για email που ΜΟΛΙΣ αποδείχθηκε ότι ανήκει σε
+/// όποιον συνδέεται: κωδικός στο email ή Google.
+///
+/// Αν ο λογαριασμός υπήρχε χωρίς απόδειξη, μπορεί να τον έφτιαξε κάποιος άλλος με
+/// ξένο email και δικό του κωδικό, περιμένοντας τον πραγματικό κάτοχο. Ο παλιός
+/// κωδικός και οι παλιές συνδέσεις παύουν να ισχύουν.
+pub(crate) async fn verified_account(
     state: &AppState,
     email: &str,
     provider: &str,
-) -> Result<AccountRef, AppError> {
-    if let Some(row) =
-        sqlx::query_as::<_, AccountRef>("SELECT id, role, disabled FROM accounts WHERE email = ?")
-            .bind(email)
-            .fetch_optional(&state.pool)
-            .await?
-    {
-        if row.disabled {
-            return Err(AppError::disabled());
-        }
-        return Ok(row);
-    }
-
-    let id = Uuid::new_v4().to_string();
-    let created_at = now_iso();
+) -> Result<SignedIn, AppError> {
+    let unusable_password = hash_password(&generate_token()).await?;
     let role = if state.admin_email.as_deref() == Some(email) {
         "admin"
     } else {
         "user"
     };
-    let password_hash = hash_password(&generate_token())?;
 
-    let insert = sqlx::query(
-        "INSERT INTO accounts (id, email, password_hash, role, created_at, auth_provider)
-         VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(email)
-    .bind(&password_hash)
-    .bind(role)
-    .bind(&created_at)
-    .bind(provider)
-    .execute(&state.pool)
-    .await;
-
-    if let Err(sqlx::Error::Database(db_err)) = &insert {
-        if db_err.is_unique_violation() {
-            // Race: δημιουργήθηκε ανάμεσα στο SELECT και το INSERT — ξαναδιάβασε.
-            return sqlx::query_as::<_, AccountRef>(
-                "SELECT id, role, disabled FROM accounts WHERE email = ?",
-            )
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let existing: Option<(String, bool, Option<String>)> =
+        sqlx::query_as("SELECT id, disabled, email_verified_at FROM accounts WHERE email = ?")
             .bind(email)
-            .fetch_one(&state.pool)
-            .await
-            .map_err(AppError::from);
-        }
-    }
-    insert?;
+            .fetch_optional(&mut *tx)
+            .await?;
 
-    Ok(AccountRef {
-        id,
-        role: role.to_string(),
-        disabled: false,
-    })
+    let account = match existing {
+        Some((_, true, _)) => return Err(AppError::disabled()),
+        Some((id, false, verified_at)) => {
+            if verified_at.is_none() {
+                sqlx::query(
+                    "UPDATE accounts SET email_verified_at = ?, password_hash = ?, password_set = 0,
+                            failed_logins = 0, locked_until = NULL
+                     WHERE id = ?",
+                )
+                .bind(now_iso())
+                .bind(&unusable_password)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query("DELETE FROM sessions WHERE account_id = ?")
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            SignedIn { id, is_new: false }
+        }
+        None => {
+            let id = Uuid::new_v4().to_string();
+            let created_at = now_iso();
+            sqlx::query(
+                "INSERT INTO accounts
+                 (id, email, password_hash, role, created_at, auth_provider, email_verified_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&id)
+            .bind(email)
+            .bind(&unusable_password)
+            .bind(role)
+            .bind(&created_at)
+            .bind(provider)
+            .bind(&created_at)
+            .execute(&mut *tx)
+            .await?;
+            SignedIn { id, is_new: true }
+        }
+    };
+    tx.commit().await?;
+    Ok(account)
 }
 
-/// Κοινό: φτιάχνει νέο session + επιστρέφει το `AuthResponse` (token + δημόσια
-/// στοιχεία λογαριασμού) — reused από password login ΚΑΙ magic-link consume.
+/// Νέο session και όσα χρειάζεται ο client για να ξεκινήσει.
 pub(crate) async fn issue_auth_response(
     state: &AppState,
-    account_id: &str,
-    user_agent: Option<&str>,
+    account: SignedIn,
+    headers: &HeaderMap,
 ) -> Result<AuthResponse, AppError> {
-    let token = create_session(&state.pool, account_id, user_agent).await?;
-    let (
-        id,
-        email,
-        role,
-        created_at,
-        auth_provider,
-        password_set,
-        plan,
-        plan_expires_at,
-        plan_source,
-    ) = sqlx::query_as::<
-        _,
-        (
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            bool,
-            String,
-            Option<String>,
-            Option<String>,
-        ),
-    >(
-        "SELECT id, email, role, created_at, auth_provider, password_set, plan, plan_expires_at,
-                plan_source
-         FROM accounts WHERE id = ?",
-    )
-    .bind(account_id)
-    .fetch_one(&state.pool)
-    .await?;
-
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok());
     Ok(AuthResponse {
-        token,
-        account: AccountPublic {
-            id,
-            email,
-            role,
-            created_at,
-            auth_provider,
-            password_set,
-            plan: plan.clone(),
-            plan_expires_at: plan_expires_at.clone(),
-            plan_source,
-            plan_active: plan_is_active(&plan, plan_expires_at.as_deref()),
-        },
+        token: create_session(&state.pool, &account.id, user_agent).await?,
+        account: load_account(state, &account.id).await?,
+        is_new: account.is_new,
     })
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct AccountRow {
-    id: String,
-    email: String,
-    password_hash: String,
-    role: String,
-    disabled: bool,
-    locked_until: Option<String>,
-    created_at: String,
-    auth_provider: Option<String>,
-    password_set: bool,
-    plan: String,
-    plan_expires_at: Option<String>,
-    plan_source: Option<String>,
-}
-
-/// `pro` counts only while it is not expired. `free` is always inactive, and a
-/// missing expiry means an explicit lifetime grant (admin-only).
-pub(crate) fn plan_is_active(plan: &str, expires_at: Option<&str>) -> bool {
-    if plan != "pro" {
-        return false;
-    }
-    expires_at
-        .and_then(parse_iso)
-        .map(|until| until > now())
-        .unwrap_or(true)
 }
 
 #[derive(Serialize)]
-pub struct AccountPublic {
+pub struct AuthResponse {
+    token: String,
+    account: AccountView,
+    is_new: bool,
+}
+
+/// Ό,τι βλέπει ο ίδιος ο χρήστης για τον λογαριασμό του.
+#[derive(Serialize)]
+pub struct AccountView {
     id: String,
     email: String,
     role: String,
     created_at: String,
+    last_sync_at: Option<String>,
     auth_provider: Option<String>,
     password_set: bool,
     plan: String,
     plan_expires_at: Option<String>,
     plan_source: Option<String>,
     plan_active: bool,
+    pub access: Access,
+    subscription: Option<SubscriptionView>,
+    /// Υπάρχει πελάτης στο Stripe, άρα αποδείξεις και διαχείριση πληρωμής.
+    has_billing: bool,
 }
 
 #[derive(Serialize)]
-pub struct AuthResponse {
-    token: String,
-    account: AccountPublic,
+struct SubscriptionView {
+    status: String,
+    cancel_at_period_end: bool,
+    current_period_end: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: String,
+    email: String,
+    role: String,
+    created_at: String,
+    last_sync_at: Option<String>,
+    auth_provider: Option<String>,
+    password_set: bool,
+    plan: String,
+    plan_expires_at: Option<String>,
+    plan_source: Option<String>,
+    stripe_customer_id: Option<String>,
+    sub_status: Option<String>,
+    sub_cancels: Option<bool>,
+    sub_period_end: Option<String>,
+}
+
+pub(crate) async fn load_account(
+    state: &AppState,
+    account_id: &str,
+) -> Result<AccountView, AppError> {
+    let row = sqlx::query_as::<_, AccountRow>(
+        "SELECT a.id, a.email, a.role, a.created_at, a.last_sync_at, a.auth_provider,
+                a.password_set, a.plan, a.plan_expires_at, a.plan_source, a.stripe_customer_id,
+                s.status AS sub_status, s.cancel_at_period_end AS sub_cancels,
+                s.current_period_end AS sub_period_end
+         FROM accounts a
+         LEFT JOIN billing_subscriptions s ON s.subscription_id = (
+             SELECT subscription_id FROM billing_subscriptions
+             WHERE account_id = a.id
+             ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'trialing' THEN 0
+                                  WHEN 'past_due' THEN 1 WHEN 'unpaid' THEN 2 ELSE 3 END,
+                      updated_at DESC
+             LIMIT 1)
+         WHERE a.id = ?",
+    )
+    .bind(account_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(AppError::unauthorized)?;
+
+    let cancels = row.sub_cancels.unwrap_or(false);
+    let renews = !cancels
+        && matches!(
+            row.sub_status.as_deref(),
+            Some("active" | "trialing" | "past_due")
+        );
+    let access = access::evaluate(
+        &state.access,
+        &AccessFacts {
+            is_admin: row.role == "admin",
+            created_at: &row.created_at,
+            plan: &row.plan,
+            plan_expires_at: row.plan_expires_at.as_deref(),
+            renews,
+        },
+        now(),
+    );
+
+    Ok(AccountView {
+        plan_active: plan_is_active(&row.plan, row.plan_expires_at.as_deref()),
+        has_billing: row.stripe_customer_id.is_some() || row.sub_status.is_some(),
+        subscription: row.sub_status.map(|status| SubscriptionView {
+            status,
+            cancel_at_period_end: cancels,
+            current_period_end: row.sub_period_end,
+        }),
+        access,
+        id: row.id,
+        email: row.email,
+        role: row.role,
+        created_at: row.created_at,
+        last_sync_at: row.last_sync_at,
+        auth_provider: row.auth_provider,
+        password_set: row.password_set,
+        plan: row.plan,
+        plan_expires_at: row.plan_expires_at,
+        plan_source: row.plan_source,
+    })
 }
 
 #[derive(Deserialize)]
@@ -309,40 +371,33 @@ pub struct SignupRequest {
     password: String,
 }
 
+/// Εγγραφή με σκέτο κωδικό, μόνο σε server που δεν έχει άλλον τρόπο. Αλλιώς ο
+/// καθένας θα έφτιαχνε λογαριασμό με ξένο ή ανύπαρκτο email.
+pub(crate) fn password_signup_enabled(state: &AppState) -> bool {
+    state.email.is_none() && state.google_oauth.is_none()
+}
+
 pub async fn signup(
     State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     AppJson(body): AppJson<SignupRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    let email = normalize_email(&body.email);
-    if email.is_empty() || email.len() > MAX_EMAIL_LEN {
-        return Err(AppError::bad_request(
-            "invalid_email",
-            "Το email είναι υποχρεωτικό (έως 254 χαρακτήρες).",
+) -> Result<Json<AuthResponse>, AppError> {
+    if !password_signup_enabled(&state) {
+        return Err(AppError::forbidden(
+            "signup_needs_email",
+            "Φτιάξε λογαριασμό με κωδικό στο email σου ή με Google.",
         ));
     }
-    if body.password.len() < MIN_PASSWORD_LEN {
-        return Err(AppError::bad_request(
-            "weak_password",
-            format!("Ο κωδικός χρειάζεται τουλάχιστον {MIN_PASSWORD_LEN} χαρακτήρες."),
-        ));
-    }
-    // Κόψε ΠΡΙΝ το argon2 hash — τεράστιο input = ακριβό hashing (DoS).
-    if body.password.len() > MAX_PASSWORD_LEN {
-        return Err(AppError::bad_request(
-            "weak_password",
-            format!("Ο κωδικός δεν μπορεί να ξεπερνά τους {MAX_PASSWORD_LEN} χαρακτήρες."),
-        ));
-    }
+    let email = mail::parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
+    check_new_password(&body.password)?;
 
-    let password_hash = hash_password(&body.password)?;
+    let password_hash = hash_password(&body.password).await?;
     let role = if state.admin_email.as_deref() == Some(email.as_str()) {
         "admin"
     } else {
         "user"
     };
     let id = Uuid::new_v4().to_string();
-    let created_at = now_iso();
 
     let insert = sqlx::query(
         "INSERT INTO accounts
@@ -353,7 +408,7 @@ pub async fn signup(
     .bind(&email)
     .bind(&password_hash)
     .bind(role)
-    .bind(&created_at)
+    .bind(now_iso())
     .execute(&state.pool)
     .await;
 
@@ -367,26 +422,8 @@ pub async fn signup(
     }
     insert?;
 
-    let user_agent = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok());
-    let token = create_session(&state.pool, &id, user_agent).await?;
-
-    Ok(Json(AuthResponse {
-        token,
-        account: AccountPublic {
-            id,
-            email,
-            role: role.to_string(),
-            created_at,
-            auth_provider: Some("password".into()),
-            password_set: true,
-            plan: "free".into(),
-            plan_expires_at: None,
-            plan_source: None,
-            plan_active: false,
-        },
-    }))
+    let account = SignedIn { id, is_new: true };
+    Ok(Json(issue_auth_response(&state, account, &headers).await?))
 }
 
 #[derive(Deserialize)]
@@ -395,12 +432,20 @@ pub struct LoginRequest {
     password: String,
 }
 
+#[derive(sqlx::FromRow)]
+struct CredentialsRow {
+    id: String,
+    password_hash: String,
+    disabled: bool,
+    locked_until: Option<String>,
+}
+
 pub async fn login(
     State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     AppJson(body): AppJson<LoginRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    let email = normalize_email(&body.email);
+) -> Result<Json<AuthResponse>, AppError> {
+    let email = body.email.trim().to_lowercase();
 
     // Over-length κωδικός δεν μπορεί να είναι έγκυρο credential — απόρριψη ΠΡΙΝ
     // οποιοδήποτε argon2 verify (και το dummy timing hash), αλλιώς ένας
@@ -410,10 +455,8 @@ pub async fn login(
         return Err(AppError::bad_credentials());
     }
 
-    let account = sqlx::query_as::<_, AccountRow>(
-        "SELECT id, email, password_hash, role, disabled, locked_until, created_at,
-                auth_provider, password_set, plan, plan_expires_at, plan_source
-         FROM accounts WHERE email = ?",
+    let account = sqlx::query_as::<_, CredentialsRow>(
+        "SELECT id, password_hash, disabled, locked_until FROM accounts WHERE email = ?",
     )
     .bind(&email)
     .fetch_optional(&state.pool)
@@ -422,7 +465,7 @@ pub async fn login(
     let Some(account) = account else {
         // Ίδιο κόστος verify με υπαρκτό λογαριασμό — χωρίς αυτό, το timing θα
         // πρόδιδε αν το email υπάρχει.
-        let _ = verify_password(&body.password, &state.dummy_hash);
+        verify_password(&body.password, &state.dummy_hash).await?;
         return Err(AppError::bad_credentials());
     };
 
@@ -432,9 +475,7 @@ pub async fn login(
         .and_then(parse_iso)
         .is_some_and(|until| until > now());
 
-    let password_ok = verify_password(&body.password, &account.password_hash);
-
-    if !password_ok {
+    if !verify_password(&body.password, &account.password_hash).await? {
         if account.disabled || locked {
             return Err(AppError::bad_credentials());
         }
@@ -442,7 +483,8 @@ pub async fn login(
         // ταυτόχρονες λάθος προσπάθειες διάβαζαν όλες το ίδιο k και έγραφαν k+1,
         // οπότε το lockout δεν πυροδοτούσε ποτέ (παράλληλο brute force).
         let failed: i64 = sqlx::query_scalar(
-            "UPDATE accounts SET failed_logins = failed_logins + 1              WHERE id = ? RETURNING failed_logins",
+            "UPDATE accounts SET failed_logins = failed_logins + 1
+             WHERE id = ? RETURNING failed_logins",
         )
         .bind(&account.id)
         .fetch_one(&state.pool)
@@ -483,26 +525,11 @@ pub async fn login(
         .execute(&state.pool)
         .await?;
 
-    let user_agent = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok());
-    let token = create_session(&state.pool, &account.id, user_agent).await?;
-
-    Ok(Json(AuthResponse {
-        token,
-        account: AccountPublic {
-            id: account.id,
-            email: account.email,
-            role: account.role,
-            created_at: account.created_at,
-            auth_provider: account.auth_provider,
-            password_set: account.password_set,
-            plan: account.plan.clone(),
-            plan_expires_at: account.plan_expires_at.clone(),
-            plan_source: account.plan_source.clone(),
-            plan_active: plan_is_active(&account.plan, account.plan_expires_at.as_deref()),
-        },
-    }))
+    let account = SignedIn {
+        id: account.id,
+        is_new: false,
+    };
+    Ok(Json(issue_auth_response(&state, account, &headers).await?))
 }
 
 pub async fn logout(
@@ -551,14 +578,18 @@ pub async fn delete_account(
         .bind(&auth.account_id)
         .fetch_one(&state.pool)
         .await?;
-    if normalize_email(&body.confirm_email) != email {
+    if body.confirm_email.trim().to_lowercase() != email {
         return Err(AppError::bad_request(
             "confirmation_mismatch",
             "Το email επιβεβαίωσης δεν ταιριάζει.",
         ));
     }
 
-    let mut tx = state.pool.begin().await?;
+    // Πρώτα η συνδρομή: αν το Stripe δεν την ακυρώσει, ο λογαριασμός μένει. Αλλιώς
+    // κάποιος θα συνέχιζε να χρεώνεται για κάτι που δεν μπορεί πια να ανοίξει.
+    billing::cancel_all_subscriptions(&state, &auth.account_id).await?;
+
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?")
         .bind(&auth.account_id)
         .bind(&auth.account_id)
@@ -584,7 +615,7 @@ pub async fn delete_account(
         .bind(&auth.account_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM login_tokens WHERE email = ?")
+    sqlx::query("DELETE FROM email_codes WHERE email = ?")
         .bind(&email)
         .execute(&mut *tx)
         .await?;
@@ -597,26 +628,13 @@ pub async fn delete_account(
     Ok(Json(serde_json::json!({})))
 }
 
-#[derive(Serialize, sqlx::FromRow)]
-pub struct MeResponse {
-    id: String,
-    email: String,
-    role: String,
-    created_at: String,
-    last_sync_at: Option<String>,
-    auth_provider: Option<String>,
-    password_set: bool,
-    plan: String,
-    plan_expires_at: Option<String>,
-    plan_source: Option<String>,
-    plan_active: bool,
-}
-
 // ── Password reset (email link) ───────────────────────────────────────────────
 
 #[derive(Deserialize)]
 pub struct PasswordResetRequest {
     email: String,
+    #[serde(default)]
+    lang: Lang,
 }
 
 #[derive(Deserialize)]
@@ -625,28 +643,21 @@ pub struct PasswordResetConsume {
     password: String,
 }
 
-/// POST /api/auth/password/reset/request — always 200 for a configured mail
-/// server, whether or not the email exists. Same no-enumeration contract as
-/// magic-link. A 60s per-account throttle suppresses email bombing.
+/// POST /api/auth/password/reset/request — ίδια απάντηση και ίδιος χρόνος είτε
+/// υπάρχει το email είτε όχι. Το πολύ ένα μήνυμα το λεπτό ανά λογαριασμό.
 pub async fn password_reset_request(
     State(state): State<AppState>,
     AppJson(body): AppJson<PasswordResetRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let Some(cfg) = state.email.clone() else {
-        return Err(AppError::bad_request(
-            "email_login_unavailable",
-            "Η επαναφορά κωδικού δεν είναι διαθέσιμη.",
-        ));
+        return Err(AppError::email_unavailable());
     };
-    let email = normalize_email(&body.email);
-    if email.is_empty() || !email.contains('@') || email.len() > MAX_EMAIL_LEN {
-        return Err(AppError::bad_request("invalid_email", "Μη έγκυρο email."));
-    }
+    let email = mail::parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
 
-    let _ = sqlx::query("DELETE FROM password_reset_tokens WHERE expires_at <= ?")
+    sqlx::query("DELETE FROM password_reset_tokens WHERE expires_at <= ?")
         .bind(now_iso())
         .execute(&state.pool)
-        .await;
+        .await?;
 
     let account: Option<String> =
         sqlx::query_scalar("SELECT id FROM accounts WHERE email = ? AND disabled = 0")
@@ -664,10 +675,9 @@ pub async fn password_reset_request(
         let throttled = recent
             .as_deref()
             .and_then(parse_iso)
-            .map(|created| now() - created < TimeDuration::seconds(60))
-            .unwrap_or(false);
+            .is_some_and(|created| now() - created < TimeDuration::seconds(60));
         if !throttled {
-            // Invalidate older links before issuing a new one.
+            // Ο νέος σύνδεσμος ακυρώνει τους παλιότερους.
             sqlx::query("DELETE FROM password_reset_tokens WHERE account_id = ?")
                 .bind(&account_id)
                 .execute(&state.pool)
@@ -685,10 +695,16 @@ pub async fn password_reset_request(
             .bind(iso_in(TimeDuration::minutes(30)))
             .execute(&state.pool)
             .await?;
-            if let Err(err) = send_password_reset_email(&cfg, &email, &token).await {
-                // Do not leak whether the address exists; log for ops only.
-                tracing::warn!(error = ?err, "password reset email failed");
-            }
+            // Στο παρασκήνιο: η καθυστέρηση του SMTP θα πρόδιδε ότι υπάρχει λογαριασμός.
+            let message = mail::password_reset(&cfg, &email, &token, body.lang);
+            tokio::spawn(async move {
+                if mail::send(&state, &cfg, message).await.is_err() {
+                    let _ = sqlx::query("DELETE FROM password_reset_tokens WHERE token_hash = ?")
+                        .bind(&token_hash)
+                        .execute(&state.pool)
+                        .await;
+                }
+            });
         }
     }
 
@@ -703,27 +719,19 @@ pub async fn password_reset_consume(
     AppJson(body): AppJson<PasswordResetConsume>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     if state.email.is_none() {
-        return Err(AppError::bad_request(
-            "email_login_unavailable",
-            "Η επαναφορά κωδικού δεν είναι διαθέσιμη.",
-        ));
+        return Err(AppError::email_unavailable());
     }
     let token = body.token.trim();
-    if token.is_empty() || body.password.len() < MIN_PASSWORD_LEN {
+    if token.is_empty() {
         return Err(AppError::bad_request(
             "invalid_reset",
-            "Ο σύνδεσμος ή ο κωδικός δεν είναι έγκυρος.",
+            "Ο σύνδεσμος δεν είναι έγκυρος.",
         ));
     }
-    if body.password.len() > MAX_PASSWORD_LEN {
-        return Err(AppError::bad_request(
-            "weak_password",
-            format!("Ο κωδικός δεν μπορεί να ξεπερνά τους {MAX_PASSWORD_LEN} χαρακτήρες."),
-        ));
-    }
+    check_new_password(&body.password)?;
 
     // Hash before consuming the token; a failed hash must not burn the link.
-    let password_hash = hash_password(&body.password)?;
+    let password_hash = hash_password(&body.password).await?;
     let token_hash = sha256_hex(token);
     let account_id: Option<String> = sqlx::query_scalar(
         "DELETE FROM password_reset_tokens
@@ -741,11 +749,15 @@ pub async fn password_reset_consume(
         ));
     };
 
+    // Ο σύνδεσμος ήρθε στο email του: αποδεικνύει την κατοχή και ξεκλειδώνει όποιον
+    // κλειδώθηκε δοκιμάζοντας τον κωδικό που ξέχασε.
     sqlx::query(
-        "UPDATE accounts SET password_hash = ?, password_set = 1
+        "UPDATE accounts SET password_hash = ?, password_set = 1, failed_logins = 0,
+                locked_until = NULL, email_verified_at = COALESCE(email_verified_at, ?)
          WHERE id = ? AND disabled = 0",
     )
     .bind(&password_hash)
+    .bind(now_iso())
     .bind(&account_id)
     .execute(&state.pool)
     .await?;
@@ -768,10 +780,19 @@ pub async fn redeem_code(
     State(state): State<AppState>,
     user: AuthUser,
     AppJson(body): AppJson<RedeemCodeRequest>,
-) -> Result<Json<serde_json::Value>, AppError> {
+) -> Result<Json<AccountView>, AppError> {
     let code = body.code.trim();
     if code.len() < 8 || code.len() > 128 {
         return Err(AppError::bad_request("invalid_code", "Άκυρος κωδικός."));
+    }
+    // Πριν ξοδευτεί ο κωδικός: 60 μέρες πάνω σε «για πάντα» θα ήταν υποβάθμιση.
+    let (plan, expires_at): (String, Option<String>) =
+        sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
+            .bind(&user.account_id)
+            .fetch_one(&state.pool)
+            .await?;
+    if access::is_lifetime(&plan, expires_at.as_deref()) {
+        return Err(AppError::already_lifetime());
     }
     let code_hash = sha256_hex(code);
     let claimed: Option<(Option<i64>, bool)> = sqlx::query_as(
@@ -818,38 +839,14 @@ pub async fn redeem_code(
         .await?;
     }
 
-    let (plan, plan_expires_at): (String, Option<String>) =
-        sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
-            .bind(&user.account_id)
-            .fetch_one(&state.pool)
-            .await?;
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "plan": plan,
-        "plan_expires_at": plan_expires_at,
-        "plan_active": plan_is_active(&plan, plan_expires_at.as_deref()),
-    })))
+    Ok(Json(load_account(&state, &user.account_id).await?))
 }
 
 pub async fn me(
     State(state): State<AppState>,
     auth: AuthUser,
-) -> Result<impl IntoResponse, AppError> {
-    let row = sqlx::query_as::<_, MeResponse>(
-        "SELECT id, email, role, created_at, last_sync_at, auth_provider, password_set,
-                plan, plan_expires_at, plan_source,
-                CASE WHEN plan = 'pro'
-                      AND (plan_expires_at IS NULL OR plan_expires_at > ?2)
-                     THEN 1 ELSE 0 END AS plan_active
-         FROM accounts WHERE id = ?1",
-    )
-    .bind(&auth.account_id)
-    .bind(now_iso())
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(AppError::unauthorized)?;
-
-    Ok(Json(row))
+) -> Result<Json<AccountView>, AppError> {
+    Ok(Json(load_account(&state, &auth.account_id).await?))
 }
 
 #[derive(Deserialize)]
@@ -863,20 +860,10 @@ pub async fn change_password(
     auth: AuthUser,
     AppJson(body): AppJson<ChangePasswordRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    if body.new_password.len() < MIN_PASSWORD_LEN {
-        return Err(AppError::bad_request(
-            "weak_password",
-            format!("Ο νέος κωδικός χρειάζεται τουλάχιστον {MIN_PASSWORD_LEN} χαρακτήρες."),
-        ));
-    }
-    // Cap και τα δύο: το current περνά από argon2 verify, το new από argon2 hash
-    // — over-length σε οποιοδήποτε = ακριβό crypto (DoS).
-    if body.new_password.len() > MAX_PASSWORD_LEN || body.current_password.len() > MAX_PASSWORD_LEN
-    {
-        return Err(AppError::bad_request(
-            "weak_password",
-            format!("Ο κωδικός δεν μπορεί να ξεπερνά τους {MAX_PASSWORD_LEN} χαρακτήρες."),
-        ));
+    check_new_password(&body.new_password)?;
+    // Και ο τωρινός περνά από argon2, άρα έχει το ίδιο όριο.
+    if body.current_password.len() > MAX_PASSWORD_LEN {
+        return Err(AppError::wrong_password());
     }
 
     let (current_hash, password_set): (String, bool) =
@@ -891,11 +878,11 @@ pub async fn change_password(
             "Ο λογαριασμός δεν έχει κωδικό ακόμα — όρισε έναν πρώτα.",
         ));
     }
-    if !verify_password(&body.current_password, &current_hash) {
-        return Err(AppError::bad_credentials());
+    if !verify_password(&body.current_password, &current_hash).await? {
+        return Err(AppError::wrong_password());
     }
 
-    let new_hash = hash_password(&body.new_password)?;
+    let new_hash = hash_password(&body.new_password).await?;
     sqlx::query("UPDATE accounts SET password_hash = ?, password_set = 1 WHERE id = ?")
         .bind(&new_hash)
         .bind(&auth.account_id)
@@ -925,18 +912,7 @@ pub async fn set_password(
     auth: AuthUser,
     AppJson(body): AppJson<SetPasswordRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    if body.new_password.len() < MIN_PASSWORD_LEN {
-        return Err(AppError::bad_request(
-            "weak_password",
-            format!("Ο κωδικός χρειάζεται τουλάχιστον {MIN_PASSWORD_LEN} χαρακτήρες."),
-        ));
-    }
-    if body.new_password.len() > MAX_PASSWORD_LEN {
-        return Err(AppError::bad_request(
-            "weak_password",
-            format!("Ο κωδικός δεν μπορεί να ξεπερνά τους {MAX_PASSWORD_LEN} χαρακτήρες."),
-        ));
-    }
+    check_new_password(&body.new_password)?;
 
     let password_set: bool = sqlx::query_scalar("SELECT password_set FROM accounts WHERE id = ?")
         .bind(&auth.account_id)
@@ -949,7 +925,7 @@ pub async fn set_password(
         ));
     }
 
-    let new_hash = hash_password(&body.new_password)?;
+    let new_hash = hash_password(&body.new_password).await?;
     sqlx::query("UPDATE accounts SET password_hash = ?, password_set = 1 WHERE id = ?")
         .bind(&new_hash)
         .bind(&auth.account_id)
