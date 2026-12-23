@@ -2,6 +2,7 @@ import greek from '@/assets/fonts/commissioner-greek.woff2';
 import latin from '@/assets/fonts/commissioner-latin.woff2';
 import { LeverFigure } from '@/components/LeverFigure';
 import { Logo } from '@/components/Logo';
+import { TERRAIN_CREDIT } from '@/lib/credits';
 import { formatPrice } from '@/lib/money';
 import { COPY, FOUNDING_LIMIT, PRICES, type Copy, type Language } from './copy';
 import { Ladder } from './Ladder';
@@ -72,16 +73,16 @@ function Head({ language, copy }: Props) {
       <link rel="alternate" hrefLang="en" href={`${SITE}/en/`} />
       <link rel="alternate" hrefLang="el" href={`${SITE}/el/`} />
       <link rel="alternate" hrefLang="x-default" href={`${SITE}/`} />
-      <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
-      <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=3" />
-      <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
+      <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" />
+      <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=4" />
+      <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" />
       <meta name="apple-mobile-web-app-title" content="Anabasis" />
       <meta property="og:type" content="website" />
       <meta property="og:site_name" content="Anabasis" />
       <meta property="og:title" content={copy.title} />
       <meta property="og:description" content={copy.description} />
       <meta property="og:url" content={`${SITE}/${language}/`} />
-      <meta property="og:image" content={`${SITE}/og.png?v=4`} />
+      <meta property="og:image" content={`${SITE}/og.png?v=5`} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
       <meta name="twitter:card" content="summary_large_image" />
@@ -303,6 +304,9 @@ function End({ copy }: { copy: Copy }) {
           ))}
         </nav>
         <p className="maker">{footer.maker}</p>
+        <p className="credit">
+          {footer.elevation} <span lang="en">{TERRAIN_CREDIT}</span>
+        </p>
       </div>
     </footer>
   );

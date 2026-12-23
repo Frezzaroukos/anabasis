@@ -56,6 +56,12 @@ class ServeTest(unittest.TestCase):
         connection.close()
         return response, body.decode()
 
+    def test_only_the_landing_is_for_search_engines(self):
+        for path in ("/", "/en/", "/el/", "/logo.svg"):
+            self.assertIsNone(self.get(path)[0].getheader("X-Robots-Tag"), path)
+        for path in ("/i/pXq3-_9", "/u/niki", "/calendar", "/index.html"):
+            self.assertEqual(self.get(path)[0].getheader("X-Robots-Tag"), "noindex", path)
+
     def test_root_is_the_landing_in_the_browser_language(self):
         self.assertEqual(self.get("/")[1], "landing in english")
         self.assertEqual(self.get("/", Accept_Language="el-GR,el;q=0.9,en;q=0.8")[1], "landing στα ελληνικά")

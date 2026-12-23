@@ -2,7 +2,7 @@
 """Στατικός server του Anabasis, πίσω από το Cloudflare Tunnel (:8120).
 
 Διαφέρει από έναν σκέτο http.server σε τρία:
-  - στη ρίζα δίνει το landing, στη γλώσσα του browser·
+  - στη ρίζα δίνει το landing, στη γλώσσα του browser· μόνο αυτό μπαίνει στις μηχανές αναζήτησης·
   - κάθε διαδρομή της εφαρμογής (/calendar, /skills/<id>) δίνει το index.html·
   - ένα παλιό αρχείο του /assets/ βρίσκεται ακόμα μετά από νέα έκδοση, για όποιον
     έχει την προηγούμενη ανοιχτή στη μέση μιας προπόνησης.
@@ -142,6 +142,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Vary", vary)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Last-Modified", self.date_time_string(int(modified)))
+        # Η εφαρμογή δεν έχει τι να δείξει σε αναζήτηση, και ένας σύνδεσμος πρόσκλησης ή ένα
+        # προφίλ δεν θέλει να βρεθεί εκεί.
+        if file == self.app(Path(self.directory)):
+            self.send_header("X-Robots-Tag", "noindex")
         self.end_headers()
         return io.BytesIO(body)
 

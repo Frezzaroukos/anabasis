@@ -41,10 +41,10 @@ export default defineConfig({
           display: 'standalone',
           categories: ['health', 'fitness', 'sports'],
           icons: [
-            { src: '/pwa-192x192.png?v=3', sizes: '192x192', type: 'image/png', purpose: 'any' },
-            { src: '/pwa-512x512.png?v=3', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/pwa-192x192.png?v=4', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/pwa-512x512.png?v=4', sizes: '512x512', type: 'image/png', purpose: 'any' },
             // Ξεχωριστό maskable: το Android κόβει κύκλο — το σήμα είναι μικρότερο εκεί.
-            { src: '/pwa-maskable-512.png?v=3', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: '/pwa-maskable-512.png?v=4', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
           shortcuts: [
             { name: 'Calendar', url: '/calendar' },
@@ -69,9 +69,8 @@ export default defineConfig({
             'en/**',
             'el/**',
             'landing-init.js',
-            'press/**',
             'screenshots/**',
-            'og.*',
+            'og.png',
             'sw-takeover.js',
           ],
           navigateFallbackDenylist: [/^\/api\//, /^\/(en|el)(\/|$)/, /^\/landing\.html/],

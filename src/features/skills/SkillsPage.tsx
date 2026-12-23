@@ -85,7 +85,7 @@ export function SkillsPage() {
 
       {visibleSkills.length === 0 && !creating ? (
         <div className="flex flex-col items-center gap-3 rounded-xl bg-card px-6 py-10 text-center">
-          <Logo className="h-10 w-10 text-primary" />
+          <Logo className="h-10 w-10" />
           <p className="text-sm font-medium">{t('skills.emptyTitle')}</p>
           <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
             {t('skills.emptyHint')}

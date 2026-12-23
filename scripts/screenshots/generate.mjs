@@ -20,7 +20,13 @@ const WEIGHTED_PULL_UPS = '/exercises/ex-00000000-0000-4000-8000-000000000010';
 const PHONE = { width: 390, height: 844, scale: 2 };
 const DESKTOP = { width: 1280, height: 800, scale: 1.5 };
 
-const HERO = ['log', 'skill', 'record', 'calendar'];
+/** Με τη σειρά που τις βλέπει κανείς στο README. */
+const HERO = [
+  'public/screenshots/mobile-dashboard.png',
+  'src/landing/shots/log-en.webp',
+  'src/landing/shots/skill-en.webp',
+  'src/landing/shots/record-en.webp',
+];
 
 const landing = (language) => [
   { file: `src/landing/shots/log-${language}.webp`, path: '/workout/active', language, inProgress: true },
@@ -67,7 +73,11 @@ async function openContext(browser, { screen = PHONE, language = 'en', inProgres
     serviceWorkers: 'block',
   });
   await context.clock.install({ time: now });
-  await signIn(context, { language, rows: demoRows(now, { language, inProgress }) });
+  await signIn(context, {
+    language,
+    rows: demoRows(now, { language, inProgress }),
+    account: { username: 'niki', display_name: language === 'el' ? 'Νίκη' : 'Niki' },
+  });
   return context;
 }
 
@@ -88,7 +98,7 @@ async function capture(browser, baseUrl, shot) {
   save(png, shot.file);
 }
 
-/** Η εικόνα που δείχνουν τα chat και τα social: το πάνω μέρος του landing χωρίς κουμπιά. */
+/** Η εικόνα που δείχνουν τα chat και τα social: ο τίτλος και το βουνό του landing, ολόκληρο. */
 async function linkPreview(browser, baseUrl) {
   const context = await browser.newContext({
     viewport: { width: 1200, height: 630 },
@@ -96,9 +106,13 @@ async function linkPreview(browser, baseUrl) {
   });
   const page = await context.newPage();
   await visit(page, `${baseUrl}/en/`);
-  // Ό,τι πατιέται δεν έχει θέση σε εικόνα.
+  // Ό,τι πατιέται δεν έχει θέση σε εικόνα, και το κείμενο το γράφει το chat από κάτω.
   await page.addStyleTag({
-    content: '.top nav, .hero .button, .hero .note { display: none !important }',
+    content: `
+      .top nav, .hero .button, .hero .note, .hero .lead { display: none !important }
+      .top { background: none !important; backdrop-filter: none !important }
+      .hero { height: 630px; padding-top: 104px !important }
+      .hero .mountain { position: absolute; inset: auto 0 0; height: 440px }`,
   });
   await page.evaluate(() => document.fonts.ready);
   const png = join(temp, 'og.png');
@@ -108,12 +122,16 @@ async function linkPreview(browser, baseUrl) {
 }
 
 function readmeHero() {
-  const inputs = HERO.map((name) =>
-    join(ROOT, name === 'calendar' ? 'public/screenshots/mobile-calendar.png' : `src/landing/shots/${name}-en.webp`),
-  );
+  const rounded = (file) => [
+    '(', join(ROOT, file), '-resize', '270x', '-alpha', 'set',
+    '(', '+clone', '-alpha', 'transparent', '-fill', 'white',
+    '-draw', 'roundrectangle 0,0,%[fx:w-1],%[fx:h-1],30,30', ')',
+    '-compose', 'DstIn', '-composite', ')',
+  ];
   magick(
-    ...inputs.flatMap((input) => ['(', input, '-resize', '270x', '-bordercolor', '#e4e4ea', '-border', '1', ')']),
-    '+smush', '24', '-background', '#f4f0fd', '-gravity', 'center', '-extent', '1240x672', '-strip',
+    '-size', '1240x672', 'gradient:#a9b9ea-#fbdcc3',
+    '(', '-background', 'none', ...HERO.flatMap(rounded), '+smush', '24', ')',
+    '-gravity', 'center', '-compose', 'over', '-composite', '-strip',
     join(ROOT, 'docs/screenshots/hero.png'),
   );
   console.log('docs/screenshots/hero.png');

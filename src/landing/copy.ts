@@ -151,6 +151,7 @@ const en = {
     help: 'Help',
     source: 'Source code',
     maker: 'Built by Aggelos Frantzeskakis, in Rethymno, Greece.',
+    elevation: 'Mountains from real elevation data:',
     contact: 'Contact',
   },
 };
@@ -293,6 +294,7 @@ const el: Copy = {
     help: 'Βοήθεια',
     source: 'Πηγαίος κώδικας',
     maker: 'Το έφτιαξε ο Aggelos Frantzeskakis, στο Ρέθυμνο.',
+    elevation: 'Τα βουνά είναι από αληθινά υψόμετρα:',
     contact: 'Επικοινωνία',
   },
 };

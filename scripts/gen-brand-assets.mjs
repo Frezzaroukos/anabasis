@@ -1,105 +1,69 @@
 #!/usr/bin/env node
 /**
- * Παράγει ΟΛΑ τα brand assets από το `branding/logo-v2/mark.svg`.
- * Τρέξε μετά από αλλαγή στο σήμα:
+ * Λογότυπο και εικονίδια, όλα από το `branding/logo-v2/mark.svg`. Τρέξε το μετά από
+ * αλλαγή στο σήμα ή στα χρώματα:
  *
  *   node scripts/gen-brand-assets.mjs
  *
- * Θέλει `rsvg-convert` (librsvg). Γράφει σε public/.
+ * Θέλει `rsvg-convert` (librsvg). Γράφει στο public/ και στο src-tauri/icons/.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = resolve(ROOT, 'public');
-mkdirSync(PUB, { recursive: true });
 
-// ── Πηγή αλήθειας: το ίδιο mark με branding/logo-v2/mark.svg ───────────────
-// «Ascent A»: bold A + violet route. Τα δύο paths διαβάζονται από το SVG.
-const markSource = readFileSync(resolve(ROOT, 'branding/logo-v2/mark.svg'), 'utf8');
-const MARK_PATHS = [...markSource.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => m[1]);
-if (MARK_PATHS.length !== 2) {
-  throw new Error(`Expected 2 paths in branding/logo-v2/mark.svg, found ${MARK_PATHS.length}`);
-}
+const source = readFileSync(resolve(ROOT, 'branding/logo-v2/mark.svg'), 'utf8');
+const [LETTER, ROUTE] = [...source.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => m[1]);
+if (!LETTER || !ROUTE) throw new Error('branding/logo-v2/mark.svg: περίμενα δύο paths');
 
-// ── Daylight palette (docs/DESIGN-SPEC-V2.md + globals.css) ────────────────
-const DARK = '#1C1C21'; // foreground
-const VIOLET = '#8239EF'; // primary
-const VIOLET_LIGHT = '#B88CFF'; // accent glow
-const WHITE = '#F3F1F8';
-const GOLD = '#F56E14'; // achievement
-const BG = '#FCFCFD'; // app icon background
-const MUTED = '#5E5A66';
-
-/** Το σήμα σε viewBox 64, με τα δύο paths του πηγαίου SVG. */
-const mark = (darkFill, { purpleFill = VIOLET, gradientId } = {}) => {
-  const dark = gradientId ? `url(#${gradientId})` : darkFill;
-  return `<g transform="translate(0,64) scale(0.00962406,-0.00962406)">
-    <path fill="${dark}" d="${MARK_PATHS[0]}"/>
-    <path fill="${purpleFill}" d="${MARK_PATHS[1]}"/>
+/** Το βουνό και η διαδρομή του, σε καμβά 64×64. */
+const mark = (letter, route) => `<g transform="translate(0,64) scale(0.00962406,-0.00962406)">
+    <path fill="${letter}" d="${LETTER}"/>
+    <path fill="${route}" d="${ROUTE}"/>
   </g>`;
-};
 
-const svg = (body, w = 64, h = 64, vb = '0 0 64 64') =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${w}" height="${h}">${body}</svg>\n`;
+const svg = (body) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">${body}</svg>\n`;
 
-const inSquare = (scale, radius, { bg = BG } = {}) => `
-  <rect width="64" height="64" rx="${radius}" fill="${bg}"/>
-  <g transform="translate(32,32) scale(${scale}) translate(-32,-32)">${mark(DARK)}</g>`;
+/** Ο ουρανός της εφαρμογής την ώρα που δύει ο ήλιος, και το σήμα μπροστά του. */
+const icon = (scale, radius) => svg(`
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#33298A"/><stop offset=".5" stop-color="#6F4FD0"/>
+    <stop offset=".82" stop-color="#C77BB0"/><stop offset="1" stop-color="#F6A97F"/>
+  </linearGradient>
+  <rect width="64" height="64" rx="${radius}" fill="url(#sky)"/>
+  <g transform="translate(32,32) scale(${scale}) translate(-32,-32)">${mark('#FFFFFF', '#FFD3AE')}</g>`);
 
-const files = {
-  // Το «γυμνό» σήμα, για inline χρήση/έγγραφα
-  'logo.svg': svg(mark(DARK)),
-  'logo-white.svg': svg(mark(WHITE, { purpleFill: VIOLET_LIGHT })),
-  // Favicon: το πλήρες «Ascent A» γεμίζει το πλακίδιο ώστε να διαβάζεται
-  // ακόμα και στα 16px του tab — ίδιο σήμα με app icon και landing.
-  'favicon.svg': svg(inSquare(1, 14.5)),
-  // App icon (PWA/Apple): container + πλήρες χρώμα σε φωτεινή βάση
-  'app-icon.svg': svg(inSquare(0.74, 14.5)),
-  // Maskable: μικρότερο σήμα ώστε να μένει μέσα στο 80% safe-zone
-  'app-icon-maskable.svg': svg(inSquare(0.58, 0)),
-};
+// Στα 16 px του tab το σήμα θέλει όλο τον χώρο.
+const favicon = icon(0.94, 14.5);
+const app = icon(0.76, 14.5);
+// Το iPhone κόβει μόνο του τις γωνίες, και γεμίζει με μαύρο ό,τι βρει διάφανο.
+const iphone = icon(0.76, 0);
+// Το Android κόβει σε κύκλο ή ό,τι άλλο: το σήμα μένει στο ασφαλές 80%.
+const maskable = icon(0.6, 0);
 
-for (const [name, content] of Object.entries(files)) {
-  writeFileSync(resolve(PUB, name), content);
+writeFileSync(resolve(PUB, 'logo.svg'), svg(mark('#191530', '#693DF0')));
+writeFileSync(resolve(PUB, 'favicon.svg'), favicon);
+for (const [name, picture, size] of [
+  ['pwa-192x192', app, 192],
+  ['pwa-512x512', app, 512],
+  ['pwa-maskable-512', maskable, 512],
+  ['apple-touch-icon', iphone, 180],
+  ['favicon-16', favicon, 16],
+  ['favicon-32', favicon, 32],
+  ['favicon-48', favicon, 48],
+]) {
+  const file = resolve(PUB, `${name}.png`);
+  execFileSync('rsvg-convert', ['-w', size, '-h', size, '-o', file].map(String), { input: picture });
+  console.log(file);
 }
 
-// ── OG / social preview 1200×630 ──────────────────────────────────────────
-const og = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
-  <rect width="1200" height="630" fill="${BG}"/>
-  <circle cx="985" cy="118" r="330" fill="${VIOLET}" opacity="0.055"/>
-  <g transform="translate(120,135) scale(4.6)">${mark(DARK)}</g>
-  <text x="480" y="278" fill="${DARK}" font-family="'Fira Sans Condensed', Inter, system-ui, sans-serif"
-        font-size="82" font-weight="600" letter-spacing="7">ANABASIS</text>
-  <text x="484" y="336" fill="${VIOLET}" font-family="'Fira Sans Condensed', Inter, system-ui, sans-serif"
-        font-size="25" font-weight="600" letter-spacing="6">EVERY SKILL IS A LADDER.</text>
-  <rect x="484" y="374" width="88" height="4" rx="2" fill="${GOLD}"/>
-  <text x="484" y="430" fill="${MUTED}" font-family="Manrope, Inter, system-ui, sans-serif"
-        font-size="27">Weighted calisthenics &amp; skill progression · offline-first</text>
-  <text x="484" y="476" fill="#8A8592" font-family="Manrope, Inter, system-ui, sans-serif"
-        font-size="24" letter-spacing="1">anabasis.axonos.dev</text>
-</svg>\n`;
-writeFileSync(resolve(PUB, 'og.svg'), og);
-
-// ── Raster ────────────────────────────────────────────────────────────────
-const raster = [
-  ['app-icon.svg', 'pwa-192x192.png', 192, 192],
-  ['app-icon.svg', 'pwa-512x512.png', 512, 512],
-  ['app-icon.svg', 'apple-touch-icon.png', 180, 180],
-  ['app-icon-maskable.svg', 'pwa-maskable-512.png', 512, 512],
-  ['favicon.svg', 'favicon-16.png', 16, 16],
-  ['favicon.svg', 'favicon-32.png', 32, 32],
-  ['favicon.svg', 'favicon-48.png', 48, 48],
-  ['og.svg', 'og.png', 1200, 630],
-];
-
-for (const [src, out, w, h] of raster) {
-  execFileSync('rsvg-convert', [
-    '-w', String(w), '-h', String(h),
-    '-o', resolve(PUB, out), resolve(PUB, src),
-  ]);
-}
-
-console.log(`brand assets → public/ (${Object.keys(files).length + 1} svg, ${raster.length} png)`);
+// Τα εικονίδια του υπολογιστή τα κόβει το Tauri από ένα μεγάλο.
+const big = join(mkdtempSync(join(tmpdir(), 'anabasis-icon-')), 'icon.png');
+execFileSync('rsvg-convert', ['-w', '1024', '-h', '1024', '-o', big], { input: app });
+execFileSync('npx', ['tauri', 'icon', big], { cwd: ROOT, stdio: 'ignore' });
+console.log(resolve(ROOT, 'src-tauri/icons'));

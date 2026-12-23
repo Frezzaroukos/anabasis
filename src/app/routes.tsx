@@ -39,7 +39,6 @@ const AboutSettingsPage = lazyPage(() => import('@/features/settings/pages/About
 const ImportPage = lazyPage(() => import('@/features/import/ImportPage'), 'ImportPage');
 const GoalsPage = lazyPage(() => import('@/features/goals/GoalsPage'), 'GoalsPage');
 const WorkoutDetailPage = lazyPage(() => import('@/features/history/WorkoutDetailPage'), 'WorkoutDetailPage');
-const BrandingPage = lazyPage(() => import('@/features/branding/BrandingPage'), 'BrandingPage');
 const AdminPage = lazyPage(() => import('@/features/admin/AdminPage'), 'AdminPage');
 const ProfilePage = lazyPage(() => import('@/features/profile/ProfilePage'), 'ProfilePage');
 const FriendsPage = lazyPage(() => import('@/features/friends/FriendsPage'), 'FriendsPage');
@@ -98,7 +97,6 @@ export const router = createBrowserRouter([
       { path: 'settings/about', element: <AboutSettingsPage /> },
       { path: 'goals', element: <GoalsPage /> },
       { path: 'import', element: <ImportPage /> },
-      { path: 'branding', element: <BrandingPage /> },
       { path: 'legal/:doc', element: <LegalPage /> },
       { path: 'withdraw', element: <WithdrawPage /> },
       ...['privacy', 'terms', 'refund'].map((doc) => ({

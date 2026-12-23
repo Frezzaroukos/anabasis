@@ -2,12 +2,9 @@ import { useTranslation } from 'react-i18next';
 import { ExternalLink } from 'lucide-react';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { Wordmark } from '@/components/Logo';
+import { TERRAIN_CREDIT } from '@/lib/credits';
 import { ShareCard } from '../components/ShareCard';
 import { SettingsHeader } from '../components/SettingsList';
-
-/** Όπως ακριβώς το ζητούν οι πηγές: github.com/tilezen/joerd, docs/attribution.md. */
-const TERRAIN_CREDIT =
-  'Mapzen. Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers. Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration. Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.';
 
 /** Τι είναι η εφαρμογή, ποιος την έφτιαξε, από τι, και πώς τη στέλνεις. */
 export function AboutSettingsPage() {

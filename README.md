@@ -12,17 +12,17 @@ Phone, tablet and computer · works offline · English and Greek
 ![backend](https://img.shields.io/badge/backend-Rust%2FAxum-orange)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**[Open Anabasis](https://anabasis.axonos.dev)** · 14 days to try it, no card · [How it works](https://anabasis.axonos.dev/guide)
+**[Open Anabasis](https://anabasis.axonos.dev)** · free to try, no card · [How it works](https://anabasis.axonos.dev/guide)
 
-<img src="docs/screenshots/hero.png" alt="Logging a workout, the front lever ladder, weighted pull-up progress and the calendar on a phone" width="100%">
+<img src="docs/screenshots/hero.png" alt="The mountain you are climbing, a workout, the front lever ladder and weighted pull-up progress on a phone" width="100%">
 
 </div>
 
 ---
 
-> *Anabasis* — «η ανάβαση». Κάθε skill είναι μια σκάλα: tuck → advanced tuck →
-> straddle → full. Η εφαρμογή υπάρχει για να δείχνει σε ποιο σκαλί είσαι και
-> ποιο είναι το επόμενο.
+> *Anabasis*, «η ανάβαση». Κάθε προπόνηση είναι ένα σκαλί πάνω σε ένα αληθινό βουνό,
+> από τον Λυκαβηττό ως το Έβερεστ. Και κάθε skill είναι μια σκάλα: tuck → advanced
+> tuck → straddle → full.
 
 ## Why it exists
 
@@ -37,6 +37,7 @@ pistol squats) and skill progressions.
 
 | | |
 |---|---|
+| **The climb** | A workout gives 10 metres, a working set half a metre, a record 5, a skill step 4. The metres take you up eight real mountains, and the staircase on the slope is your own training, day by day. |
 | **Logging** | Tap sets in, type `80 5,4,3,2`, or paste a whole workout from your notes, in English or Greek. Body weight and added weight are separate. Warm-ups, failure, drop sets, supersets, rest-pause, negatives, holds, RPE and tempo. |
 | **Skill ladders** | 8 skills, 40 steps. Locked steps stay visible, so you see the road and not only your rung. |
 | **Records and charts** | One rule for body weight everywhere. Records per exercise, estimated 1RM, volume, body weight against strength. |
@@ -44,7 +45,8 @@ pistol squats) and skill progressions.
 | **Programs and planner** | Multi-day programs, sessions planned on any day, weekly repeats. An open workout never blocks the rest of the app. |
 | **Every device** | What you log on the phone is on the computer. With no network the app opens and logs as usual, and sends the changes later. |
 | **Your data** | Import from Strong, Hevy and Notion. Export to CSV and JSON at any time, also without a plan. |
-| **Friends** | Opt-in. Friends and leaderboards see totals only, never your training log. |
+| **Friends** | Join by QR code or link. Friends stand on the same mountain and see your altitude, streak and ladder steps, never a workout, a weight or a note. Block and report are one tap away. |
+| **Your account** | Change your name, picture, email and password from one page, and sign out any device. |
 | **Accessible** | Checked with axe against WCAG 2.2 AA, readable in any accent colour, usable by keyboard, holds at 320 px. |
 
 ## Engineering notes
@@ -78,8 +80,12 @@ why they are the easiest part to test.
 **No invented data.** A run without a time shows no pace. A total that needs an
 unknown body weight says so. A card with nothing to say does not appear.
 
-**Tests follow the risks.** About 1,750 unit and server tests cover migrations,
-sync, access, payments and the notes reader. Browser suites then use the real app
+**The mountains are real.** `scripts/skylines.py` stands at a real viewpoint, looks
+at the summit and traces each ridge from public elevation data. Altitude on screen
+is proportional to metres, so half way up the picture is half way up the mountain.
+
+**Tests follow the risks.** About 1,850 unit and server tests cover migrations,
+sync, access, payments, friends and the notes reader. Browser suites then use the real app
 in Chromium, WebKit and Firefox, on the production file server, including a cold
 start with the server switched off. See [scripts/e2e](scripts/e2e/README.md).
 
@@ -103,10 +109,10 @@ serve.py          production file server: caching, languages, old releases
 
 ## Stack
 
-**Frontend** — TypeScript (strict) · React 18 · Vite 8 · Tailwind 4 · Dexie 4 ·
+**Frontend**: TypeScript (strict) · React 18 · Vite 8 · Tailwind 4 · Dexie 4 ·
 React Router 7 · Recharts · i18next · Workbox · Vitest · Playwright
-**Backend** — Rust · Axum 0.8 · SQLite (sqlx) · Stripe
-**Desktop** — Tauri 2, same frontend
+**Backend**: Rust · Axum 0.8 · SQLite (sqlx) · Stripe
+**Desktop**: Tauri 2, same frontend
 
 ## Run it
 
@@ -130,6 +136,17 @@ npm run tauri build -- --no-bundle   # desktop app, needs Rust and webkit2gtk
 
 Every picture of the app is generated from sample data:
 `node scripts/screenshots/generate.mjs`.
+
+## Credits
+
+The mountains use [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by
+Mapzen. Europe terrain data produced using Copernicus data and information funded by
+the European Union - EU-DEM layers. Global ETOPO1 terrain data U.S. National Oceanic
+and Atmospheric Administration. Global GMTED2010 and SRTM terrain data courtesy of
+the U.S. Geological Survey.
+
+The typeface is [Commissioner](https://github.com/kosbarts/Commissioner), under the
+SIL Open Font License.
 
 ---
 
