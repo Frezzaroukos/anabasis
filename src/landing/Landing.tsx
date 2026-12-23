@@ -110,14 +110,14 @@ function Header({ copy }: { copy: Copy }) {
           <Logo />
           <span>Anabasis</span>
         </a>
-        <nav>
+        <nav aria-label={nav.label}>
           <a className="wide" href="#pricing">
             {nav.pricing}
           </a>
           <a className="wide" href="#questions">
             {nav.questions}
           </a>
-          <a href={`/${other.code}/`} hrefLang={other.code} lang={other.code} aria-label={other.name}>
+          <a href={`/${other.code}/`} hrefLang={other.code} lang={other.code} aria-label={`${other.short}, ${other.name}`}>
             {other.short}
           </a>
           <a href="/login">{nav.login}</a>
@@ -285,7 +285,7 @@ function End({ copy }: { copy: Copy }) {
         <LeverFigure pose="full" className="lever" />
         <p className="end-title">{copy.end.title}</p>
         <StartButton copy={copy} />
-        <nav>
+        <nav aria-label={footer.label}>
           {links.map(([href, label]) => (
             <a key={href} href={href}>
               {label}
