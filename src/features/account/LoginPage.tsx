@@ -84,17 +84,18 @@ export function LoginPage() {
 
   return (
     <div className="safe-top safe-bottom grid min-h-full lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-      <div className="relative isolate">
-        {/* Στο κινητό το βουνό στέκεται πάνω από τη φόρμα· στον υπολογιστή δίπλα της. */}
+      <div className="relative isolate [--scene:clamp(9.5rem,26svh,15rem)]">
+        {/* Στο κινητό το βουνό στέκεται πάνω από τη φόρμα, και τα γράμματα ξεκινούν εκεί που
+            τελειώνει. Στον υπολογιστή είναι δίπλα της. */}
         <div
           aria-hidden
-          className="absolute inset-x-0 top-0 -z-10 h-72 [background:var(--sky)] [mask-image:linear-gradient(#000_55%,transparent)] lg:hidden"
+          className="absolute inset-x-0 top-[calc(-1*env(safe-area-inset-top,0px))] -z-10 h-[calc(var(--scene)+env(safe-area-inset-top,0px))] [background:var(--sky)] [mask-image:linear-gradient(#000_72%,transparent)] lg:hidden"
         >
-          <div className="absolute inset-x-0 bottom-0 h-48">
+          <div className="absolute inset-x-0 bottom-0 h-3/4">
             <Ridges mountain={MOUNTAINS[2]!} />
           </div>
         </div>
-        <div className="mx-auto flex min-h-full w-full max-w-[26rem] flex-col gap-10 px-5 py-6 sm:px-8 lg:py-10">
+        <div className="mx-auto flex min-h-full w-full max-w-[26rem] flex-col px-5 py-6 sm:px-8 lg:gap-10 lg:py-10">
         <header className="flex items-center justify-between">
           <a
             href={landingPath()}
@@ -104,7 +105,7 @@ export function LoginPage() {
           </a>
           <LanguageSwitch />
         </header>
-        <main id="main" className="flex flex-1 flex-col">
+        <main id="main" className="flex flex-1 flex-col pt-[calc(var(--scene)-4rem)] lg:pt-0">
           {entering && (
             <div className="my-auto flex flex-col items-center gap-4 py-20 text-center" role="status">
               <Spinner className="h-7 w-7 border-border border-t-primary" />
@@ -112,7 +113,7 @@ export function LoginPage() {
             </div>
           )}
           {/* Μένει στη θέση της: μετά από λάθος κωδικό το email είναι ακόμα γραμμένο. */}
-          <div hidden={entering} className="flex flex-1 flex-col justify-center">
+          <div hidden={entering} className="flex flex-1 flex-col lg:justify-center">
             <SignInForms error={error} setError={setError} enter={enter} />
           </div>
         </main>

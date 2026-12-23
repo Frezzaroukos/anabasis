@@ -81,7 +81,8 @@ export function ConfirmDialog({
           <p className="mt-2 text-sm text-muted-foreground">{shown.description}</p>
         )}
         {children != null && <div className="mt-4">{children}</div>}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        {/* Όταν δεν χωρούν δίπλα δίπλα, το κύριο κουμπί είναι πάνω και πιάνουν όλο το πλάτος. */}
+        <div className="mt-5 flex flex-wrap-reverse justify-end gap-2 max-sm:[&>button]:flex-auto">
           <Button variant="ghost" onClick={onCancel}>
             {cancelLabel}
           </Button>
