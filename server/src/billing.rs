@@ -226,17 +226,27 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
         });
     };
 
+    let plans_from = state.access.plans_from;
+    let open = plans_from.has_come(now());
+    // Ώσπου να ανοίξουν οι συνδρομές δείχνουμε τις τιμές που έχουμε ανακοινώσει: στο Stripe
+    // μπορεί να υπάρχουν ακόμα παλιές, και κανείς δεν πληρώνει με αυτές.
+    let shown: Vec<(&str, PlanKind, i64)> = if open {
+        let sold = cfg.plans.iter();
+        sold.map(|p| (p.id.as_str(), p.kind, p.amount)).collect()
+    } else {
+        PLANS.to_vec()
+    };
+
     let sold = founding_sold(&state.pool).await.unwrap_or(0);
     let remaining = (cfg.founding_limit - sold).max(0);
-    let plans = cfg
-        .plans
-        .iter()
-        .map(|plan| {
-            let is_founding = plan.id == FOUNDING_ID;
+    let plans = shown
+        .into_iter()
+        .map(|(id, kind, amount)| {
+            let is_founding = id == FOUNDING_ID;
             PlanResponse {
-                id: plan.id.clone(),
-                kind: plan.kind.as_str(),
-                amount: plan.amount,
+                id: id.to_string(),
+                kind: kind.as_str(),
+                amount,
                 currency: "eur",
                 available: !is_founding || remaining > 0,
                 remaining: is_founding.then_some(remaining),
@@ -244,9 +254,8 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
         })
         .collect();
 
-    let plans_from = state.access.plans_from;
     Json(BillingConfigResponse {
-        enabled: plans_from.has_come(now()) && !cfg.plans.is_empty(),
+        enabled: open && !cfg.plans.is_empty(),
         opens_at: plans_from.upcoming(now()).map(format_iso),
         plans,
         founding_limit: cfg.founding_limit,

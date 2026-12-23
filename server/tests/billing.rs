@@ -179,6 +179,11 @@ async fn nothing_is_sold_before_the_plans_open() {
         new_account(&app, "early@example.com").await
     };
     age_account(&state, &id, 200).await;
+    // Στο Stripe υπάρχει ακόμα μόνο ένα παλιό, ακριβότερο μηνιαίο.
+    let billing = state.billing.as_mut().unwrap();
+    let sold = billing.plans.clone();
+    billing.plans.retain(|plan| plan.id == "monthly");
+    billing.plans[0].amount = 1099;
 
     let opening = now() + time::Duration::days(10);
     for (plans_from, opens_at) in [
@@ -190,10 +195,17 @@ async fn nothing_is_sold_before_the_plans_open() {
         let (_, config) = call(&app, "GET", "/api/billing/config", None, None).await;
         assert_eq!(config["enabled"], false);
         assert_eq!(config["opens_at"], opens_at);
+        let shown = config["plans"].as_array().unwrap().iter();
+        let shown: Vec<_> = shown.map(|p| (&p["id"], &p["amount"])).collect();
         assert_eq!(
-            config["plans"].as_array().unwrap().len(),
-            4,
-            "οι τιμές φαίνονται"
+            shown,
+            [
+                (&json!("monthly"), &json!(499)),
+                (&json!("yearly"), &json!(2999)),
+                (&json!("founding"), &json!(4999)),
+                (&json!("standard"), &json!(9999)),
+            ],
+            "οι τιμές που ανακοινώσαμε, όχι οι παλιές του Stripe"
         );
         let (status, body) = checkout(&app, &token, "yearly").await;
         assert_eq!(status, StatusCode::CONFLICT);
@@ -203,6 +215,7 @@ async fn nothing_is_sold_before_the_plans_open() {
     assert!(stripe.calls("POST", "checkout/sessions").is_empty());
 
     // Τη μέρα που ανοίγουν αρχίζει η δοκιμή και για τους παλιούς.
+    state.billing.as_mut().unwrap().plans = sold;
     state.access.plans_from = PlansFrom::Date(now() - time::Duration::days(1));
     let app = router(state.clone());
     let access = me(&app, &token).await["access"].clone();
