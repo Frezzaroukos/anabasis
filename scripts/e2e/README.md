@@ -1,22 +1,33 @@
-# E2E smoke
+# Browser checks
 
-```bash
-npm run e2e        # node scripts/e2e/smoke.mjs
-```
+Three suites drive the real app with Playwright. None of them touches a live
+service: each one builds a throwaway bundle, serves it on a free loopback port and
+stops only the processes it started.
 
-Builds a throwaway bundle into `/tmp/anabasis-e2e`, serves it with
-`vite preview` on a free loopback port, and drives the real app with the
-Playwright library. Every browser context starts with empty IndexedDB; `/api/**`
-is blocked, so the flows are offline/local-first with no login.
+| Command | Data | What it proves |
+| --- | --- | --- |
+| `npm run e2e` | signed-in demo account, no server | 12 flows on 390 px and 320 px: log, edit, delete and undo sets and workouts, body, CSV export, activities, planner, goals, programs, exercises, keyboard skip link |
+| `npm run e2e:flows` | signed-in demo account, no server | 14 steps in one session: what is written on one page appears correctly on every other page |
+| `npm run e2e:account` | the real server with an empty database | sign-up, setup, two devices in sync, offline changes, end of the trial, payment, gift code, log out and in, account deletion |
 
-Covered flows: log a workout, edit a set and reload, delete a set/workout and
-Undo, body measurement add/edit/delete, CSV export + data integrity, custom
-activity create/delete, set/exercise delete + Undo, planner create/edit/delete
-plus today's planned → done, goals archive/unarchive, programs
-create/edit/duplicate, exercise delete and history-blocked message, and the
-keyboard skip link. Each flow runs at 390px and 320px and fails on console
-errors, page errors, horizontal overflow or a missing element. Failure
-screenshots go to `/tmp/anabasis-e2e-shots/`.
+A step fails on a missing element, a console or page error, and sideways overflow.
+Screenshots, including one of every failure, go to `/tmp/anabasis-e2e-*/<browser>/`.
 
-The preview process is killed by PID at the end (only the one this script
-started). No live service or production port is touched.
+`e2e:account` never calls Stripe: plans and Checkout are answered by the script, and
+the paid plan is written to its own database. It starts the server with only the
+variables listed in the script, so no key of the machine reaches it.
+
+## Options
+
+| Variable | Meaning |
+| --- | --- |
+| `E2E_BROWSER` | `chromium` (default), `webkit` or `firefox`. Every iPhone browser is WebKit, so run it before a release. |
+| `E2E_DIST` | folder of a finished build, to skip building |
+| `E2E_RUNS` | repeat the suite, to find unstable steps |
+| `E2E_API_BIN` | finished server binary for `e2e:account`; otherwise it runs `cargo build` |
+
+On a Linux distribution that Playwright does not list, WebKit also needs
+`PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1`.
+
+Shared pieces live in `scripts/lib/`: `app.mjs` (build, server, devices),
+`steps.mjs` (what a user does) and `demoData.mjs` (the demo account).

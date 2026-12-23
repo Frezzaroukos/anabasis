@@ -1,0 +1,450 @@
+#!/usr/bin/env node
+/**
+ * Λογαριασμοί και πρόσβαση, με τον πραγματικό server και μια άδεια βάση: εγγραφή,
+ * δύο συσκευές, λήξη δοκιμής, πληρωμή, κωδικός δώρου, αποσύνδεση, διαγραφή.
+ *
+ * Το Stripe δεν καλείται ποτέ: πλάνα και Checkout απαντιούνται εδώ, και το webhook
+ * παίζεται με μία εγγραφή στη βάση. Ο server ξεκινά μόνο με τις μεταβλητές που
+ * γράφονται παρακάτω, άρα κανένα κλειδί του υπολογιστή δεν φτάνει ως αυτόν.
+ *
+ * Usage: npm run e2e:account     E2E_API_BIN=<έτοιμος server> για να μη χτιστεί
+ */
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  BILLING_CONFIG,
+  BROWSER,
+  checkOverflow,
+  collectErrors,
+  device,
+  launchBrowser,
+  reload,
+  ROOT,
+  serveApp,
+  visit,
+} from '../lib/app.mjs';
+import {
+  addExercise,
+  expectGone,
+  expectText,
+  finishWorkout,
+  logSets,
+  startWorkout,
+} from '../lib/steps.mjs';
+
+const SHOTS = `/tmp/anabasis-e2e-account/${BROWSER}`;
+const WORK = mkdtempSync(join(tmpdir(), 'anabasis-account-'));
+const DB = join(WORK, 'anabasis.db');
+const PASSWORD = 'a-long-test-password';
+const ADMIN = 'admin@example.com';
+const DAY_MS = 86_400_000;
+
+let app;
+let api;
+let browser;
+
+// ───────────────────────── server ─────────────────────────
+
+const freePort = () =>
+  new Promise((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+
+function serverBinary() {
+  if (process.env.E2E_API_BIN) return process.env.E2E_API_BIN;
+  execFileSync('cargo', ['build', '--quiet'], { cwd: join(ROOT, 'server'), stdio: 'inherit' });
+  return join(ROOT, 'server/target/debug/anabasis-api');
+}
+
+async function startServer() {
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const child = spawn(serverBinary(), [], {
+    stdio: 'inherit',
+    env: {
+      HOME: WORK,
+      RUST_LOG: 'warn',
+      ANABASIS_DB_PATH: DB,
+      ANABASIS_API_PORT: String(port),
+      ANABASIS_ADMIN_EMAIL: ADMIN,
+      ANABASIS_REQUIRE_PLAN: '1',
+    },
+  });
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const up = await fetch(`${url}/api/auth/oauth/providers`).catch(() => null);
+    if (up?.ok) return { url, stop: () => child.kill('SIGTERM') };
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  child.kill('SIGTERM');
+  throw new Error('the server did not start');
+}
+
+function sql(query, ...params) {
+  const db = new DatabaseSync(DB);
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    return db.prepare(query).all(...params);
+  } finally {
+    db.close();
+  }
+}
+
+/** Περιμένει ώσπου το `check` να γυρίσει κάτι αληθινό. */
+async function until(what, check, ms = 10_000) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`timed out waiting for: ${what}`);
+}
+
+/** Οι γραμμές ενός πίνακα όπως τις έχει ο server για αυτόν τον λογαριασμό. */
+const cloudRows = (email, table) =>
+  sql(
+    `SELECT payload FROM sync_rows JOIN accounts ON accounts.id = account_id
+     WHERE email = ? AND tbl = ? AND deleted = 0`,
+    email,
+    table,
+  ).map((row) => JSON.parse(row.payload));
+
+/** Πάει την εγγραφή `days` μέρες πίσω, αντί να περιμένουμε να λήξει η δοκιμή. */
+const signedUpDaysAgo = (email, days) =>
+  sql(
+    'UPDATE accounts SET created_at = ? WHERE email = ? RETURNING id',
+    new Date(Date.now() - days * DAY_MS).toISOString(),
+    email,
+  );
+
+// ───────────────────────── συσκευές ─────────────────────────
+
+async function newDevice(name, width, height) {
+  const context = await browser.newContext(device(width, height));
+  context.setDefaultTimeout(10_000);
+  if (BROWSER === 'firefox') await context.route('**/favicon.svg*', (route) => route.abort());
+  const page = await context.newPage();
+  // Αυτά τα γράφει ο ίδιος ο browser, όχι η εφαρμογή: για κάθε κλήση χωρίς δίκτυο ή χωρίς
+  // πρόσβαση, και (WebKit) για κάθε κλήση που κόβεται επειδή άλλαξε σελίδα.
+  const errors = collectErrors(
+    page,
+    (text) =>
+      text.startsWith('Failed to load resource') || text.endsWith('due to access control checks.'),
+  );
+  return { name, context, page, errors };
+}
+
+const goto = (page, path) => visit(page, `${app.url}${path}`);
+
+/**
+ * Το κινητό μπαίνει στην τσέπη και ξαναβγαίνει. Τότε στέλνει η εφαρμογή ό,τι
+ * εκκρεμεί, αλλιώς 15 δευτερόλεπτα μετά την τελευταία αλλαγή.
+ */
+async function pocket(page) {
+  await page.evaluate(() => {
+    for (const state of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+}
+
+async function submitPassword(page, email, button) {
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: button, exact: true }).click();
+}
+
+async function signUp(page, email) {
+  await goto(page, '/login');
+  await submitPassword(page, email, 'Create account');
+  await page.getByRole('button', { name: 'I understand, start', exact: true }).click();
+  await expectGone(page, 'Set up your log');
+}
+
+async function openHistory(page, title) {
+  await goto(page, '/history');
+  await expectText(page, title);
+}
+
+// ───────────────────────── ροές ─────────────────────────
+
+const ME = 'athlete@example.com';
+const FRIEND = 'friend@example.com';
+
+async function visitor({ phone: { page } }) {
+  await goto(page, '/');
+  await page.waitForURL('**/en/');
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  await goto(page, '/exercises');
+  await expectText(page, 'Log in or sign up');
+  return 'landing at /, everything else asks for an account';
+}
+
+async function firstSignUp({ phone: { page }, shot }) {
+  await submitPassword(page, ME, 'Create account');
+  await expectText(page, 'Set up your log');
+  await shot('setup');
+  await page.getByRole('button', { name: /^Upper/ }).click();
+  await page.getByRole('button', { name: 'I understand, start', exact: true }).click();
+  await expectGone(page, 'Set up your log');
+  // Γυρίζει εκεί που πήγαινε πριν του ζητηθεί λογαριασμός.
+  await page.waitForURL('**/exercises');
+  await pocket(page);
+  await until('the program in the cloud', () => cloudRows(ME, 'programs').length === 1);
+  await goto(page, '/programs');
+  await expectText(page, cloudRows(ME, 'programs')[0].name);
+  return 'account, first program and back to the page that was asked for';
+}
+
+async function secondDevice({ phone, laptop, shot }) {
+  await startWorkout(phone.page, app.url, 'From the phone');
+  await addExercise(phone.page, 'Back Squat');
+  await logSets(phone.page, 'Back Squat', [[60, 5], [65, 5]]);
+  await finishWorkout(phone.page);
+  await pocket(phone.page);
+  await until('2 sets in the cloud', () => cloudRows(ME, 'sets').length === 2);
+
+  await goto(laptop.page, '/history');
+  await submitPassword(laptop.page, ME, 'Log in');
+  await laptop.page.waitForURL('**/history');
+  await expectText(laptop.page, 'From the phone');
+  // Ο λογαριασμός έχει ήδη στηθεί: η δεύτερη συσκευή δεν ρωτά ξανά τίποτα.
+  if (await laptop.page.getByText('Set up your log').isVisible()) {
+    throw new Error('the second device asked for the first setup again');
+  }
+
+  // Μια προπόνηση που ξεκινά στον υπολογιστή φαίνεται στο κινητό χωρίς να το σκεπάζει.
+  await startWorkout(laptop.page, app.url, 'Half here');
+  await addExercise(laptop.page, 'Back Squat');
+  await logSets(laptop.page, 'Back Squat', [[50, 5]]);
+  await pocket(laptop.page);
+  await until('the open workout in the cloud', () => cloudRows(ME, 'sets').length === 3);
+  await goto(phone.page, '/history');
+  await expectText(phone.page, 'From the phone');
+  const back = phone.page.getByRole('link', { name: /^Half here.*Continue$/ });
+  await back.waitFor({ state: 'visible' });
+  await shot('open-workout');
+  await back.click();
+  await logSets(phone.page, 'Back Squat', [[55, 5]]);
+  await finishWorkout(phone.page);
+  await pocket(phone.page);
+  await until('4 sets in the cloud', () => cloudRows(ME, 'sets').length === 4);
+  return 'a workout starts on one device and is finished on the other';
+}
+
+async function offlineWork({ phone, laptop }) {
+  await goto(phone.page, '/body');
+  await phone.context.setOffline(true);
+  await phone.page.getByRole('textbox', { name: /^Weight/ }).fill('81.5');
+  await phone.page.getByRole('button', { name: 'Save', exact: true }).first().click();
+  await expectText(phone.page, '81.5 kg');
+  await pocket(phone.page);
+  if (cloudRows(ME, 'body_metrics').length > 0) throw new Error('it was sent while offline');
+
+  await phone.context.setOffline(false);
+  await until('the body weight in the cloud', () => cloudRows(ME, 'body_metrics').length === 1);
+  await goto(laptop.page, '/body');
+  await expectText(laptop.page, '81.5 kg');
+  return 'a weight logged with no signal reaches the other device';
+}
+
+async function trialEnds({ phone, laptop, shot }) {
+  // Στον υπολογιστή έχει μόλις αρχίσει προπόνηση όταν λήγει η δοκιμή.
+  await startWorkout(laptop.page, app.url, 'Last one');
+  await addExercise(laptop.page, 'Back Squat');
+  await logSets(laptop.page, 'Back Squat', [[70, 3]]);
+  signedUpDaysAgo(ME, 15);
+
+  await goto(phone.page, '/history');
+  await expectText(phone.page, 'Your free trial has ended');
+  await shot('trial-ended');
+  await checkOverflow(phone.page, 'plans');
+  const [download] = await Promise.all([
+    phone.page.waitForEvent('download'),
+    phone.page.getByRole('button', { name: 'Download my data', exact: true }).click(),
+  ]);
+  if (!readFileSync(await download.path(), 'utf8').includes('From the phone')) {
+    throw new Error('the download has no workout');
+  }
+
+  await reload(laptop.page);
+  await logSets(laptop.page, 'Back Squat', [[72.5, 3]]);
+  if (await laptop.page.getByRole('link', { name: 'Calendar', exact: true }).isVisible()) {
+    throw new Error('the rest of the app is open after the trial');
+  }
+  await laptop.page.getByRole('button', { name: 'Save workout', exact: true }).click();
+  const confirm = laptop.page.getByRole('dialog');
+  await confirm.getByRole('button', { name: 'Save workout', exact: true }).click();
+  // Με το που αποθηκεύεται η προπόνηση, τη θέση της παίρνουν τα πλάνα.
+  await expectText(laptop.page, 'Your free trial has ended');
+  await pocket(laptop.page);
+  await until('the last workout in the cloud', () => cloudRows(ME, 'sets').length === 6);
+  return 'pages close, the data can be taken out, an open workout can be finished';
+}
+
+async function payment({ phone: { page }, shot }) {
+  await page.route('**/api/billing/config', (route) => route.fulfill({ json: BILLING_CONFIG }));
+  await page.route('**/api/billing/checkout', (route) =>
+    route.fulfill({ json: { url: `${app.url}/settings/account?billing=success&plan=founding` } }),
+  );
+  await goto(page, '/plans');
+  await expectText(page, '€49.99');
+  await shot('plans');
+  await page.getByRole('button', { name: 'Choose lifetime', exact: true }).click();
+  await page.waitForURL('**/settings/account?billing=success**');
+  await expectText(page, 'Confirming your payment');
+
+  // Ό,τι γράφει ο server όταν φτάσει το webhook του Stripe.
+  sql(
+    `UPDATE accounts SET plan = 'pro', plan_source = 'stripe', plan_expires_at = NULL
+     WHERE email = ? RETURNING id`,
+    ME,
+  );
+  await expectText(page, 'Payment received. You have full access.');
+  await shot('paid');
+  await openHistory(page, 'Last one');
+  return 'back from checkout, the payment is noticed and everything opens';
+}
+
+async function giftCode({ friend: { page }, admin, shot }) {
+  await signUp(page, FRIEND);
+  signedUpDaysAgo(FRIEND, 15);
+
+  await signUp(admin.page, ADMIN);
+  await goto(admin.page, '/admin');
+  await expectText(admin.page, ME);
+  await checkOverflow(admin.page, 'admin');
+  await admin.page.getByRole('button', { name: 'Create code', exact: true }).click();
+  const code = await admin.page.locator('code').first().textContent();
+  await admin.page.screenshot({ path: join(SHOTS, '7-gift-code-admin.png') });
+
+  await goto(page, '/calendar');
+  await expectText(page, 'Your free trial has ended');
+  await page.getByRole('button', { name: 'I have a gift code', exact: true }).click();
+  await page.getByLabel('Gift code').fill('ANB-WRONG');
+  await page.getByRole('button', { name: 'Use it', exact: true }).click();
+  await page.getByRole('alert').waitFor();
+  await shot('gift-wrong');
+  await page.getByLabel('Gift code').fill(code);
+  await page.getByRole('button', { name: 'Use it', exact: true }).click();
+  await page.getByRole('button', { name: 'Add workout', exact: true }).waitFor();
+  return 'a wrong code is refused, the right one opens the page that was asked for';
+}
+
+async function logOutAndIn({ phone: { page } }) {
+  await goto(page, '/settings/account');
+  await page.getByRole('button', { name: 'Log out', exact: true }).last().click();
+  await page.waitForURL('**/login');
+  await expectText(page, 'Log in or sign up');
+  const left = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('anabasis');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const count = (table) =>
+      new Promise((resolve) => {
+        db.transaction(table).objectStore(table).count().onsuccess = (e) =>
+          resolve(e.target.result);
+      });
+    const rows = (await count('workouts')) + (await count('sets')) + (await count('body_metrics'));
+    db.close();
+    return rows;
+  });
+  if (left > 0) throw new Error(`${left} rows stayed on the device after logging out`);
+
+  await submitPassword(page, ME, 'Log in');
+  await page.getByRole('navigation').first().waitFor();
+  await openHistory(page, 'From the phone');
+  await expectText(page, 'Last one');
+  if (cloudRows(ME, 'sets').length !== 6) throw new Error('sets were lost in the cloud');
+  return 'logging out empties the device, logging in brings everything back';
+}
+
+async function deleteAccount({ phone, laptop, shot }) {
+  const { page } = phone;
+  await goto(page, '/settings/account');
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await page.getByLabel('Type your email to confirm').fill(ME);
+  await shot('delete');
+  await page.getByRole('button', { name: 'Delete forever', exact: true }).click();
+  await page.waitForURL('**/login');
+  const [{ rows }] = sql(
+    'SELECT count(*) AS rows FROM sync_rows WHERE account_id NOT IN (SELECT id FROM accounts)',
+  );
+  const [{ accounts }] = sql('SELECT count(*) AS accounts FROM accounts WHERE email = ?', ME);
+  if (rows > 0 || accounts > 0) throw new Error(`left on the server: ${accounts}, ${rows} rows`);
+
+  await laptop.page.goto(`${app.url}/history`);
+  await laptop.page.waitForURL('**/login**');
+  return 'nothing is left on the server, the other device is signed out';
+}
+
+const FLOWS = [
+  ['1-visitor', visitor],
+  ['2-sign-up', firstSignUp],
+  ['3-second-device', secondDevice],
+  ['4-offline', offlineWork],
+  ['5-trial-ends', trialEnds],
+  ['6-payment', payment],
+  ['7-gift-code', giftCode],
+  ['8-log-out-and-in', logOutAndIn],
+  ['9-delete-account', deleteAccount],
+];
+
+// ───────────────────────── runner ─────────────────────────
+
+let failed = 0;
+try {
+  mkdirSync(SHOTS, { recursive: true });
+  api = await startServer();
+  app = await serveApp('/tmp/anabasis-e2e-account-build', { api: api.url });
+  browser = await launchBrowser();
+  const devices = {
+    phone: await newDevice('phone', 390, 844),
+    laptop: await newDevice('laptop', 1280, 800),
+    friend: await newDevice('friend', 320, 640),
+    admin: await newDevice('admin', 820, 1180),
+  };
+  const everyDevice = Object.values(devices);
+  // Ό,τι βλέπει ο άνθρωπος στην οθόνη του, όχι ολόκληρη η σελίδα.
+  const capture = (page, file) => page.screenshot({ path: join(SHOTS, `${file}.png`) });
+
+  for (const [name, flow] of FLOWS) {
+    const subject = flow === giftCode ? devices.friend : devices.phone;
+    const shot = (label) => capture(subject.page, `${name}-${label}`);
+    try {
+      const detail = await flow({ ...devices, shot });
+      const error = everyDevice.flatMap((d) => d.errors.map((e) => `${d.name}: ${e}`))[0];
+      if (error) throw new Error(error);
+      console.log(`PASS ${name} — ${detail}`);
+    } catch (error) {
+      failed += 1;
+      console.log(`FAIL ${name} — ${error instanceof Error ? error.message : error}`);
+      for (const d of everyDevice) {
+        d.errors.length = 0;
+        await capture(d.page, `${name}-FAIL-${d.name}`).catch(() => {});
+      }
+    }
+  }
+} catch (error) {
+  failed += 1;
+  console.error(error);
+} finally {
+  await browser?.close();
+  await app?.close();
+  api?.stop();
+  rmSync(WORK, { recursive: true, force: true });
+}
+
+console.log(`\nAccount flows (${BROWSER}): ${failed === 0 ? 'PASS' : `${failed} failed`} · ${SHOTS}`);
+process.exitCode = failed === 0 ? 0 : 1;

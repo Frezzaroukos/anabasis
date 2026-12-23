@@ -16,15 +16,25 @@ import process from 'node:process';
 import {
   BROWSER,
   checkOverflow,
-  chooseAction,
+  collectErrors,
+  device,
   launchBrowser,
-  serveApp,
-  setRows,
   reload,
+  serveApp,
   signIn,
   visit,
 } from '../lib/app.mjs';
 import { ownExercises } from '../lib/demoData.mjs';
+import {
+  addExercise,
+  chooseAction,
+  expectGone,
+  expectText,
+  finishWorkout,
+  logSets,
+  setRows,
+  startWorkout,
+} from '../lib/steps.mjs';
 
 const SHOTS = `/tmp/anabasis-e2e-shots/${BROWSER}`;
 const VIEWPORTS = [
@@ -45,69 +55,10 @@ function fail(viewport, flow, error) {
   console.log(`FAIL [${viewport}] ${flow} — ${detail}`);
 }
 
-async function expectText(page, text) {
-  const locator = page.getByText(text, { exact: false }).first();
-  await locator.waitFor({ state: 'visible', timeout: 8000 });
-}
-
-async function expectGone(page, text) {
-  const locator = page.getByText(text, { exact: false }).first();
-  await locator.waitFor({ state: 'detached', timeout: 8000 });
-}
-
-function contextOptions(width, height) {
-  return {
-    viewport: { width, height },
-    locale: 'en-US',
-    timezoneId: 'Europe/Athens',
-    colorScheme: 'dark',
-    reducedMotion: 'reduce',
-    serviceWorkers: 'block',
-  };
-}
-
-async function startAdHocWorkout(page, title) {
-  await visit(page, `${baseUrl}/calendar`);
-  await checkOverflow(page, 'calendar');
-  await page.getByRole('button', { name: 'Add workout', exact: true }).click();
-  const sheet = page.getByRole('dialog');
-  await sheet.getByPlaceholder('leg day, push A...').fill(title);
-  await sheet.getByRole('button', { name: 'Start', exact: true }).click();
-  await page.waitForURL('**/workout/active');
-}
-
-async function addExercise(page, name) {
-  await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
-  const addSheet = page.getByRole('dialog');
-  await addSheet.getByPlaceholder('Search or type any exercise…').fill(name);
-  const create = addSheet.getByRole('button', { name: `Use "${name}"`, exact: true });
-  if (await create.isVisible().catch(() => false)) {
-    await create.click();
-  } else {
-    await addSheet.getByRole('button', { name, exact: true }).click();
-  }
-  await addSheet.waitFor({ state: 'detached' });
-}
-
-async function logSet(page, weight, reps) {
-  await page.getByRole('textbox', { name: /^Weight/ }).fill(String(weight));
-  await page.getByLabel('Reps').fill(String(reps));
-  await page.getByRole('button', { name: 'Add set', exact: true }).click();
-  await expectText(page, `${weight}kg × ${reps}`);
-}
-
-async function finishWorkout(page) {
-  await page.getByRole('button', { name: 'Save workout', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Save workout', exact: true }).click();
-  await page.waitForURL(/\/history\/[^/]+$/);
-  await page.getByRole('button', { name: 'Edit workout', exact: true }).waitFor();
-}
-
 async function addWorkout(page) {
-  await startAdHocWorkout(page, 'E2E Smoke');
+  await startWorkout(page, baseUrl, 'E2E Smoke');
   await addExercise(page, 'Back Squat');
-  await logSet(page, 60, 5);
+  await logSets(page, 'Back Squat', [[60, 5]]);
   await page.getByLabel('Reps').fill('5');
   await page.getByRole('button', { name: 'Add set', exact: true }).click();
   await page.locator('text=60kg × 5').nth(1).waitFor({ state: 'visible', timeout: 8000 });
@@ -304,7 +255,7 @@ async function flow8(page) {
   await page.getByRole('button', { name: /^Start Plan Today/ }).click();
   await page.waitForURL('**/workout/active');
   await addExercise(page, 'Back Squat');
-  await logSet(page, 50, 5);
+  await logSets(page, 'Back Squat', [[50, 5]]);
   await finishWorkout(page);
   await visit(page, `${baseUrl}/calendar`);
   const row = page.getByText('Plan Today', { exact: false }).first().locator('xpath=ancestor::li');
@@ -379,9 +330,9 @@ async function flow11(page) {
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   await sheet.waitFor({ state: 'detached' });
 
-  await startAdHocWorkout(page, 'E2E History Workout');
+  await startWorkout(page, baseUrl, 'E2E History Workout');
   await addExercise(page, 'E2E History Lift');
-  await logSet(page, 40, 5);
+  await logSets(page, 'E2E History Lift', [[40, 5]]);
   await finishWorkout(page);
 
   await visit(page, `${baseUrl}/exercises`);
@@ -433,16 +384,14 @@ const FLOWS = [
 ];
 
 async function runViewport(browser, { width, height, offline }) {
-  const context = await browser.newContext(contextOptions(width, height));
+  const context = await browser.newContext(device(width, height));
   await signIn(context, { offline, rows: { exercises: ownExercises() } });
   const page = await context.newPage();
-  const errors = [];
-  page.on('console', (message) => {
-    // Χωρίς δίκτυο ο browser γράφει μόνος του ένα λάθος για κάθε κλήση.
-    if (offline && message.text().startsWith('Failed to load resource')) return;
-    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  // Χωρίς δίκτυο ο browser γράφει μόνος του ένα λάθος για κάθε κλήση.
+  const errors = collectErrors(
+    page,
+    (text) => offline && text.startsWith('Failed to load resource'),
+  );
 
   for (const [name, flow] of FLOWS) {
     const before = errors.length;

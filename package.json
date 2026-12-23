@@ -19,6 +19,7 @@
     "deploy:rollback": "scripts/rollback.sh",
     "e2e": "node scripts/e2e/smoke.mjs",
     "e2e:flows": "node scripts/e2e/dataflows.mjs",
+    "e2e:account": "node scripts/e2e/account.mjs",
     "e2e:perf": "node scripts/perf/seed-and-measure.mjs"
   },
   "dependencies": {

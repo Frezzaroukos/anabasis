@@ -31,6 +31,20 @@ const ACCOUNT = {
   access: { allowed: true, level: 'lifetime', until: null },
 };
 
+/** Τα πλάνα όπως τα δίνει ο server με τις προεπιλεγμένες τιμές. */
+export const BILLING_CONFIG = {
+  enabled: true,
+  price_label: '€10.99/month',
+  days: 60,
+  founding_limit: 250,
+  trial_days: 14,
+  plans: [
+    { id: 'monthly', kind: 'subscription', price_label: '€10.99/month', amount: 1099, currency: 'eur', days: null, available: true, remaining: null },
+    { id: 'founding', kind: 'lifetime', price_label: '€49.99 once', amount: 4999, currency: 'eur', days: null, available: true, remaining: 250 },
+    { id: 'standard', kind: 'lifetime', price_label: '€99.99 once', amount: 9999, currency: 'eur', days: null, available: true, remaining: null },
+  ],
+};
+
 const REPLIES = {
   '/api/me': ACCOUNT,
   '/api/sync/pull': { changes: [], cursor: 0, has_more: false, epoch: 'demo' },
@@ -59,25 +73,15 @@ const REPLIES = {
     },
   ],
   '/api/auth/oauth/providers': { google: true, email_code: true, password_signup: false },
-  '/api/billing/config': {
-    enabled: true,
-    price_label: '€10.99/month',
-    days: 60,
-    founding_limit: 250,
-    trial_days: 14,
-    plans: [
-      { id: 'monthly', kind: 'subscription', price_label: '€10.99/month', amount: 1099, currency: 'eur', days: null, available: true, remaining: null },
-      { id: 'founding', kind: 'lifetime', price_label: '€49.99 once', amount: 4999, currency: 'eur', days: null, available: true, remaining: 250 },
-      { id: 'standard', kind: 'lifetime', price_label: '€99.99 once', amount: 9999, currency: 'eur', days: null, available: true, remaining: null },
-    ],
-  },
+  '/api/billing/config': BILLING_CONFIG,
 };
 
 /**
  * Χτίζει και σερβίρει τον φάκελο· γυρίζει { url, close }. Με E2E_DIST σερβίρει ένα
- * έτοιμο build, ώστε πολλοί browsers να τρέχουν μαζί πάνω στο ίδιο.
+ * έτοιμο build, ώστε πολλοί browsers να τρέχουν μαζί πάνω στο ίδιο. `api`: πού
+ * πηγαίνουν οι κλήσεις στο /api· χωρίς αυτό, πουθενά.
  */
-export async function serveApp(folder) {
+export async function serveApp(folder, { api } = {}) {
   const ready = process.env.E2E_DIST;
   const outDir = ready ?? folder;
   const options = { root: ROOT, logLevel: 'warn', build: { outDir, emptyOutDir: true } };
@@ -85,12 +89,39 @@ export async function serveApp(folder) {
     console.log(`building ${outDir} …`);
     await build(options);
   }
-  // Κενό proxy: αλλιώς το preview παίρνει του dev server, που δείχνει στο ζωντανό API.
-  const server = await preview({ ...options, preview: { host: '127.0.0.1', port: 0, proxy: {} } });
+  // Πάντα ρητό proxy: αλλιώς το preview παίρνει του dev server, που δείχνει στο ζωντανό API.
+  const proxy = api ? { '/api': api } : {};
+  const server = await preview({ ...options, preview: { host: '127.0.0.1', port: 0, proxy } });
   return {
     url: `http://127.0.0.1:${server.httpServer.address().port}`,
     close: () => server.close(),
   };
+}
+
+/** Ίδιες συνθήκες για κάθε συσκευή των e2e· οι ώρες των δοκιμών είναι ώρες Ελλάδας. */
+export function device(width, height) {
+  return {
+    viewport: { width, height },
+    locale: 'en-US',
+    timezoneId: 'Europe/Athens',
+    colorScheme: 'dark',
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  };
+}
+
+/** Μαζεύει κάθε λάθος της σελίδας. `ignore`: μηνύματα που περιμένουμε. */
+export function collectErrors(page, ignore = () => false) {
+  const errors = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !ignore(message.text())) {
+      errors.push(`console: ${message.text()}`);
+    }
+  });
+  page.on('pageerror', ({ message }) => {
+    if (!ignore(message)) errors.push(`pageerror: ${message}`);
+  });
+  return errors;
 }
 
 /** Η `language` είναι του ίδιου του browser: από εκεί παίρνουν μορφή τα πεδία ημερομηνίας. */
@@ -151,17 +182,6 @@ export async function checkOverflow(page, label) {
     throw new Error(`${label}: horizontal overflow ${widest}px > viewport ${viewport}px`);
   }
 }
-
-/** Open the "⋯" of a row and choose one of its actions (English interface). */
-export async function chooseAction(page, name, action) {
-  await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).first().click();
-  const menu = page.getByRole('dialog', { name, exact: true });
-  await menu.getByRole('button', { name: action, exact: true }).click();
-  await menu.waitFor({ state: 'detached' });
-}
-
-/** The sets of the open workout. Tapping one edits it. */
-export const setRows = (page) => page.getByRole('button', { name: /^#\d+ .*Edit$/ });
 
 /**
  * Το παράθυρο που μόλις έκλεισε κάνει ένα βήμα πίσω στο ιστορικό (useOverlay)· αν μια φόρτωση

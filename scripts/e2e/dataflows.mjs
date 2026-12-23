@@ -18,84 +18,35 @@ import process from 'node:process';
 import {
   BROWSER,
   checkOverflow,
-  chooseAction,
+  collectErrors,
+  device,
   launchBrowser,
-  serveApp,
-  setRows,
   reload,
+  serveApp,
   signIn,
   visit,
 } from '../lib/app.mjs';
+import {
+  addExercise,
+  chooseAction,
+  expectGone,
+  expectText,
+  finishWorkout,
+  logSets,
+  setRows,
+  startWorkout,
+} from '../lib/steps.mjs';
 
 const SHOTS = `/tmp/anabasis-e2e-flows/${BROWSER}`;
 const RUNS = Number(process.env.E2E_RUNS ?? 3);
-const VIEWPORT = { width: 390, height: 844 };
 
 let baseUrl = '';
 let app;
 let browser;
 const results = [];
 
-function contextOptions() {
-  return {
-    viewport: VIEWPORT,
-    locale: 'en-US',
-    timezoneId: 'Europe/Athens',
-    colorScheme: 'dark',
-    reducedMotion: 'reduce',
-    serviceWorkers: 'block',
-  };
-}
-
 async function goto(page, path) {
   await visit(page, `${baseUrl}${path}`);
-}
-
-async function expectText(page, text) {
-  await page.getByText(text, { exact: false }).first().waitFor({ state: 'visible', timeout: 8000 });
-}
-
-async function expectGone(page, text) {
-  await page.getByText(text, { exact: false }).first().waitFor({ state: 'detached', timeout: 8000 });
-}
-
-async function addExercise(page, name) {
-  await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
-  const sheet = page.getByRole('dialog');
-  await sheet.getByPlaceholder('Search or type any exercise…').fill(name);
-  const create = sheet.getByRole('button', { name: `Use "${name}"`, exact: true });
-  if (await create.isVisible().catch(() => false)) {
-    await create.click();
-  } else {
-    await sheet.getByRole('button', { name, exact: true }).click();
-  }
-  await sheet.waitFor({ state: 'detached' });
-}
-
-/** Όσο γράφεται ένα σετ, η φόρμα είναι κλειδωμένη: ό,τι πληκτρολογηθεί τότε χάνεται. */
-async function waitForSetForm(card) {
-  await card.locator('fieldset[aria-busy="false"]').waitFor({ state: 'visible' });
-}
-
-async function logSets(page, exercise, sets) {
-  const card = page.getByRole('article').filter({ hasText: exercise });
-  await card.waitFor({ state: 'visible', timeout: 8000 });
-  for (let index = 0; index < sets.length; index += 1) {
-    const [weight, reps] = sets[index];
-    await card.getByLabel('Weight (kg)').fill(String(weight));
-    await card.getByLabel('Reps').fill(String(reps));
-    await card.getByRole('button', { name: 'Add set', exact: true }).click();
-    await expectText(page, `${weight}kg × ${reps}`);
-    await waitForSetForm(card);
-  }
-}
-
-async function finishWorkout(page) {
-  await page.getByRole('button', { name: 'Save workout', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Save workout', exact: true }).click();
-  await page.waitForURL(/\/history\/[^/]+$/);
-  await page.getByRole('button', { name: 'Edit workout', exact: true }).waitFor();
 }
 
 async function openWorkout(page, title) {
@@ -109,13 +60,7 @@ async function openWorkout(page, title) {
 
 async function flowWorkout(page, state, run) {
   state.workoutTitle = `Dataflows Run ${run}`;
-  await goto(page, '/calendar');
-  await page.getByRole('button', { name: 'Add workout', exact: true }).click();
-  const sheet = page.getByRole('dialog');
-  await sheet.getByPlaceholder('leg day, push A...').fill(state.workoutTitle);
-  await sheet.getByRole('button', { name: 'Start', exact: true }).click();
-  await page.waitForURL('**/workout/active');
-
+  await startWorkout(page, baseUrl, state.workoutTitle);
   await addExercise(page, 'Back Squat');
   await logSets(page, 'Back Squat', [[60, 5], [65, 5], [70, 5]]);
   await addExercise(page, 'Bench Press');
@@ -285,14 +230,10 @@ const STEPS = [
 ];
 
 async function runOnce(run) {
-  const context = await browser.newContext(contextOptions());
+  const context = await browser.newContext(device(390, 844));
   await signIn(context);
   const page = await context.newPage();
-  const errors = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
-  });
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  const errors = collectErrors(page);
 
   const state = {};
   for (const [slug, name, flow] of STEPS) {
