@@ -4,9 +4,12 @@
  * εφαρμογή δεν ανοίγει. Κάθε κλήση στο /api απαντιέται εδώ· τίποτα δεν φτάνει σε
  * πραγματικό server.
  */
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, request as httpRequest } from 'node:http';
 import { resolve } from 'node:path';
 import * as playwright from 'playwright';
-import { build, preview } from 'vite';
+import { build } from 'vite';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -76,25 +79,60 @@ const REPLIES = {
   '/api/billing/config': BILLING_CONFIG,
 };
 
+/** Ο server της παραγωγής, σε ελεύθερη θύρα και σε άλλον φάκελο. */
+const SERVE_FILES = `
+import sys
+from functools import partial
+from serve import Handler, Server
+server = Server(("127.0.0.1", 0), partial(Handler, directory=sys.argv[1]))
+print(server.server_port, flush=True)
+server.serve_forever()
+`;
+
 /**
- * Χτίζει και σερβίρει τον φάκελο· γυρίζει { url, close }. Με E2E_DIST σερβίρει ένα
- * έτοιμο build, ώστε πολλοί browsers να τρέχουν μαζί πάνω στο ίδιο. `api`: πού
- * πηγαίνουν οι κλήσεις στο /api· χωρίς αυτό, πουθενά.
+ * Χτίζει τον φάκελο και τον σερβίρει όπως στην παραγωγή: τα αρχεία από το serve.py, και
+ * μπροστά κάτι που στέλνει το /api στον `api`, όπως το tunnel (χωρίς `api`, πουθενά).
+ * Με E2E_DIST σερβίρει ένα έτοιμο build, ώστε πολλοί browsers να τρέχουν μαζί στο ίδιο.
+ * `setOnline(false)`: καμία σύνδεση δεν περνά, ούτε από τον service worker.
  */
 export async function serveApp(folder, { api } = {}) {
-  const ready = process.env.E2E_DIST;
-  const outDir = ready ?? folder;
-  const options = { root: ROOT, logLevel: 'warn', build: { outDir, emptyOutDir: true } };
-  if (!ready) {
+  const outDir = resolve(ROOT, process.env.E2E_DIST ?? folder);
+  if (!process.env.E2E_DIST) {
     console.log(`building ${outDir} …`);
-    await build(options);
+    await build({ root: ROOT, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
   }
-  // Πάντα ρητό proxy: αλλιώς το preview παίρνει του dev server, που δείχνει στο ζωντανό API.
-  const proxy = api ? { '/api': api } : {};
-  const server = await preview({ ...options, preview: { host: '127.0.0.1', port: 0, proxy } });
+  const files = spawn('python3', ['-B', '-c', SERVE_FILES, outDir], {
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const [port] = await once(files.stdout, 'data');
+  const filesUrl = `http://127.0.0.1:${String(port).trim()}`;
+
+  let online = true;
+  const front = createServer((incoming, outgoing) => {
+    const target = incoming.url.startsWith('/api/') ? api : filesUrl;
+    if (!online) return incoming.destroy();
+    if (!target) return outgoing.writeHead(404).end();
+    const { method, headers } = incoming;
+    const forward = httpRequest(`${target}${incoming.url}`, { method, headers }, (reply) => {
+      outgoing.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(outgoing);
+    });
+    forward.on('error', () => outgoing.destroy());
+    incoming.pipe(forward);
+  });
+  front.listen(0, '127.0.0.1');
+  await once(front, 'listening');
   return {
-    url: `http://127.0.0.1:${server.httpServer.address().port}`,
-    close: () => server.close(),
+    url: `http://127.0.0.1:${front.address().port}`,
+    setOnline: (value) => {
+      online = value;
+    },
+    close: () => {
+      files.kill('SIGTERM');
+      front.close();
+      front.closeAllConnections();
+    },
   };
 }
 
@@ -113,10 +151,14 @@ export function device(width, height) {
 /** Μαζεύει κάθε λάθος της σελίδας. `ignore`: μηνύματα που περιμένουμε. */
 export function collectErrors(page, ignore = () => false) {
   const errors = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error' && !ignore(message.text())) {
-      errors.push(`console: ${message.text()}`);
-    }
+  page.on('console', async (message) => {
+    if (message.type() !== 'error' || ignore(message.text())) return;
+    const at = errors.push(`console: ${message.text()}`) - 1;
+    // Ο Firefox γράφει «JSHandle@object» αντί για το σφάλμα. Αν η σελίδα έφυγε ήδη, μένει έτσι.
+    const parts = await Promise.all(
+      message.args().map((arg) => arg.evaluate((value) => String(value)).catch(() => null)),
+    );
+    if (parts.length > 0 && parts.every(Boolean)) errors[at] = `console: ${parts.join(' ')}`;
   });
   page.on('pageerror', ({ message }) => {
     if (!ignore(message)) errors.push(`pageerror: ${message}`);

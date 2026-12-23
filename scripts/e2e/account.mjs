@@ -127,8 +127,8 @@ const signedUpDaysAgo = (email, days) =>
 
 // ───────────────────────── συσκευές ─────────────────────────
 
-async function newDevice(name, width, height) {
-  const context = await browser.newContext(device(width, height));
+async function newDevice(name, width, height, options) {
+  const context = await browser.newContext({ ...device(width, height), ...options });
   context.setDefaultTimeout(10_000);
   if (BROWSER === 'firefox') await context.route('**/favicon.svg*', (route) => route.abort());
   const page = await context.newPage();
@@ -170,6 +170,15 @@ async function signUp(page, email) {
   await expectGone(page, 'Set up your log');
 }
 
+/** Μπαίνει και περιμένει να έρθουν όλα· πριν από αυτό, μια νέα φόρτωση τα κόβει στη μέση. */
+async function logIn(page, lastWorkout) {
+  await submitPassword(page, ME, 'Log in');
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem('anabasis.sync') ?? '{}').lastSyncAt,
+  );
+  await expectText(page, lastWorkout);
+}
+
 async function openHistory(page, title) {
   await goto(page, '/history');
   await expectText(page, title);
@@ -182,8 +191,8 @@ const FRIEND = 'friend@example.com';
 
 async function visitor({ phone: { page } }) {
   await goto(page, '/');
-  await page.waitForURL('**/en/');
-  await page.getByRole('heading', { level: 1 }).waitFor();
+  await page.getByRole('link', { name: 'Log in', exact: true }).first().click();
+  await page.waitForURL('**/login');
   await goto(page, '/exercises');
   await expectText(page, 'Log in or sign up');
   return 'landing at /, everything else asks for an account';
@@ -362,12 +371,40 @@ async function logOutAndIn({ phone: { page } }) {
   });
   if (left > 0) throw new Error(`${left} rows stayed on the device after logging out`);
 
-  await submitPassword(page, ME, 'Log in');
-  await page.getByRole('navigation').first().waitFor();
+  await logIn(page, 'Last one');
   await openHistory(page, 'From the phone');
   await expectText(page, 'Last one');
   if (cloudRows(ME, 'sets').length !== 6) throw new Error('sets were lost in the cloud');
   return 'logging out empties the device, logging in brings everything back';
+}
+
+/** Όπως στο γυμναστήριο χωρίς σήμα: η εφαρμογή ανοίγει από την αρχή με τον server νεκρό. */
+async function offlineStart({ tablet: { page } }) {
+  await goto(page, '/login');
+  await logIn(page, 'Last one');
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const before = cloudRows(ME, 'sets').length;
+
+  app.setOnline(false);
+  try {
+    for (const path of ['/', '/calendar', '/progress', '/skills', '/body', '/settings/account']) {
+      await goto(page, path);
+      await page.locator('h1').first().waitFor();
+    }
+    await goto(page, '/history');
+    await expectText(page, 'From the phone');
+    await startWorkout(page, app.url, 'No signal');
+    await addExercise(page, 'Back Squat');
+    await logSets(page, 'Back Squat', [[62.5, 4]]);
+    await reload(page);
+    await expectText(page, '62.5kg × 4');
+  } finally {
+    app.setOnline(true);
+  }
+  await finishWorkout(page);
+  await pocket(page);
+  await until('the offline set in the cloud', () => cloudRows(ME, 'sets').length === before + 1);
+  return 'every page opens without a server, and the set logged there reaches the cloud';
 }
 
 async function deleteAccount({ phone, laptop, shot }) {
@@ -398,7 +435,8 @@ const FLOWS = [
   ['6-payment', payment],
   ['7-gift-code', giftCode],
   ['8-log-out-and-in', logOutAndIn],
-  ['9-delete-account', deleteAccount],
+  ['9-offline-start', offlineStart],
+  ['10-delete-account', deleteAccount],
 ];
 
 // ───────────────────────── runner ─────────────────────────
@@ -414,6 +452,7 @@ try {
     laptop: await newDevice('laptop', 1280, 800),
     friend: await newDevice('friend', 320, 640),
     admin: await newDevice('admin', 820, 1180),
+    tablet: await newDevice('tablet', 768, 1024, { serviceWorkers: 'allow' }),
   };
   const everyDevice = Object.values(devices);
   // Ό,τι βλέπει ο άνθρωπος στην οθόνη του, όχι ολόκληρη η σελίδα.

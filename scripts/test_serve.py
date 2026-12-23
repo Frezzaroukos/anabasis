@@ -59,9 +59,13 @@ class ServeTest(unittest.TestCase):
     def test_root_is_the_landing_in_the_browser_language(self):
         self.assertEqual(self.get("/")[1], "landing in english")
         self.assertEqual(self.get("/", Accept_Language="el-GR,el;q=0.9,en;q=0.8")[1], "landing στα ελληνικά")
-        response, body = self.get("/el/", Accept_Language="en", Accept_Encoding="gzip")
-        self.assertEqual(body, "landing στα ελληνικά")
-        self.assertIn("Accept-Language", response.getheader("Vary"))
+        self.assertEqual(self.get("/el/", Accept_Language="en")[1], "landing στα ελληνικά")
+
+    def test_only_the_root_depends_on_the_language(self):
+        """Αλλιώς ο service worker δεν βρίσκει τα αρχεία του χωρίς δίκτυο."""
+        self.assertIn("Accept-Language", self.get("/")[0].getheader("Vary"))
+        for path in ("/index.html", "/calendar", "/sw.js", "/assets/app-NEW.js", "/logo.svg"):
+            self.assertEqual(self.get(path)[0].getheader("Vary"), "Accept-Encoding", path)
 
     def test_app_routes_open_the_app(self):
         for path in ("/index.html", "/calendar", "/skills/sk-1?tab=x", "/login?google=done"):

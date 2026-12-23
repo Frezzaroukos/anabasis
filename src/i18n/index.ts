@@ -80,8 +80,9 @@ export async function initI18n(): Promise<void> {
   });
 
   const other: AppLanguage = lng === 'en' ? 'el' : 'en';
+  // Μόνο προετοιμασία: αν δεν κατέβει τώρα, θα κατέβει όταν τη διαλέξει ο χρήστης.
   const prefetch = () => {
-    void ensureLanguage(other);
+    ensureLanguage(other).catch(() => {});
   };
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(prefetch);
   else window.setTimeout(prefetch, 200);

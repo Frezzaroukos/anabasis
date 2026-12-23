@@ -1,14 +1,15 @@
 # Browser checks
 
 Three suites drive the real app with Playwright. None of them touches a live
-service: each one builds a throwaway bundle, serves it on a free loopback port and
-stops only the processes it started.
+service: each one builds a throwaway bundle, serves it with the production file server
+(`serve.py`, needs `python3`) on a free loopback port and stops only the processes it
+started.
 
 | Command | Data | What it proves |
 | --- | --- | --- |
 | `npm run e2e` | signed-in demo account, no server | 12 flows on 390 px and 320 px: log, edit, delete and undo sets and workouts, body, CSV export, activities, planner, goals, programs, exercises, keyboard skip link |
 | `npm run e2e:flows` | signed-in demo account, no server | 14 steps in one session: what is written on one page appears correctly on every other page |
-| `npm run e2e:account` | the real server with an empty database | sign-up, setup, two devices in sync, offline changes, end of the trial, payment, gift code, log out and in, account deletion |
+| `npm run e2e:account` | the real server with an empty database | sign-up, setup, two devices in sync, offline changes, end of the trial, payment, gift code, log out and in, a cold start with the server down, account deletion |
 
 A step fails on a missing element, a console or page error, and sideways overflow.
 Screenshots, including one of every failure, go to `/tmp/anabasis-e2e-*/<browser>/`.

@@ -89,7 +89,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.cache_control = "public, max-age=31536000, immutable"
         elif file.suffix not in ALWAYS_FRESH and file.name not in WORKERS:
             self.cache_control = "public, max-age=3600"
-        return self.send_file(file)
+        return self.send_file(file, by_language=path == "/")
 
     def find(self, path: str) -> Path | None:
         root = Path(self.directory)
@@ -121,7 +121,7 @@ class Handler(SimpleHTTPRequestHandler):
         candidates = (release / name for release in releases.glob("*") if release.is_dir())
         return next((c for c in candidates if c.is_file()), None)
 
-    def send_file(self, file: Path) -> io.BytesIO | None:
+    def send_file(self, file: Path, by_language: bool) -> io.BytesIO | None:
         try:
             body = file.read_bytes()
             modified = file.stat().st_mtime
@@ -136,7 +136,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", self.guess_type(str(file)))
         if compress:
             self.send_header("Content-Encoding", "gzip")
-        self.send_header("Vary", "Accept-Encoding, Accept-Language")
+        # Η γλώσσα δηλώνεται ΜΟΝΟ στη ρίζα: με αυτήν παντού, ο service worker δεν βρίσκει
+        # κανένα από τα αποθηκευμένα αρχεία του και η εφαρμογή δεν ανοίγει χωρίς δίκτυο.
+        vary = "Accept-Encoding, Accept-Language" if by_language else "Accept-Encoding"
+        self.send_header("Vary", vary)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Last-Modified", self.date_time_string(int(modified)))
         self.end_headers()
