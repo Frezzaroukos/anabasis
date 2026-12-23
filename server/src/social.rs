@@ -644,6 +644,12 @@ pub async fn accept_invite(
         .fetch_optional(&state.pool)
         .await?;
     let host = host.ok_or_else(AppError::not_found)?;
+    if host == user.account_id {
+        return Err(AppError::conflict(
+            "own_invite",
+            "Αυτός είναι ο δικός σου σύνδεσμος. Στείλ’ τον σε έναν φίλο.",
+        ));
+    }
     connect(&state, &user.account_id, &host, Consent::Both).await
 }
 
@@ -653,6 +659,8 @@ pub async fn accept_invite(
 pub struct BlockedPerson {
     account_id: String,
     username: Option<String>,
+    /// Μόνο όταν δεν υπάρχει username: αλλιώς ένας αποκλεισμός θα έδειχνε το όνομα που
+    /// κρύβει ένα κλειστό προφίλ.
     display_name: Option<String>,
 }
 
@@ -661,7 +669,8 @@ pub async fn blocked(
     user: AuthUser,
 ) -> Result<Json<Vec<BlockedPerson>>, AppError> {
     let people = sqlx::query_as(
-        "SELECT a.id AS account_id, a.username, a.display_name
+        "SELECT a.id AS account_id, a.username,
+                CASE WHEN a.username IS NULL THEN a.display_name END AS display_name
          FROM blocks b JOIN accounts a ON a.id = b.blocked_id
          WHERE b.blocker_id = ? ORDER BY b.created_at DESC",
     )
@@ -671,7 +680,8 @@ pub async fn blocked(
     Ok(Json(people))
 }
 
-/// Ο άλλος δεν ειδοποιείται· απλώς δεν βλέπει πια ούτε προφίλ ούτε αιτήματα.
+/// Ο άλλος δεν ειδοποιείται· απλώς δεν βλέπει πια ούτε προφίλ ούτε αιτήματα. Μπορεί να έχει
+/// και τον σύνδεσμο πρόσκλησης, που ανοίγει χωρίς σύνδεση: παύει να ισχύει κι αυτός.
 pub async fn block(
     State(state): State<AppState>,
     user: AuthUser,
@@ -692,6 +702,10 @@ pub async fn block(
         return Err(AppError::not_found());
     }
     forget_edge(&mut *tx, &user.account_id, &other).await?;
+    sqlx::query("UPDATE accounts SET invite_token = NULL WHERE id = ?")
+        .bind(&user.account_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(Json(serde_json::json!({})))
 }

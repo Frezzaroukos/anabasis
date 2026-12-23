@@ -57,9 +57,8 @@ export function InvitePage() {
     setBusy(true);
     const error = await act(() => api.acceptInvite(token));
     setBusy(false);
-    // Δικός του σύνδεσμος ή ήδη φίλοι: και τα δύο τα δείχνει η σελίδα των φίλων.
     if (!error || error === 'already_friends') navigate('/friends', { replace: true });
-    else setProblem(error === 'not_found' ? t('friends.inviteOwn') : codeText(t, error));
+    else setProblem(error === 'not_found' ? t('friends.inviteGone') : codeText(t, error));
   };
 
   return (

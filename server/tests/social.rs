@@ -473,10 +473,8 @@ async fn an_invite_link_makes_friends_without_a_username() {
         json!({ "username": null, "display_name": "Νίκη", "avatar_url": null, "altitude_m": 0 })
     );
 
-    assert!(
-        is_not_found(host.open_invite(&app, &link).await),
-        "όχι ο ίδιος"
-    );
+    let own = host.open_invite(&app, &link).await;
+    assert_eq!(own.1["error"], "own_invite", "όχι ο ίδιος");
     assert_eq!(guest.open_invite(&app, &link).await.1["status"], "accepted");
     assert_eq!(host.people(&app).await, [("guest".into(), "friend".into())]);
     assert_eq!(guest.people(&app).await, [("".into(), "friend".into())]);
@@ -518,8 +516,20 @@ async fn a_block_hides_both_from_each_other_without_telling() {
         who.profile(&app, json!({ "share_profile": true })).await;
     }
     friends(&app, &me, &other).await;
+    other
+        .profile(&app, json!({ "display_name": "Κρυφό όνομα" }))
+        .await;
+    let old_link = format!("/api/social/public/invite/{}", me.invite_token(&app).await);
+    assert_eq!(
+        call(&app, "GET", &old_link, None, None).await.0,
+        StatusCode::OK
+    );
     let block = format!("/api/social/blocks/{}", other.id);
     assert_eq!(me.post(&app, &block, json!({})).await.0, StatusCode::OK);
+    assert!(
+        is_not_found(call(&app, "GET", &old_link, None, None).await),
+        "ούτε με τον σύνδεσμο που είχε, ούτε χωρίς σύνδεση"
+    );
     assert_eq!(me.post(&app, &block, json!({})).await.0, StatusCode::OK);
 
     for (who, name) in [(&me, "other"), (&other, "me_")] {
@@ -536,6 +546,11 @@ async fn a_block_hides_both_from_each_other_without_telling() {
     // Τη λίστα τη βλέπει μόνο όποιος απέκλεισε.
     let (_, mine) = me.get(&app, "/api/social/blocks").await;
     assert_eq!(mine[0]["username"], "other");
+    assert_eq!(
+        mine[0]["display_name"],
+        Value::Null,
+        "το όνομα δεν το ήξερε"
+    );
     assert_eq!(other.get(&app, "/api/social/blocks").await.1, json!([]));
 
     let unblock = format!("/api/social/blocks/{}/remove", other.id);

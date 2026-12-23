@@ -409,8 +409,7 @@ async function friends({ phone, friend, shot }) {
 
   // Ο άλλος δεν ειδοποιείται· απλώς δεν υπάρχει πια κανείς εκεί, ούτε με τον σύνδεσμο.
   await visit(friend.page, link);
-  await friend.page.getByRole('button', { name: 'Climb together', exact: true }).click();
-  await friend.page.getByRole('alert').waitFor();
+  await expectText(friend.page, 'This invite no longer works');
   await goto(friend.page, '/friends');
   await expectText(friend.page, 'The mountain is better with company');
   return 'one link makes two people friends, and a block undoes it for both';

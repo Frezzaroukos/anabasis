@@ -521,7 +521,7 @@ pub struct ReviewRequest {
 /// POST /api/admin/reports/{id}/review — ένας άνθρωπος κοίταξε την αναφορά.
 ///
 /// Με `clear_profile` ο χρήστης βλέπει στο προφίλ του τι αφαιρέθηκε, γιατί και πώς
-/// διαφωνεί (DSA, άρθρο 17). Δεύτερη κλήση δεν αλλάζει τίποτα.
+/// διαφωνεί (DSA, άρθρο 17).
 pub async fn review_report(
     State(state): State<AppState>,
     admin: AdminUser,

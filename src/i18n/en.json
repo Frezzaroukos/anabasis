@@ -1797,7 +1797,8 @@
     "invalid_username": "A username needs 3 to 20 characters: letters, numbers or underscores.",
     "invalid_avatar": "This file can’t be read as an image. Try another one.",
     "password_already_set": "This account already has a password. Reload the page to change it.",
-    "password_not_set": "This account has no password yet. Reload the page to add one."
+    "password_not_set": "This account has no password yet. Reload the page to add one.",
+    "own_invite": "This is your own link. Send it to a friend."
   },
   "plans": {
     "heading": {
@@ -2133,7 +2134,7 @@
     "removed": "No longer friends: {{name}}",
     "block": "Block",
     "blockTitle": "Block {{name}}?",
-    "blockText": "They won’t find you, see your profile or send you a request. They won’t be told.",
+    "blockText": "They will not find you, see your profile or be able to send you a request. They will not be told. Your invite link changes.",
     "blocked": "Blocked: {{name}}",
     "blockedCount": "{{count}} blocked account",
     "blockedCount_other": "{{count}} blocked accounts",
@@ -2156,7 +2157,6 @@
     "climbTogether": "Climb together",
     "joinAndClimb": "Create an account",
     "inviteGone": "This invite no longer works. Ask for a new link.",
-    "inviteOwn": "This is your own link. Send it to a friend.",
     "privateProfile": "This profile doesn’t exist or is private.",
     "invitedLine": "invites you to climb together",
     "noAnswer": "No answer yet"

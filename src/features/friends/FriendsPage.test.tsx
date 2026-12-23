@@ -144,10 +144,10 @@ describe('πρόσκληση', () => {
     expect(await screen.findByText(en.friends.inviteGone)).toBeTruthy();
     page.unmount();
     preview.mockResolvedValue(host);
-    vi.spyOn(api, 'acceptInvite').mockRejectedValue(notFound());
+    vi.spyOn(api, 'acceptInvite').mockRejectedValue(new ApiError(409, 'own_invite', ''));
     invite();
     fireEvent.click(await screen.findByRole('button', { name: en.friends.climbTogether }));
-    expect((await screen.findByRole('alert')).textContent).toBe(en.friends.inviteOwn);
+    expect((await screen.findByRole('alert')).textContent).toBe(en.errors.own_invite);
   });
 });
 

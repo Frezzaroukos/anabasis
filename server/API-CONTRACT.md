@@ -305,9 +305,10 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
 - `GET /api/social/invite` → `{ token }`, ο σύνδεσμός μου (`/i/<token>`).
   `POST /invite/reset` → νέος, ο παλιός σβήνει. `GET /public/invite/{token}` (χωρίς auth) →
   `{ username, display_name, avatar_url, altitude_m }`. `POST /invite/{token}/accept` →
-  φίλοι αμέσως: ο ένας έδωσε τον σύνδεσμο, ο άλλος τον άνοιξε.
-- `GET /api/social/blocks` → `[{ account_id, username, display_name }]`·
-  `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται.
+  φίλοι αμέσως: ο ένας έδωσε τον σύνδεσμο, ο άλλος τον άνοιξε. 409 `own_invite` στον δικό μου.
+- `GET /api/social/blocks` → `[{ account_id, username, display_name }]` (`display_name` μόνο
+  χωρίς username)· `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται,
+  και ο σύνδεσμος πρόσκλησής μου αλλάζει.
 - `GET /api/social/search?q=` — από 2 γράμματα, μόνο ανοιχτά προφίλ, έως 8.
 - `GET /api/social/user/{username}` · `GET /api/social/public/user/{username}` (χωρίς
   auth, `account_id` και `friendship` πάντα `null`).
