@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronDown, ChevronUp, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -26,17 +26,24 @@ import {
   deleteSkill,
   localDay,
 } from '@/lib/db/queries';
-import { localNoon } from '@/components/charts/timeRange';
+import { dateAxis } from '@/components/charts/timeRange';
+import { useAppSettings } from '@/hooks/useAppSettings';
+import { afterOverlayCloses } from '@/hooks/useOverlay';
+import { formatDay } from '@/lib/format';
+import { formatWeight, parseWeightToKg, toDisplayWeight } from '@/lib/units';
 import type { SkillStep } from '@/lib/db/types';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SkillMark } from '@/components/SkillMark';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
 import {
   ACCENT_FILL_ID,
   ACTIVE_DOT,
   CHART_GOLD,
   CHART_GRID,
+  CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
   CHART_TICK,
@@ -86,7 +93,8 @@ function LadderDot({ cx, cy, payload }: LadderDotProps) {
  * ο αθλητής πρέπει να βλέπει πού πάει, όχι μόνο πού είναι.
  */
 export function SkillDetailPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const unit = useAppSettings()?.weight_unit ?? 'kg';
   const navigate = useNavigate();
   const { skillId = '' } = useParams();
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -96,7 +104,7 @@ export function SkillDetailPage() {
   const [deleteStepId, setDeleteStepId] = useState<string | null>(null);
   const [deleteSkillOpen, setDeleteSkillOpen] = useState(false);
   const [deleteSkillBlock, setDeleteSkillBlock] = useState<'in_use' | 'builtin' | null>(null);
-  const [movingStepId, setMovingStepId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   const data = useLiveQuery(() => getSkillWithSteps(skillId), [skillId]);
   const steps = data?.steps ?? [];
@@ -124,23 +132,29 @@ export function SkillDetailPage() {
     .filter((row) => row.completion != null)
     .sort((a, b) => b.completion!.achieved_at.localeCompare(a.completion!.achieved_at))[0];
 
-  const moveStep = async (step: SkillStep, direction: -1 | 1) => {
-    if (movingStepId) return;
-    setMovingStepId(step.id);
-    try {
-      await moveSkillStep(skillId, step.id, direction);
-    } finally {
-      setMovingStepId(null);
-    }
-  };
-
   const onDeleteSkill = async () => {
     const result = await deleteSkill(skill.id);
     if (result.deleted) {
-      navigate('/skills');
+      afterOverlayCloses(() => navigate('/skills'));
     } else {
       setDeleteSkillBlock(result.reason);
     }
+  };
+
+  const plus = (kg: number | null) => (kg == null ? '' : ` + ${formatWeight(kg, unit)}`);
+
+  const onAchieve = async (step: SkillStep) => {
+    const value = Number(draft[step.id]);
+    const extra = Number(weightDraft[step.id]);
+    // Κενό πεδίο = έπιασες ακριβώς τον στόχο.
+    await achieveStep(
+      skillId,
+      step.id,
+      value > 0 ? value : step.target_value,
+      extra > 0 ? parseWeightToKg(extra, unit) : null,
+    );
+    setDraft({});
+    setWeightDraft({});
   };
 
   // Η πρόοδος της σκάλας στον χρόνο — πότε πέτυχες κάθε βήμα, με πόσο βάρος.
@@ -167,21 +181,21 @@ export function SkillDetailPage() {
       {/* Χωρίς δικό του «← Skills»: το NavBar δίνει ήδη back (parentRoute), και
           δύο βέλη πίσω σε 60px ήταν ακριβώς το bug του WorkoutDetail. */}
       <header className="space-y-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-start gap-3">
           <SkillMark code={skill.short_code} name={skill.name} className="h-12 w-12 text-sm" />
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-display text-2xl font-semibold tracking-tight">
+            <h1 className="break-words font-display text-2xl font-semibold tracking-tight">
               {skill.name}
             </h1>
             {/* Ο τελικός στόχος είναι το «τι» του skill — υπότιτλος, όχι μία
                 ακόμα γραμμή «Goal: …» ανάμεσα σε ισοβαρή blocks. */}
-            <p className="truncate text-sm text-muted-foreground">{skill.ultimate_goal}</p>
+            <p className="text-sm text-muted-foreground">{skill.ultimate_goal}</p>
+            {masteredSkill && (
+              <span className="mt-1.5 inline-block rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-gold-strong">
+                ★ {t('skills.mastered')}
+              </span>
+            )}
           </div>
-          {masteredSkill && (
-            <span className="shrink-0 rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-gold-strong">
-              ★ {t('skills.mastered')}
-            </span>
-          )}
           {/* Διαγραφή μόνο για ΔΙΚΑ ΣΟΥ skills — τα builtin αρχειοθετούνται. */}
           {skill.user_id !== null && (
             <button
@@ -230,8 +244,7 @@ export function SkillDetailPage() {
               {t('skills.nextTarget')}:{' '}
               <span className="font-mono tabular-nums">
                 {steps[currentIdx!]!.target_value} {steps[currentIdx!]!.target_unit}
-                {steps[currentIdx!]!.added_weight_kg != null &&
-                  ` + ${steps[currentIdx!]!.added_weight_kg}kg`}
+                {plus(steps[currentIdx!]!.added_weight_kg)}
               </span>
             </p>
           )}
@@ -241,7 +254,7 @@ export function SkillDetailPage() {
               <span className="font-mono tabular-nums">
                 {lastAchieved.completion!.achieved_value} {lastAchieved.step.target_unit}
               </span>{' '}
-              · {new Date(lastAchieved.completion!.achieved_at).toLocaleDateString(i18n.resolvedLanguage)}
+              · {formatDay(lastAchieved.completion!.achieved_at)}
             </p>
           )}
         </div>
@@ -252,6 +265,7 @@ export function SkillDetailPage() {
         κάρτες. Το κλειδωμένο βήμα ΜΕΝΕΙ ορατό (απλά υποτονισμένο): ο
         αθλητής πρέπει να βλέπει πού πάει, όχι μόνο πού είναι.
       */}
+      {reordering && <ReorderBar onDone={() => setReordering(false)} />}
       <ol className="stagger">
         {steps.map((step, i) => {
           const done = completions.get(step.id);
@@ -302,41 +316,41 @@ export function SkillDetailPage() {
                   >
                     {step.name}
                   </p>
-                  <div className="-my-2 -mr-2 flex shrink-0">
-                    <button
-                      type="button"
-                      disabled={i === 0 || movingStepId != null}
-                      onClick={() => void moveStep(step, -1)}
-                      aria-label={t('skills.moveStepUp')}
-                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground active:scale-95 disabled:opacity-30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={i === steps.length - 1 || movingStepId != null}
-                      onClick={() => void moveStep(step, 1)}
-                      aria-label={t('skills.moveStepDown')}
-                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground active:scale-95 disabled:opacity-30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingStep(step)}
-                      aria-label={t('skills.editStep')}
-                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteStepId(step.id)}
-                      aria-label={t('skills.deleteStep')}
-                      className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                  <div className="-my-2 -mr-2 shrink-0">
+                    {reordering ? (
+                      <MoveButtons
+                        name={step.name}
+                        index={i}
+                        count={steps.length}
+                        onMove={(delta) => void moveSkillStep(skillId, step.id, delta)}
+                      />
+                    ) : (
+                      <ActionMenu
+                        name={step.name}
+                        actions={[
+                          {
+                            label: t('skills.editStep'),
+                            Icon: Pencil,
+                            onSelect: () => setEditingStep(step),
+                          },
+                          ...(steps.length > 1
+                            ? [
+                                {
+                                  label: t('common.reorder'),
+                                  Icon: ArrowUpDown,
+                                  onSelect: () => setReordering(true),
+                                },
+                              ]
+                            : []),
+                          {
+                            label: t('skills.deleteStep'),
+                            Icon: Trash2,
+                            onSelect: () => setDeleteStepId(step.id),
+                            destructive: true,
+                          },
+                        ]}
+                      />
+                    )}
                   </div>
                 </div>
                 {step.description && (
@@ -346,7 +360,7 @@ export function SkillDetailPage() {
                 )}
                 <p className="mt-1.5 font-mono text-xs tabular-nums">
                   {t('skills.target')}: {step.target_value} {step.target_unit}
-                  {step.added_weight_kg != null && ` + ${step.added_weight_kg}kg`}
+                  {plus(step.added_weight_kg)}
                 </p>
                 {/* Η αλυσίδα προαπαιτούμενων — γραμμική, ένα βήμα ξεκλειδώνει το επόμενο. */}
                 {step.prerequisites.length > 0 && (
@@ -364,58 +378,40 @@ export function SkillDetailPage() {
                     {t('skills.achieved')}:{' '}
                     <span className="font-mono tabular-nums">
                       {done.achieved_value} {step.target_unit}
-                      {done.added_weight_kg != null && (
-                        <span className="text-gold-strong"> + {done.added_weight_kg}kg</span>
-                      )}
+                      <span className="text-gold-strong">{plus(done.added_weight_kg)}</span>
                     </span>
                     {' · '}
-                    {new Date(done.achieved_at).toLocaleDateString(i18n.resolvedLanguage)}
+                    {formatDay(done.achieved_at)}
                   </p>
                 )}
 
                 {isCurrent && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      className="h-11 w-24 font-mono tabular-nums"
-                      placeholder={String(step.target_value)}
-                      value={draft[step.id] ?? ''}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, [step.id]: e.target.value }))
-                      }
-                      aria-label={t('skills.achieved')}
-                    />
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      className="h-11 w-28 font-mono tabular-nums"
-                      placeholder={
-                        step.added_weight_kg != null
-                          ? String(step.added_weight_kg)
-                          : t('skills.addedWeightPlaceholder')
-                      }
-                      value={weightDraft[step.id] ?? ''}
-                      onChange={(e) =>
-                        setWeightDraft((d) => ({ ...d, [step.id]: e.target.value }))
-                      }
-                      aria-label={t('skills.addedWeight')}
-                    />
-                    <Button
-                      onClick={() => {
-                        const v = Number(draft[step.id] ?? step.target_value);
-                        const wRaw = weightDraft[step.id]?.trim();
-                        const w = wRaw ? Number(wRaw) : null;
-                        void achieveStep(
-                          skillId,
-                          step.id,
-                          Number.isFinite(v) ? v : step.target_value,
-                          w != null && Number.isFinite(w) ? w : null,
-                        );
-                        setDraft((d) => ({ ...d, [step.id]: '' }));
-                        setWeightDraft((d) => ({ ...d, [step.id]: '' }));
-                      }}
-                    >
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:max-w-sm">
+                    <label className="flex flex-col justify-end gap-1 text-xs text-muted-foreground">
+                      {t('skills.yourResult', { unit: step.target_unit })}
+                      <Input
+                        type="number"
+                        className="h-11 font-mono tabular-nums"
+                        placeholder={String(step.target_value)}
+                        value={draft[step.id] ?? ''}
+                        onChange={(e) => setDraft({ [step.id]: e.target.value })}
+                      />
+                    </label>
+                    <label className="flex flex-col justify-end gap-1 text-xs text-muted-foreground">
+                      {t('skills.addedWeight')} ({unit})
+                      <Input
+                        type="number"
+                        className="h-11 font-mono tabular-nums"
+                        placeholder={String(
+                          step.added_weight_kg == null
+                            ? 0
+                            : toDisplayWeight(step.added_weight_kg, unit),
+                        )}
+                        value={weightDraft[step.id] ?? ''}
+                        onChange={(e) => setWeightDraft({ [step.id]: e.target.value })}
+                      />
+                    </label>
+                    <Button className="col-span-2" onClick={() => void onAchieve(step)}>
                       {t('skills.markAchieved')}
                     </Button>
                   </div>
@@ -473,13 +469,7 @@ export function SkillDetailPage() {
                 <AreaChart data={ladderPoints} margin={{ top: 4, right: 6, bottom: 0, left: -18 }}>
                   <ChartGradientDefs />
                   <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tickFormatter={(d: string) => d.slice(5)}
-                    tick={CHART_TICK}
-                    axisLine={false}
-                    tickLine={false}
-                  />
+                  <XAxis {...dateAxis(ladderPoints)} />
                   <YAxis
                     dataKey="stepNumber"
                     domain={[1, Math.max(steps.length, 2)]}
@@ -490,12 +480,11 @@ export function SkillDetailPage() {
                   />
                   <Tooltip
                     contentStyle={TOOLTIP_STYLE}
-                    labelFormatter={(d: string) => localNoon(d).toLocaleDateString(i18n.resolvedLanguage)}
+                    labelFormatter={(d: string) => formatDay(d)}
                     formatter={(_value: number, _name: string, entry: { payload?: LadderPoint }) => {
                       const p = entry.payload;
                       if (!p) return ['', ''];
-                      const weight = p.addedWeight != null ? ` +${p.addedWeight}kg` : '';
-                      return [`${p.value} ${p.unit}${weight}`, p.stepName];
+                      return [`${p.value} ${p.unit}${plus(p.addedWeight)}`, p.stepName];
                     }}
                   />
                   {!masteredSkill && (
@@ -509,6 +498,7 @@ export function SkillDetailPage() {
                     </ReferenceLine>
                   )}
                   <Area
+                    {...CHART_MOTION}
                     type="stepAfter"
                     dataKey="stepNumber"
                     stroke={CHART_STROKE}

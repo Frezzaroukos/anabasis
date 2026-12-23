@@ -14,6 +14,7 @@ import {
   type GamificationInput,
 } from '@/lib/gamification';
 import { BADGE_VISUALS, FALLBACK_BADGE_VISUAL } from './badgeIcons';
+import { formatNumber } from '@/lib/number';
 
 const RING_R = 52;
 const RING_CIRC = 2 * Math.PI * RING_R;
@@ -130,11 +131,11 @@ function XpHero({ data }: { data: GamificationInput }) {
       </div>
       <p className="mt-4 font-display text-lg font-semibold">{t(prog.tier.nameKey)}</p>
       <p className="text-xs text-muted-foreground tabular-nums">
-        {prog.tier.altitudeM > 0 ? `${prog.tier.altitudeM.toLocaleString()} m · ` : ''}
-        {animatedXp.toLocaleString()} XP
+        {prog.tier.altitudeM > 0 ? `${formatNumber(prog.tier.altitudeM)} m · ` : ''}
+        {formatNumber(animatedXp)} XP
       </p>
       <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-        {t('gami.toNext', { xp: (prog.xpForNextLevel - prog.xp).toLocaleString() })}
+        {t('gami.toNext', { xp: formatNumber(prog.xpForNextLevel - prog.xp) })}
       </p>
     </section>
   );
@@ -196,7 +197,7 @@ function Breakdown({ data }: { data: GamificationInput }) {
             <span className="text-muted-foreground">
               {t(r.labelKey)} <span className="tabular-nums">×{r.count}</span>
             </span>
-            <span className="font-mono tabular-nums">+{r.xp.toLocaleString()}</span>
+            <span className="font-mono tabular-nums">+{formatNumber(r.xp)}</span>
           </li>
         ))}
       </ul>

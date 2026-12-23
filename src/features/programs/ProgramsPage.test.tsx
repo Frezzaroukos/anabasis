@@ -7,6 +7,7 @@ import en from '@/i18n/en.json';
 import { ProgramsPage } from './ProgramsPage';
 import { db, LOCAL_USER_ID } from '@/lib/db';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
+import { chooseAction } from '@/test/menu';
 import type { Program, ProgramDay, ProgramExercise } from '@/lib/db/types';
 
 const NOW = '2026-07-01T00:00:00.000Z';
@@ -94,7 +95,7 @@ describe('ProgramsPage', () => {
     render(wrap(<ProgramsPage />, true));
 
     await waitFor(() => expect(screen.getByText(/Upper/)).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: en.programs.start }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start: Push A' }));
 
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/workout/active'),
@@ -106,7 +107,7 @@ describe('ProgramsPage', () => {
     expect(workouts[0]!.workout_type).toBe('Upper #1');
   });
 
-  it('τα βελάκια αναδιατάσσουν τα προγράμματα (display_order)', async () => {
+  it('η αλλαγή σειράς γράφεται στη βάση και κλείνει με το «Done»', async () => {
     // Ξεχωριστά προγράμματα ώστε το τεστ να μη μπλέκει με το seeded του beforeAll.
     await db.programs.clear();
     await db.program_exercises.clear();
@@ -116,11 +117,8 @@ describe('ProgramsPage', () => {
     await db.programs.bulkAdd([make('ord-a', 'Order A', 0), make('ord-b', 'Order B', 1)]);
 
     render(wrap(<ProgramsPage />));
-    await waitFor(() => expect(screen.getByText('Order A')).toBeTruthy());
-
-    // Πρώτο πρόγραμμα (Order A) «κάτω» → γίνεται 2ο.
-    const downs = screen.getAllByRole('button', { name: en.programs.moveDown });
-    fireEvent.click(downs[0]!);
+    await chooseAction('Order A', 'Change order');
+    fireEvent.click(await screen.findByRole('button', { name: 'Move Order A down' }));
 
     await waitFor(async () => {
       const a = await db.programs.get('ord-a');
@@ -128,5 +126,7 @@ describe('ProgramsPage', () => {
       expect(a!.display_order).toBe(1);
       expect(b!.display_order).toBe(0);
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
   });
 });

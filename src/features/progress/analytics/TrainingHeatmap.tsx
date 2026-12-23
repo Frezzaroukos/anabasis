@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { HeatmapDay } from '@/lib/db/analytics';
 import { heatLevel } from './heatLevel';
-import { localNoon } from '@/components/charts/timeRange';
+import { formatDay } from '@/lib/format';
 
 const LEVEL_CLASS: Record<0 | 1 | 2, string> = {
   0: 'bg-muted/50',
@@ -43,17 +43,13 @@ export function TrainingHeatmap({ days, summary }: { days: HeatmapDay[]; summary
         {days.map((d) => (
           <div
             key={d.date}
-            title={`${localNoon(d.date).toLocaleDateString(undefined, {
-              weekday: 'short',
-              day: 'numeric',
-              month: 'short',
-            })} · ${t('progress.analytics.sessionsCount', { count: d.sessions })}`}
+            title={`${formatDay(d.date, 'weekday')} · ${t('progress.analytics.sessionsCount', { count: d.sessions })}`}
             className={cn('aspect-square w-full rounded-[3px]', LEVEL_CLASS[heatLevel(d.sessions)])}
           />
         ))}
       </div>
       </div>
-      <div className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
+      <div className="mt-2 flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
         <span>{t('progress.analytics.less')}</span>
         {([0, 1, 2] as const).map((l) => (
           <span key={l} className={cn('h-2.5 w-2.5 rounded-[3px]', LEVEL_CLASS[l])} />

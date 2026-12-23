@@ -11,6 +11,7 @@ import {
   parseWeightToKg,
   toDisplayLength,
   toDisplayWeight,
+  weightFromField,
 } from './units';
 import type { WeightUnit } from './db/types';
 
@@ -25,32 +26,49 @@ describe('kgToLb / lbToKg', () => {
   });
 });
 
-describe('toDisplayWeight — στρογγυλοποίηση ανά granularity', () => {
-  it('kg/plate: δεν αλλάζει ήδη-στρογγυλεμένη τιμή (βήμα 0.5)', () => {
-    expect(toDisplayWeight(82.5, 'kg', 'plate')).toBe(82.5);
+describe('toDisplayWeight', () => {
+  it.each([1.25, 6.8, 11.3, 21.25, 75.3, 111.4, 102.06])(
+    'σε kg δείχνει ακριβώς το βάρος που γράφτηκε: %s',
+    (kg) => {
+      expect(toDisplayWeight(kg, 'kg')).toBe(kg);
+    },
+  );
+
+  it.each([2.5, 6.25, 45, 132.25, 225, 315.75])(
+    'σε lb το βάρος που γράφτηκε γυρίζει ίδιο μετά την αποθήκευση σε kg: %s',
+    (lb) => {
+      expect(toDisplayWeight(parseWeightToKg(lb, 'lb'), 'lb')).toBe(lb);
+    },
+  );
+
+  it('ό,τι υπολογίσαμε εμείς στρογγυλεύεται στο μισό', () => {
+    expect(toDisplayWeight(116.6667, 'kg', 'computed')).toBe(116.5);
+    expect(toDisplayWeight(100, 'lb', 'computed')).toBe(220.5);
   });
 
-  it('lb/plate: στρογγυλοποιεί σε plate-realistic βήμα 0.5 (όχι ψευδο-ακρίβεια)', () => {
-    // 100kg → 220.46226lb → κοντινότερο 0.5 = 220.5
-    expect(toDisplayWeight(100, 'lb', 'plate')).toBe(220.5);
-    // 60kg → 132.277lb → 132.5
-    expect(toDisplayWeight(60, 'lb', 'plate')).toBe(132.5);
-  });
-
-  it('body: στρογγυλοποιεί σε βήμα 0.1', () => {
+  it('το σωματικό βάρος έχει ένα δεκαδικό', () => {
     expect(toDisplayWeight(78.53, 'kg', 'body')).toBe(78.5);
     expect(toDisplayWeight(78.57, 'kg', 'body')).toBe(78.6);
   });
+});
 
-  it('default granularity είναι plate', () => {
-    expect(toDisplayWeight(100, 'lb')).toBe(220.5);
+describe('weightFromField', () => {
+  it('όσο το πεδίο δείχνει το αρχικό βάρος, τα κιλά δεν αλλάζουν', () => {
+    const shown = toDisplayWeight(70, 'lb');
+    expect(parseWeightToKg(shown, 'lb')).not.toBe(70);
+    expect(weightFromField(shown, 'lb', 70)).toBe(70);
+  });
+
+  it('άλλος αριθμός ή καινούριο πεδίο → ό,τι γράφτηκε', () => {
+    expect(weightFromField(155, 'lb', 70)).toBe(70.31);
+    expect(weightFromField(82.5, 'kg', null)).toBe(82.5);
   });
 });
 
 describe('formatWeight', () => {
   it('προσθέτει τη μονάδα by default', () => {
     expect(formatWeight(78.5, 'kg', { granularity: 'body' })).toBe('78.5 kg');
-    expect(formatWeight(100, 'lb', { granularity: 'plate' })).toBe('220.5 lb');
+    expect(formatWeight(100, 'lb', { granularity: 'computed' })).toBe('220.5 lb');
   });
 
   it('withUnit:false → μόνο ο αριθμός, χωρίς μονάδα', () => {
@@ -73,12 +91,12 @@ describe('parseWeightToKg', () => {
 });
 
 describe('round-trip: format→parse δεν «γλιστράει» παραπέρα σε κάθε κύκλο', () => {
-  const cases: Array<{ kg: number; unit: WeightUnit; granularity: 'plate' | 'body' }> = [
-    { kg: 100, unit: 'lb', granularity: 'plate' },
-    { kg: 60, unit: 'lb', granularity: 'plate' },
-    { kg: 20.412, unit: 'lb', granularity: 'plate' },
+  const cases: Array<{ kg: number; unit: WeightUnit; granularity: 'load' | 'computed' | 'body' }> = [
+    { kg: 100, unit: 'lb', granularity: 'load' },
+    { kg: 60, unit: 'lb', granularity: 'load' },
+    { kg: 20.412, unit: 'lb', granularity: 'computed' },
     { kg: 78.5, unit: 'lb', granularity: 'body' },
-    { kg: 82.5, unit: 'kg', granularity: 'plate' },
+    { kg: 82.5, unit: 'kg', granularity: 'load' },
     { kg: 78.53, unit: 'kg', granularity: 'body' },
   ];
 

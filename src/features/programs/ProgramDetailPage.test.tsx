@@ -4,32 +4,13 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
+import { chooseAction } from '@/test/menu';
 import { ProgramDetailPage } from './ProgramDetailPage';
 import { db, LOCAL_USER_ID } from '@/lib/db';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
 import type { Program, ProgramDay, ProgramExercise } from '@/lib/db/types';
 
 const NOW = '2026-07-01T00:00:00.000Z';
-
-// «programs.day*» keys δεν υπάρχουν ακόμα στο πραγματικό src/i18n/en.json (ο
-// orchestrator τα προσθέτει) — ίδιο pattern με ExercisesPage.test.tsx: local
-// merge μόνο για το test resource.
-const PROGRAMS_DAY_KEYS_EN = {
-  day: 'Day',
-  dayNamePlaceholder: 'Day name',
-  addDay: 'Add day',
-  renameDay: 'Rename day',
-  deleteDay: 'Delete day',
-  deleteDayConfirmTitle: 'Delete this day?',
-  deleteDayConfirmDesc: "This removes the day and all its exercises. This can't be undone.",
-  startDay: 'Start day',
-  addDays: 'Add days',
-  addDaysHint: 'Split this program into named days, like Upper and Lower.',
-  dayCount: '{{count}} day',
-  dayCount_other: '{{count}} days',
-  moveDayLeft: 'Move day earlier',
-  moveDayRight: 'Move day later',
-};
 
 const PROGRAM: Program = {
   id: 'prog-00000000-0000-4000-8000-000000000002',
@@ -131,9 +112,7 @@ const UPPER_EXERCISE: ProgramExercise = {
 beforeAll(async () => {
   await i18next.init({
     lng: 'en',
-    resources: {
-      en: { translation: { ...en, programs: { ...en.programs, ...PROGRAMS_DAY_KEYS_EN } } },
-    },
+    resources: { en: { translation: en } },
     interpolation: { escapeValue: false },
   });
   await db.exercises.bulkPut(SEED_EXERCISES);
@@ -171,6 +150,51 @@ describe('ProgramDetailPage', () => {
     expect(screen.getAllByText(SEED_EXERCISES[0]!.name).length).toBe(2);
     // Η μονή άσκηση εμφανίζεται μία φορά, χωρίς badge αλυσίδας.
     expect(screen.getAllByText(SEED_EXERCISES[1]!.name).length).toBe(1);
+  });
+});
+
+describe('ProgramDetailPage — ενέργειες άσκησης', () => {
+  const [bench, second] = SEED_EXERCISES;
+  const saved = () =>
+    db.program_exercises
+      .where('program_id')
+      .equals(PROGRAM.id)
+      .filter((row) => row.deleted_at == null)
+      .sortBy('position');
+
+  it('αλλάζει σειρά ολόκληρης της αλυσίδας, όχι μιας γραμμής της', async () => {
+    render(wrap(<ProgramDetailPage />, `/programs/${PROGRAM.id}`));
+    await chooseAction(second!.name, 'Change order');
+    fireEvent.click(await screen.findByRole('button', { name: `Move ${second!.name} up` }));
+    await waitFor(async () =>
+      expect((await saved()).map((row) => row.id)).toEqual([SINGLE.id, DROPSET_A.id, DROPSET_B.id]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: `Move ${second!.name} down` }));
+    await waitFor(async () => expect((await saved())[0]!.id).toBe(DROPSET_A.id));
+  });
+
+  it('δένει μια άσκηση με την προηγούμενη και την ξαναχωρίζει', async () => {
+    render(wrap(<ProgramDetailPage />, `/programs/${PROGRAM.id}`));
+    await chooseAction(second!.name, 'Superset with previous');
+    await waitFor(async () =>
+      expect(new Set((await saved()).map((row) => row.group_key)).size).toBe(1),
+    );
+    await chooseAction(second!.name, 'Separate from the group');
+    await waitFor(async () =>
+      expect((await saved()).find((row) => row.id === SINGLE.id)!.group_key).toBeNull(),
+    );
+  });
+
+  it('αφαιρεί την άσκηση· η αλυσίδα που έμεινε με μία διαλύεται', async () => {
+    render(wrap(<ProgramDetailPage />, `/programs/${PROGRAM.id}`));
+    const [first] = await screen.findAllByRole('button', { name: `Actions for ${bench!.name}` });
+    fireEvent.click(first!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove from program' }));
+    await waitFor(async () => {
+      const rows = await saved();
+      expect(rows.map((row) => row.id)).toEqual([DROPSET_B.id, SINGLE.id]);
+      expect(rows[0]!.group_key).toBeNull();
+    });
   });
 });
 

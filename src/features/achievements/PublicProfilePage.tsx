@@ -9,7 +9,9 @@ import { levelProgress, BADGES } from '@/lib/gamification';
 import { BADGE_VISUALS, FALLBACK_BADGE_VISUAL } from './badgeIcons';
 import { Logo } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
+import { Field, Select, Textarea } from '@/components/ui/input';
 import { BottomSheet } from '@/components/ui/sheet';
+import { formatNumber } from '@/lib/number';
 
 const RING_R = 52;
 const RING_CIRC = 2 * Math.PI * RING_R;
@@ -293,7 +295,7 @@ function ReportProfileButton({ username }: { username: string }) {
         title={t('social.profile.reportTitle')}
       >
         {sent ? (
-          <div className="space-y-4 px-4 pb-6 pt-4" role="status">
+          <div className="space-y-4 px-4 pb-6" role="status">
             <p className="flex items-start gap-2 text-sm text-muted-foreground">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--gold-strong))]" />
               {t('social.profile.reportSuccess')}
@@ -308,47 +310,33 @@ function ReportProfileButton({ username }: { username: string }) {
               {t('social.profile.reportIntro')}
             </p>
 
-            <label htmlFor="report-reason" className="flex flex-col gap-1.5">
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                {t('social.profile.reportReasonLabel')}
-              </span>
-              <select
-                id="report-reason"
+            <Field label={t('social.profile.reportReasonLabel')}>
+              <Select
                 value={reason}
                 onChange={(e) => setReason(e.target.value as ReportReason)}
                 disabled={busy}
-                className="flex h-10 w-full rounded-md border border-transparent bg-elevated px-3 py-2 text-base text-foreground tap:min-h-11 sm:text-sm hover:border-border/70 focus-visible:border-ring/40 focus-visible:outline-hidden focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-4 sm:focus-visible:ring-2 sm:focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {REPORT_REASONS.map((value) => (
                   <option key={value} value={value}>
                     {t(`social.profile.reportReasons.${value}`)}
                   </option>
                 ))}
-              </select>
-            </label>
+              </Select>
+            </Field>
 
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="report-note"
-                className="text-xs uppercase tracking-wide text-muted-foreground"
-              >
-                {t('social.profile.reportNoteLabel')}
-              </label>
-              <textarea
-                id="report-note"
+            <Field
+              label={t('social.profile.reportNoteLabel')}
+              hint={t('social.profile.reportNoteHint')}
+            >
+              <Textarea
                 rows={4}
                 maxLength={500}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 disabled={busy}
                 placeholder={t('social.profile.reportNotePlaceholder')}
-                aria-describedby="report-note-hint"
-                className="w-full resize-y rounded-md border border-transparent bg-elevated px-3 py-2 text-base leading-relaxed text-foreground tap:min-h-11 sm:text-sm placeholder:text-muted-foreground hover:border-border/70 focus-visible:border-ring/40 focus-visible:outline-hidden focus-visible:ring-4 focus-visible:ring-ring focus-visible:ring-offset-4 sm:focus-visible:ring-2 sm:focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               />
-              <span id="report-note-hint" className="text-xs text-muted-foreground">
-                {t('social.profile.reportNoteHint')}
-              </span>
-            </div>
+            </Field>
 
             {error && (
               <p className="text-xs text-destructive" role="alert">
@@ -446,8 +434,8 @@ function ProfileView({ profile }: { profile: PublicProfile }) {
         <p className="mt-4 truncate font-display text-lg font-semibold">{name}</p>
         <p className="text-xs text-muted-foreground tabular-nums">
           {t(`gami.tier.${profile.tier}`)}
-          {profile.altitude_m > 0 ? ` · ${profile.altitude_m.toLocaleString()} m` : ''}
-          {` · ${profile.xp.toLocaleString()} XP`}
+          {profile.altitude_m > 0 ? ` · ${formatNumber(profile.altitude_m)} m` : ''}
+          {` · ${formatNumber(profile.xp)} XP`}
         </p>
         {(profile.streak_days > 0 || profile.longest_streak_days > 0) && (
           <div className="mt-3 flex items-center gap-4 text-xs text-muted-foreground tabular-nums">

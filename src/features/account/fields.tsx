@@ -1,16 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff } from 'lucide-react';
-import { Input, type InputProps } from '@/components/ui/input';
-
-export function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium">{label}</span>
-      {children}
-    </label>
-  );
-}
+import { Field, Input, type InputProps } from '@/components/ui/input';
 
 export function PasswordField({ label, ...props }: { label: string } & InputProps) {
   const { t } = useTranslation();

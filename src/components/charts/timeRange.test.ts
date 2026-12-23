@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHART_RANGE_DAYS, tickFormatterFor, tickIntervalFor } from './timeRange';
+import { CHART_RANGE_DAYS, dateAxis } from './timeRange';
 
 /**
  * Καθαρές συναρτήσεις που οδηγούν το domain + tick density των Progress
@@ -14,27 +14,21 @@ describe('CHART_RANGE_DAYS', () => {
   });
 });
 
-describe('tickIntervalFor', () => {
-  it('δεν προσπερνά ticks όταν τα σημεία χωράνε ήδη', () => {
-    expect(tickIntervalFor('1M', 4)).toBe(0);
+describe('dateAxis', () => {
+  const label = (days: string[], day: string) =>
+    dateAxis(days.map((date) => ({ date }))).tickFormatter(day);
+
+  it('γράφει μέρα και μήνα με γράμματα, όχι 08-20', () => {
+    expect(label(['2026-08-20', '2026-09-20'], '2026-08-20')).toBe('Aug 20');
   });
 
-  it('αραιώνει τα ticks όσο μεγαλώνει το εύρος δεδομένων', () => {
-    const oneMonth = tickIntervalFor('1M', 30);
-    const oneYear = tickIntervalFor('1Y', 365);
-    expect(oneYear).toBeGreaterThan(oneMonth);
-  });
-});
-
-describe('tickFormatterFor', () => {
-  it('κοντινά εύρη (1M/3M): μέρα/μήνας', () => {
-    expect(tickFormatterFor('1M')('2026-08-20')).toBe('08-20');
-    expect(tickFormatterFor('3M')('2026-08-20')).toBe('08-20');
+  it('περνά σε μήνα και έτος μόνο όταν τα σημεία απλώνονται πάνω από χρόνο', () => {
+    expect(label(['2025-06-01', '2026-08-20'], '2026-08-20')).toBe('Aug 2026');
+    expect(label(['2026-01-02', '2026-12-30'], '2026-12-30')).toBe('Dec 30');
   });
 
-  it('μακρινά εύρη (6M/1Y/All): μήνας/έτος, όχι ολόκληρη ημερομηνία', () => {
-    const label = tickFormatterFor('1Y')('2026-08-20');
-    expect(label).not.toBe('08-20');
-    expect(label.length).toBeGreaterThan(0);
+  it('δέχεται άλλο κλειδί και άδεια λίστα', () => {
+    expect(dateAxis([{ weekStart: '2026-08-17' }], 'weekStart').dataKey).toBe('weekStart');
+    expect(dateAxis([]).tickFormatter('2026-08-20')).toBe('Aug 20');
   });
 });

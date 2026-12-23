@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Trash2 } from 'lucide-react';
@@ -19,7 +20,7 @@ import {
 import type { Workout } from '@/lib/db/types';
 import { BottomSheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, FieldGroup, Input, Textarea } from '@/components/ui/input';
 import { ActivityChip } from '@/components/ActivityChip';
 import { useToast } from '@/components/ui/toast-context';
 import { formatDurationInput, parseDurationInput } from '@/features/activities/duration';
@@ -174,7 +175,7 @@ export function EditWorkoutSheet({
   const remove = async () => {
     await softDeleteWorkout(workout.id);
     onClose();
-    navigate('/history', { replace: true });
+    afterOverlayCloses(() => navigate('/history', { replace: true }));
     showToast({
       message: t('history.deletedToast'),
       actionLabel: t('history.undo'),
@@ -188,22 +189,15 @@ export function EditWorkoutSheet({
   return (
     <BottomSheet open={open} onClose={onClose} title={t('history.editWorkout')}>
       <div className="space-y-5 px-4 pb-6">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('history.workoutName')}
-          </span>
+        <Field label={t('history.workoutName')}>
           <Input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder={t('workout.typePlaceholder')}
-            className="h-10"
           />
-        </label>
+        </Field>
 
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('workout.activityKind')}
-          </span>
+        <FieldGroup label={t('workout.activityKind')}>
           <div className="flex flex-wrap gap-2">
             {activities.map((a) => (
               <ActivityChip
@@ -214,50 +208,38 @@ export function EditWorkoutSheet({
               />
             ))}
           </div>
-        </div>
+        </FieldGroup>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('history.workoutDate')}
-          </span>
-          <input
+        <Field label={t('history.workoutDate')}>
+          <Input
             type="date"
             value={day}
             max={localDay()}
             onChange={(e) => setDay(e.target.value || day)}
-            className="h-10 w-full rounded-md bg-elevated px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
-        </label>
+        </Field>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('history.workoutStartTime')}
-            </span>
-            <input
+          <Field label={t('history.workoutStartTime')}>
+            <Input
               type="time"
               value={startTime}
               onChange={(e) => {
                 setTimeError(false);
                 setStartTime(e.target.value);
               }}
-              className="h-10 w-full rounded-md bg-elevated px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('history.workoutEndTime')}
-            </span>
-            <input
+          </Field>
+          <Field label={t('history.workoutEndTime')}>
+            <Input
               type="time"
               value={endTime}
               onChange={(e) => {
                 setTimeError(false);
                 setEndTime(e.target.value);
               }}
-              className="h-10 w-full rounded-md bg-elevated px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
-          </label>
+          </Field>
         </div>
         {timeError && (
           <p role="alert" className="text-sm text-destructive">
@@ -267,10 +249,10 @@ export function EditWorkoutSheet({
 
         {/* Απόσταση — μόνο για δραστηριότητες που μετρούν απόσταση. */}
         {showDistance && (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('workout.distanceKm')}
-            </span>
+          <Field
+            label={t('workout.distanceKm')}
+            error={distanceError && t('activities.distanceInvalid')}
+          >
             <Input
               type="text"
               inputMode="decimal"
@@ -280,24 +262,17 @@ export function EditWorkoutSheet({
                 setDistanceText(e.target.value);
               }}
               placeholder="5.5"
-              className="h-10 font-mono tabular-nums"
-              aria-label={t('workout.distanceKm')}
-              aria-invalid={distanceError}
+              className="font-mono tabular-nums"
             />
-            {distanceError && (
-              <p role="alert" className="text-xs text-destructive">
-                {t('activities.distanceInvalid')}
-              </p>
-            )}
-          </label>
+          </Field>
         )}
 
         {/* Διάρκεια σε h:mm:ss («25», «25:30», «1:05:00»). Αν όρισες λήξη, η
             διάρκεια υπολογίζεται από τη διαφορά. */}
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('history.workoutDuration')}
-          </span>
+        <Field
+          label={t('history.workoutDuration')}
+          error={durationError && t('activities.durationInvalid')}
+        >
           <Input
             inputMode="text"
             value={durationText}
@@ -306,16 +281,9 @@ export function EditWorkoutSheet({
               setDurationText(e.target.value);
             }}
             placeholder={t('activities.durationPlaceholder')}
-            className="h-10 font-mono tabular-nums"
-            aria-label={t('history.workoutDuration')}
-            aria-invalid={durationError}
+            className="font-mono tabular-nums"
           />
-          {durationError && (
-            <p role="alert" className="text-xs text-destructive">
-              {t('activities.durationInvalid')}
-            </p>
-          )}
-        </label>
+        </Field>
 
         {/* Ζωντανή προεπισκόπηση pace (min/km). */}
         {pace && (
@@ -324,18 +292,14 @@ export function EditWorkoutSheet({
           </p>
         )}
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('history.workoutNotes')}
-          </span>
-          <textarea
+        <Field label={t('history.workoutNotes')}>
+          <Textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={t('workout.notesPlaceholder')}
             rows={3}
-            className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-base placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
           />
-        </label>
+        </Field>
 
         <Button className="w-full" onClick={() => void save()}>
           {t('common.save')}

@@ -1,27 +1,33 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { CalendarPlus, Clock, Dumbbell, Layers, Search, Trophy, X } from 'lucide-react';
+import {
+  CalendarPlus,
+  Clock,
+  Dumbbell,
+  Layers,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { formatHMS } from '@/hooks/useSessionTimer';
 import {
-  getRecentPRFeed,
   listActivities,
   listAllExercises,
   listWorkoutSummaries,
+  localDay,
   type WorkoutSummary,
 } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { formatWeight } from '@/lib/units';
-import { SectionTitle } from '@/components/ui/Section';
-import { Input } from '@/components/ui/input';
-import { VolumeChart } from './components/VolumeChart';
-import { FeelChart } from './components/FeelChart';
+import { Button } from '@/components/ui/button';
+import { Field, FieldGroup, Input, Select } from '@/components/ui/input';
 import { ProgressHistoryTabs } from './components/ProgressHistoryTabs';
 import { Link } from 'react-router-dom';
-import { cn } from '@/lib/utils';
-import { formatPRValue } from '@/lib/domain/prFormat';
-import { PRBodyNote } from '@/components/PRBodyNote';
+import { Segmented } from '@/components/ui/segmented';
+import { nameMatches } from '@/lib/domain/exerciseNames';
+import { formatDay } from '@/lib/format';
 
 const VIRTUALIZE_THRESHOLD = 50;
 
@@ -42,9 +48,11 @@ function weekStartOf(iso: string): string {
   ).padStart(2, '0')}`;
 }
 
+/** Η μέρα όπως την έζησε ο χρήστης· το `started_at` είναι σε UTC. */
+const dayOf = (s: WorkoutSummary) => localDay(new Date(s.workout.started_at));
+
 export function HistoryPage() {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage;
+  const { t } = useTranslation();
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
 
@@ -57,70 +65,84 @@ export function HistoryPage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [groupMode, setGroupMode] = useState<GroupMode>('month');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
+  const activeFilters = [exerciseFilter, fromDate, toDate].filter(Boolean).length;
+
+  const clearFilters = () => {
+    setQuery('');
+    setExerciseFilter('');
+    setFromDate('');
+    setToDate('');
+  };
 
   const activityLabels = useLiveQuery(
     async () => new Map((await listActivities(true)).map((a) => [a.key, a.label])),
     [],
     new Map<string, string>(),
   );
-  const exerciseOptions = useLiveQuery(
-    async () => (await listAllExercises()).map((e) => ({ id: e.id, name: e.name })),
+  // Και οι αρχειοθετημένες: μια παλιά προπόνηση μπορεί να έχει άσκηση που έκτοτε έφυγε.
+  const exerciseNames = useLiveQuery(
+    async () => new Map((await listAllExercises()).map((e) => [e.id, e.name])),
     [],
-    [] as Array<{ id: string; name: string }>,
+    new Map<string, string>(),
+  );
+  const exerciseOptions = useMemo(
+    () =>
+      [...new Set(list.flatMap((s) => s.exerciseIds))]
+        .map((id) => ({ id, name: exerciseNames.get(id) ?? '—' }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [list, exerciseNames],
   );
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const labelOf = (s: WorkoutSummary) =>
-      (s.workout.workout_type ?? activityLabels.get(s.workout.activity_kind) ?? s.workout.activity_kind).toLowerCase();
+    const q = query.trim();
+    const found = (s: WorkoutSummary) =>
+      [
+        s.workout.workout_type ?? activityLabels.get(s.workout.activity_kind) ?? s.workout.activity_kind,
+        ...s.exerciseIds.map((id) => exerciseNames.get(id) ?? ''),
+      ].some((name) => nameMatches(name, q));
     return list.filter((s) => {
-      const day = s.workout.started_at.slice(0, 10);
+      const day = dayOf(s);
       if (fromDate && day < fromDate) return false;
       if (toDate && day > toDate) return false;
       if (exerciseFilter && !s.exerciseIds.includes(exerciseFilter)) return false;
-      if (q && !labelOf(s).includes(q) && !(s.topExercise ?? '').toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
+      return !q || found(s);
     });
-  }, [list, query, exerciseFilter, fromDate, toDate, activityLabels]);
+  }, [list, query, exerciseFilter, fromDate, toDate, activityLabels, exerciseNames]);
 
+  const groupLabel = useCallback(
+    (key: string) =>
+      groupMode === 'month'
+        ? formatDay(`${key}-01`, 'fullMonth')
+        : t('history.weekOf', { date: formatDay(key, 'short') }),
+    [groupMode, t],
+  );
   // Ομαδοποίηση ανά μήνα ή εβδομάδα, με σύνοψη (πλήθος + όγκος) ανά ομάδα.
   const groups = useMemo(() => {
     const map = new Map<string, WorkoutSummary[]>();
     for (const s of filtered) {
-      const key =
-        groupMode === 'month'
-          ? s.workout.started_at.slice(0, 7)
-          : weekStartOf(s.workout.started_at.slice(0, 10));
+      const day = dayOf(s);
+      const key = groupMode === 'month' ? day.slice(0, 7) : weekStartOf(day);
       const arr = map.get(key) ?? [];
       arr.push(s);
       map.set(key, arr);
     }
     return [...map.entries()];
   }, [filtered, groupMode]);
-  const groupLabel = (key: string): string =>
-    groupMode === 'month'
-      ? new Date(`${key}-01T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' })
-      : `${t('history.groupWeek')} · ${new Date(`${key}T12:00:00`).toLocaleDateString(locale, {
-          day: 'numeric',
-          month: 'short',
-        })}`;
   const historyRows = useMemo<HistoryRow[]>(
     () =>
       groups.flatMap(([key, items]) => [
         {
           type: 'group' as const,
           key,
-          label: groupMode === 'month'
-            ? new Date(`${key}-01T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' })
-            : new Date(`${key}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' }),
+          label: groupLabel(key),
           count: items.length,
           volume: items.reduce((a, s) => a + s.volume, 0),
         },
         ...items.map((summary) => ({ type: 'workout' as const, summary })),
       ]),
-    [groups, groupMode, locale],
+    [groups, groupLabel],
   );
   const virtualized = filtered.length > VIRTUALIZE_THRESHOLD;
   const virtualListRef = useRef<HTMLDivElement>(null);
@@ -132,9 +154,9 @@ export function HistoryPage() {
     const update = () => setScrollMargin(el.offsetTop);
     update();
     window.addEventListener('resize', update);
-    // Το περιεχόμενο πάνω από τη λίστα (VolumeChart/FeelChart/PRs) φορτώνει async
-    // και αλλάζει το offsetTop χωρίς resize ή αλλαγή πλήθους γραμμών· χωρίς αυτό
-    // ο window virtualizer κρατά stale margin → κενά/clipping σε 50+ items.
+    // Τα φίλτρα ανοίγουν και κλείνουν πάνω από τη λίστα: το offsetTop αλλάζει
+    // χωρίς resize ή αλλαγή πλήθους γραμμών, και με παλιό margin ο window
+    // virtualizer άφηνε κενά σε 50+ items.
     const ro = new ResizeObserver(update);
     ro.observe(document.body);
     return () => {
@@ -149,27 +171,7 @@ export function HistoryPage() {
     scrollMargin,
   });
 
-  // 30 ημέρες + ένα ανά άσκηση+τύπο (domain/prFeed)· εδώ και ένα ανά άσκηση.
-  const prs = useLiveQuery(() => getRecentPRFeed(8), [], []);
-  // listAllExercises (όχι db.exercises.toArray()): οι δικές σου ασκήσεις
-  // δεν πρέπει να διαρρέουν στο ιστορικό άλλου προφίλ. Παίρνουμε ΚΑΙ τις
-  // αρχειοθετημένες γιατί ένα PR μπορεί να αναφέρεται σε άσκηση που έκτοτε
-  // αρχειοθέτησες.
-  const exerciseNames = useLiveQuery(
-    async () => new Map((await listAllExercises()).map((e) => [e.id, e.name])),
-    [],
-    new Map<string, string>(),
-  );
   const loading = completed === undefined;
-  const uniquePrs = useMemo(() => {
-    const seen = new Set<string>();
-    return prs.filter((pr) => {
-      const key = pr.exercise_id ?? (pr.activity_kind ? `activity:${pr.activity_kind}` : pr.id);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [prs]);
 
   if (loading) {
     return (
@@ -198,131 +200,83 @@ export function HistoryPage() {
 
       <ProgressHistoryTabs />
 
-      <VolumeChart />
-      <FeelChart />
-
       {list.length > 0 && (
-        <section className="space-y-2" aria-label={t('history.filtersLabel')}>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('history.searchPlaceholder')}
-              aria-label={t('history.searchPlaceholder')}
-              className="h-10 pl-9"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={exerciseFilter}
-              onChange={(e) => setExerciseFilter(e.target.value)}
-              aria-label={t('history.filterByExercise')}
-              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 tap:h-11 text-xs text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        <section aria-label={t('history.filtersLabel')}>
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('common.search')}
+                aria-label={t('history.searchPlaceholder')}
+                className="pl-9"
+              />
+            </div>
+            <Button
+              variant="outline"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersId}
+              onClick={() => setFiltersOpen((open) => !open)}
             >
-              <option value="">{t('history.filterByExercise')}</option>
-              {exerciseOptions.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.name}
-                </option>
-              ))}
-            </select>
-            <div role="group" aria-label={t('history.groupBy')} className="flex rounded-md bg-elevated p-0.5 text-xs font-medium">
-              <button
-                type="button"
-                aria-pressed={groupMode === 'month'}
-                onClick={() => setGroupMode('month')}
-                className={cn(
-                  'rounded px-2.5 py-1 transition-colors tap:min-h-11',
-                  groupMode === 'month' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
-                )}
+              <SlidersHorizontal className="h-4 w-4" aria-hidden />
+              {t('history.filters')}{' '}
+              {activeFilters > 0 && (
+                <span className="font-mono tabular-nums text-primary">{activeFilters}</span>
+              )}
+            </Button>
+          </div>
+          <div id={filtersId} hidden={!filtersOpen} className="mt-3 rounded-xl bg-card p-4">
+            <div className="grid gap-x-2 gap-y-3 min-[360px]:grid-cols-2">
+              <Field
+                label={t('history.filterByExercise')}
+                className="min-[360px]:col-span-2 sm:col-span-1"
               >
-                {t('history.groupMonth')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={groupMode === 'week'}
-                onClick={() => setGroupMode('week')}
-                className={cn(
-                  'rounded px-2.5 py-1 transition-colors tap:min-h-11',
-                  groupMode === 'week' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
-                )}
+                <Select value={exerciseFilter} onChange={(e) => setExerciseFilter(e.target.value)}>
+                  <option value="">{t('history.allExercises')}</option>
+                  {exerciseOptions.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <FieldGroup
+                label={t('history.groupBy')}
+                className="min-[360px]:col-span-2 sm:col-span-1"
               >
-                {t('history.groupWeek')}
-              </button>
+                <Segmented
+                  label={t('history.groupBy')}
+                  value={groupMode}
+                  options={[
+                    { value: 'month', label: t('history.groupMonth') },
+                    { value: 'week', label: t('history.groupWeek') },
+                  ]}
+                  onChange={setGroupMode}
+                />
+              </FieldGroup>
+              <Field label={t('history.filterDateFrom')}>
+                <Input
+                  type="date"
+                  value={fromDate}
+                  max={toDate || undefined}
+                  onChange={(e) => setFromDate(e.target.value)}
+                />
+              </Field>
+              <Field label={t('history.filterDateTo')}>
+                <Input
+                  type="date"
+                  value={toDate}
+                  min={fromDate || undefined}
+                  onChange={(e) => setToDate(e.target.value)}
+                />
+              </Field>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1 text-xs text-muted-foreground">
-              {t('history.filterDateFrom')}
-              <input
-                type="date"
-                value={fromDate}
-                max={toDate || undefined}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-2 tap:h-11 font-mono text-xs tabular-nums"
-              />
-            </label>
-            <label className="flex items-center gap-1 text-xs text-muted-foreground">
-              {t('history.filterDateTo')}
-              <input
-                type="date"
-                value={toDate}
-                min={fromDate || undefined}
-                onChange={(e) => setToDate(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-2 tap:h-11 font-mono text-xs tabular-nums"
-              />
-            </label>
-            {(query || exerciseFilter || fromDate || toDate) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  setExerciseFilter('');
-                  setFromDate('');
-                  setToDate('');
-                }}
-                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground tap:min-h-11"
-              >
-                <X className="h-3 w-3" aria-hidden />
-                {t('history.clearFilters')}
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {uniquePrs.length > 0 && (
-        <section>
-          <SectionTitle>{t('history.recentPRs')}</SectionTitle>
-          <ul className="divide-y divide-border/60 overflow-hidden rounded-xl bg-card">
-            {uniquePrs.map((pr) => (
-              <li key={pr.id} className="flex min-h-[3rem] items-center gap-3 px-4 py-2.5">
-                <Trophy className="h-4 w-4 shrink-0 text-gold" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">
-                    {pr.exercise_id
-                      ? (exerciseNames.get(pr.exercise_id) ?? '—')
-                      : pr.activity_kind
-                        ? (activityLabels.get(pr.activity_kind) ?? pr.activity_kind)
-                        : '—'}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {t(`history.pr.${pr.type}`)}
-                  </p>
-                  <PRBodyNote pr={pr} unit={unit} />
-                </div>
-                <div className="text-right">
-                  <p className="font-mono text-sm tabular-nums">
-                    {formatPRValue(pr, unit)}
-                  </p>
-                  <p className="font-mono text-xs tabular-nums text-muted-foreground">
-                    {new Date(pr.achieved_at).toLocaleDateString(locale)}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
         </section>
       )}
 
@@ -339,9 +293,13 @@ export function HistoryPage() {
           </Link>
         </div>
       ) : filtered.length === 0 ? (
-        <p className="rounded-xl bg-card px-6 py-8 text-center text-sm text-muted-foreground">
-          {t('history.noResults')}
-        </p>
+        <div className="flex flex-col items-center gap-3 rounded-xl bg-card px-6 py-8 text-center text-sm text-muted-foreground">
+          <p>{t('history.noResults')}</p>
+          <Button variant="outline" onClick={clearFilters}>
+            <X className="h-4 w-4" aria-hidden />
+            {t('history.clearFilters')}
+          </Button>
+        </div>
       ) : virtualized ? (
         <div
           ref={virtualListRef}
@@ -367,7 +325,6 @@ export function HistoryPage() {
                   <div className="pb-2" role="listitem">
                     <WorkoutHistoryCard
                       summary={row.summary}
-                      locale={locale}
                       unit={unit}
                       activity={activityLabels.get(row.summary.workout.activity_kind) ?? row.summary.workout.activity_kind}
                     />
@@ -393,7 +350,6 @@ export function HistoryPage() {
                   <li key={summary.workout.id}>
                     <WorkoutHistoryCard
                       summary={summary}
-                      locale={locale}
                       unit={unit}
                       activity={activityLabels.get(summary.workout.activity_kind) ?? summary.workout.activity_kind}
                     />
@@ -422,14 +378,14 @@ function GroupHeader({
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   return (
-    <div className="mb-2 flex items-baseline justify-between gap-2 px-1 pt-5 first:pt-0">
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 px-1 pt-5 first:pt-0">
       <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
         {label}
       </h2>
       <span className="font-mono text-xs tabular-nums text-muted-foreground">
         {t('history.rangeSummary', {
           count,
-          volume: volume > 0 ? formatWeight(volume, unit, { granularity: 'plate' }) : '—',
+          volume: volume > 0 ? formatWeight(volume, unit, { granularity: 'computed' }) : '—',
         })}
       </span>
     </div>
@@ -438,12 +394,10 @@ function GroupHeader({
 
 function WorkoutHistoryCard({
   summary: { workout: w, setCount, volume, topExercise },
-  locale,
   unit,
   activity,
 }: {
   summary: WorkoutSummary;
-  locale: string | undefined;
   unit: 'kg' | 'lb';
   activity: string;
 }) {
@@ -456,7 +410,7 @@ function WorkoutHistoryCard({
       <div className="flex items-baseline justify-between gap-2">
         <p className="truncate text-sm font-medium">{w.workout_type ?? activity}</p>
         <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-          {new Date(w.started_at).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
+          {formatDay(w.started_at, 'short')}
         </span>
       </div>
       {hasMeta && (
@@ -467,7 +421,7 @@ function WorkoutHistoryCard({
               {setCount}
             </span>
           )}
-          {volume > 0 && <span>{formatWeight(volume, unit)}</span>}
+          {volume > 0 && <span>{formatWeight(volume, unit, { granularity: 'computed' })}</span>}
           {w.duration_seconds ? (
             <span className="flex items-center gap-1">
               <Clock className="h-3 w-3" aria-hidden />

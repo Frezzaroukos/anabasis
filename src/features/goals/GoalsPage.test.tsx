@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
@@ -7,6 +7,7 @@ import en from '@/i18n/en.json';
 import { db } from '@/lib/db';
 import { setCurrentUserId } from '@/lib/db/session';
 import { createGoal, listGoals } from '@/lib/db/goals';
+import { chooseAction } from '@/test/menu';
 import { GoalsPage } from './GoalsPage';
 
 beforeAll(async () => {
@@ -36,17 +37,11 @@ describe('GoalsPage — διαγραφή & αρχειοθέτηση', () => {
     await createGoal({ metric: 'sessions', target: 4, period: 'week' });
     render(wrap());
 
-    // Ο στόχος φαίνεται.
-    await waitFor(() => expect(screen.getByText(/4 sessions/i)).toBeTruthy());
-
-    fireEvent.click(screen.getByRole('button', { name: en.common.delete }));
-    // Βγήκε dialog επιβεβαίωσης — ο στόχος δεν έχει σβηστεί ακόμα.
-    await waitFor(() => expect(screen.getByText(en.goals.deleteConfirmTitle)).toBeTruthy());
+    await chooseAction('4 sessions / week', 'Delete');
+    const dialog = await screen.findByRole('dialog', { name: 'Delete “4 sessions / week”?' });
     expect(await listGoals()).toHaveLength(1);
 
-    // Επιβεβαίωση → soft delete (το dialog's Delete, όχι το row icon).
-    const deleteButtons = screen.getAllByRole('button', { name: en.common.delete });
-    fireEvent.click(deleteButtons[deleteButtons.length - 1]!);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(async () => expect(await listGoals()).toHaveLength(0));
   });
 
@@ -54,9 +49,7 @@ describe('GoalsPage — διαγραφή & αρχειοθέτηση', () => {
     await createGoal({ metric: 'sessions', target: 4, period: 'week' });
     render(wrap());
 
-    // Ο πλήρης τίτλος («4 sessions / week») — όχι το hint του empty state.
-    await waitFor(() => expect(screen.getByText('4 sessions / week')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: en.goals.archive }));
+    await chooseAction('4 sessions / week', en.goals.archive);
 
     // Ο στόχος φεύγει από την ενεργή λίστα (μένει archived στη βάση).
     await waitFor(() => expect((screen.queryByText('4 sessions / week'))).toBeNull());

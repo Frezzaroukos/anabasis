@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, ArchiveRestore, Download, Pencil } from 'lucide-react';
@@ -14,7 +14,9 @@ import {
 } from '@/lib/db/queries';
 import type { PersonalRecord } from '@/lib/db/types';
 import { useAppSettings } from '@/hooks/useAppSettings';
+import { formatDay } from '@/lib/format';
 import { toDisplayWeight } from '@/lib/units';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { BodyVsStrengthChart } from '@/components/charts/BodyVsStrengthChart';
 import {
   ExerciseProgressChart,
@@ -79,44 +81,42 @@ export function ExerciseDetailPage() {
   return (
     <div className="animate-rise-in space-y-6">
       <header className="space-y-2">
-        <Link to="/exercises" className="text-xs text-muted-foreground hover:text-foreground tap:hit-area">
-          ← {t('exercises.title')}
-        </Link>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate font-display text-2xl font-semibold tracking-tight">{exercise.name}</h1>
-            <CategoryBadge category={exercise.category} />
-          </div>
-          <div className="flex shrink-0 gap-1">
-            <button
-              type="button"
-              onClick={() => setFormOpen(true)}
-              aria-label={t('exercises.editTitle')}
-              className="rounded-md p-2 text-muted-foreground tap:p-3.5 transition-colors hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void setExerciseArchived(exercise.id, !exercise.is_archived)}
-              aria-label={t(exercise.is_archived ? 'exercises.unarchive' : 'exercises.archive')}
-              className="rounded-md p-2 text-muted-foreground tap:p-3.5 transition-colors hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              {exercise.is_archived ? (
-                <ArchiveRestore className="h-4 w-4" />
-              ) : (
-                <Archive className="h-4 w-4" />
-              )}
-            </button>
-          </div>
+        <div className="flex items-start justify-between gap-2">
+          <h1 className="min-w-0 break-words font-display text-2xl font-semibold tracking-tight">
+            {exercise.name}
+          </h1>
+          <ActionMenu
+            name={exercise.name}
+            className="-mr-2 -mt-1.5"
+            actions={[
+              {
+                label: t('exercises.editTitle'),
+                Icon: Pencil,
+                onSelect: () => setFormOpen(true),
+              },
+              {
+                label: t('exercises.exportCsv'),
+                Icon: Download,
+                onSelect: () => void onExport(),
+              },
+              {
+                label: t(exercise.is_archived ? 'exercises.unarchive' : 'exercises.archive'),
+                Icon: exercise.is_archived ? ArchiveRestore : Archive,
+                onSelect: () => void setExerciseArchived(exercise.id, !exercise.is_archived),
+              },
+            ]}
+          />
         </div>
-        <p className="text-sm text-muted-foreground">
-          {t(`exercises.movementType.${exercise.movement_type}`)}
-          {exercise.equipment.length > 0 && ` · ${exercise.equipment.join(', ')}`}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          <CategoryBadge category={exercise.category} />
+          <span>
+            {t(`exercises.movementType.${exercise.movement_type}`)}
+            {exercise.equipment.length > 0 && ` · ${exercise.equipment.join(', ')}`}
+          </span>
         </p>
         {last && (
           <p className="text-xs text-muted-foreground">
-            {t('exercises.detail.lastPerformed')}: {new Date(last.achieved_at).toLocaleDateString()}
+            {t('exercises.detail.lastPerformed')}: {formatDay(last.achieved_at)}
             {last.weight_kg != null && ` · ${toDisplayWeight(last.weight_kg, unit)} ${unit}`}
             {last.reps != null && ` × ${last.reps}`}
             {last.hold_seconds != null && ` · ${last.hold_seconds}s`}
@@ -139,14 +139,6 @@ export function ExerciseDetailPage() {
       {exercise.is_bodyweight && (
         <BodyVsStrengthChart points={rawPoints} unit={unit} range={range} />
       )}
-
-      <button
-        onClick={() => void onExport()}
-        className="flex items-center gap-1.5 text-xs text-muted-foreground tap:min-h-11 underline-offset-2 hover:text-foreground hover:underline"
-      >
-        <Download className="h-3 w-3" aria-hidden />
-        CSV
-      </button>
 
       <ExerciseFormSheet
         open={formOpen}

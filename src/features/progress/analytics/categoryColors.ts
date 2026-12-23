@@ -1,12 +1,6 @@
-/** Σταθερά χρώματα κατηγοριών — ίδια σε chart/legend, ορατά σε dark/light. */
-const CATEGORY_COLORS: Record<string, string> = {
-  push: 'hsl(var(--primary))',
-  pull: 'hsl(var(--gold))',
-  legs: 'hsl(160 60% 45%)',
-  core: 'hsl(200 70% 55%)',
-  other: 'hsl(var(--muted-foreground))',
-};
+const OWN_COLOR = new Set(['push', 'pull', 'legs', 'core']);
 
+/** Το χρώμα που έχει η κατηγορία και στο CategoryBadge, λίγο πιο ήπιο για μεγάλες επιφάνειες. */
 export function categoryColor(category: string): string {
-  return CATEGORY_COLORS[category] ?? 'hsl(var(--muted-foreground))';
+  return `hsl(var(--cat-${OWN_COLOR.has(category) ? category : 'mixed'}) / 0.8)`;
 }

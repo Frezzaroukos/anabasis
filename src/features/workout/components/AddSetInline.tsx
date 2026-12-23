@@ -1,13 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { isCoarsePointer } from '@/lib/touch';
 import { useKeepAboveKeyboard } from '@/hooks/useKeepAboveKeyboard';
 import { StepperField } from './StepperField';
 import { BUILTIN_SET_TYPES, type SetType, type WeightUnit } from '@/lib/db/types';
-import { parseWeightToKg, toDisplayWeight } from '@/lib/units';
+import { toDisplayWeight, weightFromField } from '@/lib/units';
 
 /** Προαιρετική ένταση & σημείωση — δίπλα στο βάρος λέει ΠΟΣΟ κόστισε το σετ. */
 export interface SetIntensity {
@@ -117,7 +117,15 @@ export function AddSetInline({
   // Μετά το save ξαναπαίρνει focus το reps/hold πεδίο — γρήγορη σειριακή
   // καταγραφή σετ-σετ χωρίς tap στο πληκτρολόγιο κάθε φορά.
   const primaryInputRef = useRef<HTMLInputElement>(null);
-  // Γράφεις στο πληκτρολόγιο → το «Προσθήκη set» μένει ορατό πάνω του.
+  // Στο ίδιο βήμα που ξεκλειδώνει η φόρμα. Ένα καρέ αργότερα, το focus άρπαζε ό,τι
+  // είχε αρχίσει να γράφεται στο βάρος, και το σετ σωζόταν με το προηγούμενο.
+  const refocus = useRef(false);
+  useLayoutEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    primaryInputRef.current?.focus();
+  }, [busy]);
+  // Γράφεις στο πληκτρολόγιο → το «Προσθήκη σετ» μένει ορατό πάνω του.
   const formRef = useRef<HTMLFieldSetElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   useKeepAboveKeyboard(formRef, saveRef);
@@ -139,8 +147,6 @@ export function AddSetInline({
   const weightErrId = `${errorBaseId}-weight-err`;
   const repsErrId = `${errorBaseId}-reps-err`;
   const holdErrId = `${errorBaseId}-hold-err`;
-  const rpeErrId = `${errorBaseId}-rpe-err`;
-  const rirErrId = `${errorBaseId}-rir-err`;
 
   const numOrNull = (s: string) => {
     const cleaned = s.trim().replace(',', '.');
@@ -171,10 +177,9 @@ export function AddSetInline({
   const holdActive = holdMode || setType === 'isometric' || setType === 'half_hold';
   const rpeNum = numOrNull(rpe);
   const rirNum = numOrNull(rir);
-  const intensityValid =
-    (rpe.trim() === '' || (rpeNum != null && rpeNum >= 1 && rpeNum <= 10)) &&
-    (rir.trim() === '' || (rirNum != null && Number.isSafeInteger(rirNum) && rirNum >= 0));
-  const valid = (holdActive ? holdValid : repsValid) && weightValid && intensityValid;
+  const rpeValid = rpe.trim() === '' || (rpeNum != null && rpeNum >= 1 && rpeNum <= 10);
+  const rirValid = rir.trim() === '' || (rirNum != null && Number.isSafeInteger(rirNum));
+  const valid = (holdActive ? holdValid : repsValid) && weightValid && rpeValid && rirValid;
   const parsedRestPauseReps = restPauseReps
     .split(/[,+\s]+/)
     .filter(Boolean)
@@ -251,7 +256,7 @@ export function AddSetInline({
     try {
       const trimmedNotes = notes.trim();
       await onSave(
-        weighted && weightNum != null ? parseWeightToKg(weightNum, unit) : null,
+        weighted && weightNum != null ? weightFromField(weightNum, unit, initialWeight) : null,
         holdActive ? null : reps.trim() === '' ? null : Math.round((repsNum ?? 0) * 100) / 100,
         holdActive ? holdNum : null,
         {
@@ -274,10 +279,8 @@ export function AddSetInline({
       setSaveError(true);
     } finally {
       submitting.current = false;
+      refocus.current = viaKeyboard || !isCoarsePointer();
       setBusy(false);
-      if (viaKeyboard || !isCoarsePointer()) {
-        requestAnimationFrame(() => primaryInputRef.current?.focus());
-      }
     }
   };
 
@@ -303,7 +306,7 @@ export function AddSetInline({
       {onSetTypeChange && (
         // Μία γραμμή που κυλά οριζόντια — όχι 4 γραμμές chips (~200px) ΠΑΝΩ από
         // βάρος/επαναλήψεις. Ο τύπος αλλάζει σπάνια· τα πεδία και το «Προσθήκη
-        // set» χρησιμοποιούνται σε κάθε σετ, άρα ανεβαίνουν εκεί που φτάνει ο αντίχειρας.
+        // σετ» χρησιμοποιούνται σε κάθε σετ, άρα ανεβαίνουν εκεί που φτάνει ο αντίχειρας.
         <div
           ref={typeRowRef}
           className="-mx-2 flex snap-x scroll-px-2 items-center gap-1.5 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -371,7 +374,7 @@ export function AddSetInline({
           )}
         </div>
       )}
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         {weighted && (
           <StepperField
             label={`${t('common.weight')} (${t(`common.${unit}`)})`}
@@ -491,24 +494,17 @@ export function AddSetInline({
       </div>
 
       {setType === 'rest_pause' && (
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('workout.restPauseMiniSets')}
-          </span>
+        <Field label={t('workout.restPauseMiniSets')} hint={t('workout.restPauseMiniSetsHint')}>
           <Input
             value={restPauseReps}
             onChange={(e) => setRestPauseReps(e.target.value)}
             placeholder={t('workout.restPauseMiniSetsPlaceholder')}
-            aria-label={t('workout.restPauseMiniSets')}
-            className="h-11 min-w-0 font-mono tabular-nums"
+            className="font-mono tabular-nums"
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); void submit(true); }
             }}
           />
-          <span className="text-xs text-muted-foreground">
-            {t('workout.restPauseMiniSetsHint')}
-          </span>
-        </label>
+        </Field>
       )}
 
       <button
@@ -521,81 +517,44 @@ export function AddSetInline({
       </button>
 
       {showIntensity && (
-        <div className="space-y-2">
-          <div className="flex items-end gap-2">
-            <label className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                {t('workout.rpe')}
-              </span>
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2">
+            <Field label={t('workout.rpe')} error={!rpeValid && t('workout.invalidRpe')}>
               <Input
-                inputMode="decimal"
                 type="number"
-                step="0.5"
-                min="1"
-                max="10"
                 value={rpe}
                 onChange={(e) => setRpe(e.target.value)}
-                className="h-11 min-w-0 font-mono tabular-nums"
-                aria-label={t('workout.rpe')}
-                aria-invalid={rpe.trim() !== '' && (rpeNum == null || rpeNum < 1 || rpeNum > 10)}
-                aria-describedby={rpe.trim() !== '' && (rpeNum == null || rpeNum < 1 || rpeNum > 10) ? rpeErrId : undefined}
+                className="font-mono tabular-nums"
               />
-              {rpe.trim() !== '' && (rpeNum == null || rpeNum < 1 || rpeNum > 10) && (
-                <span id={rpeErrId} role="alert" className="text-xs text-destructive">
-                  {t('workout.invalidRpe')}
-                </span>
-              )}
-            </label>
-            <label className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                {t('workout.rir')}
-              </span>
+            </Field>
+            <Field label={t('workout.rir')} error={!rirValid && t('workout.invalidRir')}>
               <Input
-                inputMode="numeric"
                 type="number"
-                step="1"
-                min="0"
+                inputMode="numeric"
                 value={rir}
                 onChange={(e) => setRir(e.target.value)}
-                className="h-11 min-w-0 font-mono tabular-nums"
-                aria-label={t('workout.rir')}
-                aria-invalid={rir.trim() !== '' && (rirNum == null || !Number.isSafeInteger(rirNum) || rirNum < 0)}
-                aria-describedby={rir.trim() !== '' && (rirNum == null || !Number.isSafeInteger(rirNum) || rirNum < 0) ? rirErrId : undefined}
+                className="font-mono tabular-nums"
               />
-              {rir.trim() !== '' && (rirNum == null || !Number.isSafeInteger(rirNum) || rirNum < 0) && (
-                <span id={rirErrId} role="alert" className="text-xs text-destructive">
-                  {t('workout.invalidRir')}
-                </span>
-              )}
-            </label>
-            <label className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                {t('workout.tempo')}
-              </span>
+            </Field>
+            <Field label={t('workout.tempo')}>
               <Input
                 value={tempo}
                 onChange={(e) => setTempo(e.target.value)}
                 placeholder="3-1-1-0"
-                className="h-11 min-w-0 font-mono"
-                aria-label={t('workout.tempo')}
+                className="font-mono"
               />
-            </label>
+            </Field>
           </div>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('workout.setNote')}
-            </span>
+          <Field label={t('workout.setNote')}>
             <Input
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={t('workout.setNotePlaceholder')}
-              className="h-10 text-sm"
-              aria-label={t('workout.setNote')}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') { e.preventDefault(); void submit(true); }
               }}
             />
-          </label>
+          </Field>
         </div>
       )}
     </fieldset>

@@ -3,6 +3,11 @@
  * render-άρουν πραγματικά (Dexie, Recharts) χωρίς browser.
  */
 import 'fake-indexeddb/auto';
+import { configure } from '@testing-library/react';
+
+// Με πολλά αρχεία μαζί (CI, γεμάτος επεξεργαστής) το προεπιλεγμένο 1s δεν φτάνει.
+// Αλλάζει μόνο πόσο περιμένουμε πριν πούμε «απέτυχε», όχι το τι ελέγχουμε.
+configure({ asyncUtilTimeout: 5000 });
 
 // Το jsdom δεν υλοποιεί ResizeObserver· το Recharts ResponsiveContainer το απαιτεί.
 if (!('ResizeObserver' in globalThis)) {

@@ -6,6 +6,7 @@ import { getBodyMetric, getBodyTrend, localDay } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { formatWeight, toDisplayWeight } from '@/lib/units';
 import { SectionTitle } from '@/components/ui/Section';
+import { formatNumber } from '@/lib/number';
 
 /**
  * Βάρος / λίπος / βήματα — μόνο ό,τι έχει καταγραφεί. Χρωματική πειθαρχία
@@ -57,7 +58,7 @@ export function BodySummaryCard() {
           </Metric>
         )}
         {todaySteps != null && (
-          <Metric label={t('body.steps')}>{todaySteps.toLocaleString()}</Metric>
+          <Metric label={t('body.steps')}>{formatNumber(todaySteps)}</Metric>
         )}
       </dl>
     </Link>

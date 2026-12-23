@@ -2,6 +2,7 @@ import { lazy, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useAppSettings } from '@/hooks/useAppSettings';
+import { formatNumber } from '@/lib/number';
 import { toDisplayWeight } from '@/lib/units';
 import {
   getCategoryDistribution,
@@ -12,6 +13,7 @@ import {
   getWeeklyFrequencySeries,
   getWeeklyVolumeSeries,
 } from '@/lib/db/analyticsQueries';
+import { getFeelTrend } from '@/lib/db/queries';
 import { ChartCard } from '@/components/charts/ChartCard';
 import { TimeRangeSelector } from '@/components/charts/TimeRangeSelector';
 import { TrainingHeatmap } from './TrainingHeatmap';
@@ -36,6 +38,8 @@ const SkillStepsChart = lazy(() =>
 const PRTimelineChart = lazy(() =>
   import('./AnalyticsCharts.body').then((m) => ({ default: m.PRTimelineChart })),
 );
+
+const FeelChart = lazy(() => import('./FeelChart.body'));
 
 /** Πάνω από 2 χρόνια εβδομαδιαίων μπαρών ο άξονας γίνεται θόρυβος. */
 const MAX_WEEKS = 104;
@@ -67,12 +71,14 @@ export function TrainingAnalytics() {
   const categories = useLiveQuery(() => getCategoryDistribution(days), [days], []);
   const skillSteps = useLiveQuery(() => getSkillStepTimeline(days), [days], []);
   const prs = useLiveQuery(() => getPRTimeline(days), [days], []);
+  const feelTrend = useLiveQuery(() => getFeelTrend(days), [days], []);
+  const feel = useMemo(() => feelTrend.filter((p) => p.feel != null), [feelTrend]);
 
   const weeklyData = useMemo(
     () =>
       weekly.map((p) => ({
         ...p,
-        volume: toDisplayWeight(p.volume, unit),
+        volume: toDisplayWeight(p.volume, unit, 'computed'),
       })),
     [weekly, unit],
   );
@@ -81,7 +87,7 @@ export function TrainingAnalytics() {
       categories.map((c) => ({
         label: t(`workout.category.${c.category}`, { defaultValue: c.category }),
         sets: c.sets,
-        volume: toDisplayWeight(c.volume, unit),
+        volume: toDisplayWeight(c.volume, unit, 'computed'),
       })),
     [categories, t, unit],
   );
@@ -153,14 +159,13 @@ export function TrainingAnalytics() {
         {hasWeekly && (
           <ChartCard
             title={t('progress.analytics.weeklyVolume')}
-            total={`${Math.round(totalVolume).toLocaleString()} ${unit}`}
+            total={`${formatNumber(Math.round(totalVolume))} ${unit}`}
             hint={t('progress.analytics.weeklyVolumeHint')}
           >
             <WeeklyVolumeChart
               data={weeklyData}
               unit={unit}
-              range={range}
-              summary={`${t('progress.analytics.summaryVolume')}: ${Math.round(totalVolume).toLocaleString()} ${unit}`}
+              summary={`${t('progress.analytics.summaryVolume')}: ${formatNumber(Math.round(totalVolume))} ${unit}`}
             />
           </ChartCard>
         )}
@@ -173,7 +178,6 @@ export function TrainingAnalytics() {
           >
             <FrequencyChart
               data={frequency}
-              range={range}
               summary={`${t('progress.analytics.summaryFrequency')}: ${totalSessions}`}
             />
           </ChartCard>
@@ -185,7 +189,7 @@ export function TrainingAnalytics() {
             total={`${totalSets} ${t('progress.analytics.sets')}`}
             hint={t('progress.analytics.weeklyCategoriesHint')}
             footer={
-              <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+              <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {stackedCategories.map((c) => (
                   <li key={c} className="flex items-center gap-1">
                     <span
@@ -203,7 +207,6 @@ export function TrainingAnalytics() {
               data={weeklyCategoryData}
               categories={stackedCategories}
               labels={categoryLabels}
-              range={range}
               summary={`${t('progress.analytics.summaryWeeklyCategories')}: ${totalSets}`}
             />
           </ChartCard>
@@ -231,7 +234,6 @@ export function TrainingAnalytics() {
           >
             <PRTimelineChart
               data={prs}
-              range={range}
               summary={`${t('progress.analytics.summaryPrs')}: ${totalPRs}`}
             />
           </ChartCard>
@@ -245,9 +247,17 @@ export function TrainingAnalytics() {
           >
             <SkillStepsChart
               data={skillSteps}
-              range={range}
               summary={`${t('progress.analytics.summarySkillSteps')}: ${totalSteps}`}
             />
+          </ChartCard>
+        )}
+
+        {feel.length > 1 && (
+          <ChartCard
+            title={t('progress.analytics.feel')}
+            hint={t('progress.analytics.feelHint')}
+          >
+            <FeelChart data={feel} />
           </ChartCard>
         )}
       </div>

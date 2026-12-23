@@ -30,6 +30,7 @@ import { e1rm } from '../domain/e1rm';
 import { inferExerciseDefaults } from '../domain/exerciseDefaults';
 import { findByName } from '../domain/exerciseNames';
 import { hideCoveredBuiltins } from './coveredBuiltins';
+import { getWorkoutStarts } from './workoutDates';
 import { BUILTIN_EXERCISE_CATEGORIES } from './types';
 import {
   markScheduledDoneForWorkout,
@@ -61,6 +62,7 @@ import type {
   UserSkillStepCompletion,
   Workout,
 } from './types';
+import { inUserLanguage } from '@/lib/activityName';
 
 const now = () => new Date().toISOString();
 
@@ -1482,6 +1484,15 @@ export async function moveSetToExercise(setId: string, exerciseId: string): Prom
   await recomputePRsForExercise(exerciseId);
 }
 
+/** Πρόσθεση (θετική ή αρνητική) ή νέο βάρος, πάντα σε kg. */
+export type WeightChange = { deltaKg: number } | { absoluteKg: number };
+
+/** Το βάρος ενός σετ μετά την αλλαγή· ποτέ κάτω από το μηδέν. */
+export function adjustedWeight(kg: number, change: WeightChange): number {
+  const next = 'absoluteKg' in change ? change.absoluteKg : kg + change.deltaKg;
+  return Math.max(0, Math.round(next * 100) / 100);
+}
+
 /**
  * Αλλάζει το βάρος (προστιθέμενο kg) σε ΟΛΑ τα ζωντανά σετ μιας άσκησης σε μια
  * προπόνηση — «ήταν 20kg, όχι 25». Χρήσιμο όταν γράφτηκε λάθος βάρος σε όλη τη
@@ -1492,7 +1503,7 @@ export async function moveSetToExercise(setId: string, exerciseId: string): Prom
 export async function adjustExerciseSetWeights(
   workoutId: string,
   exerciseId: string,
-  change: { deltaKg?: number; absoluteKg?: number },
+  change: WeightChange,
 ): Promise<{ updated: number }> {
   const t = now();
   const sets = await db.sets
@@ -1506,14 +1517,9 @@ export async function adjustExerciseSetWeights(
   let updated = 0;
   await db.transaction('rw', db.sets, async () => {
     for (const s of targets) {
-      const base = s.weight_kg!;
-      const next =
-        change.absoluteKg != null
-          ? change.absoluteKg
-          : base + (change.deltaKg ?? 0);
-      const clamped = Math.max(0, Math.round(next * 100) / 100);
-      if (clamped === base) continue;
-      await db.sets.update(s.id, { weight_kg: clamped, updated_at: t });
+      const next = adjustedWeight(s.weight_kg!, change);
+      if (next === s.weight_kg) continue;
+      await db.sets.update(s.id, { weight_kg: next, updated_at: t });
       updated += 1;
     }
   });
@@ -1535,25 +1541,27 @@ export async function getLastPerformance(
   bodyweight_kg: number | null;
   achieved_at: string;
 } | null> {
-  const workouts = await db.workouts.where('user_id').equals(getCurrentUserId()).toArray();
-  const visibleWorkoutIds = new Set(
-    workouts
-      .filter((w) => w.deleted_at == null && w.id !== opts.excludeWorkoutId)
-      .map((w) => w.id),
-  );
+  const starts = await getWorkoutStarts();
+  if (opts.excludeWorkoutId) starts.delete(opts.excludeWorkoutId);
   const rows = await db.sets
     .where('exercise_id')
     .equals(exerciseId)
-    .filter((s) => isWorkingSet(s) && visibleWorkoutIds.has(s.workout_id))
+    .filter((s) => isWorkingSet(s) && starts.has(s.workout_id))
     .toArray();
   if (rows.length === 0) return null;
-  const last = rows.sort((a, b) => b.created_at.localeCompare(a.created_at))[0]!;
+  const last = rows.reduce((latest, s) =>
+    (starts.get(s.workout_id)!.localeCompare(starts.get(latest.workout_id)!) ||
+      s.created_at.localeCompare(latest.created_at) ||
+      s.set_number - latest.set_number) > 0
+      ? s
+      : latest,
+  );
   return {
     weight_kg: last.weight_kg,
     reps: last.reps,
     hold_seconds: last.hold_seconds,
     bodyweight_kg: last.bodyweight_kg,
-    achieved_at: last.created_at,
+    achieved_at: starts.get(last.workout_id)!,
   };
 }
 
@@ -1610,19 +1618,17 @@ export async function getExerciseSummaries(): Promise<
   // Τα sets δεν έχουν user_id. Χωρίς το workout του τρέχοντος προφίλ, ένα
   // builtin exercise έδειχνε «τελευταία φορά» από τα σετ άλλου προφίλ.
   // `toArray` (native getAll) αντί για `filter` cursor — φθηνότερο σε χιλιάδες σετ.
-  const [myWorkouts, allSets, prByExercise] = await Promise.all([
-    db.workouts.where('user_id').equals(getCurrentUserId()).toArray(),
+  const [starts, allSets, prByExercise] = await Promise.all([
+    getWorkoutStarts(),
     db.sets.toArray(),
     getPRsByExercise(),
   ]);
-  const myWorkoutIds = new Set(myWorkouts.filter((w) => w.deleted_at == null).map((w) => w.id));
-  const sets = allSets.filter((s) => s.deleted_at == null && myWorkoutIds.has(s.workout_id));
   const out = new Map<string, { lastTrainedAt: string | null; hasPR: boolean; setCount: number }>();
-  for (const s of sets) {
+  for (const s of allSets) {
+    const startedAt = s.deleted_at == null ? starts.get(s.workout_id) : undefined;
+    if (!startedAt) continue;
     const cur = out.get(s.exercise_id) ?? { lastTrainedAt: null, hasPR: false, setCount: 0 };
-    if (cur.lastTrainedAt == null || s.created_at > cur.lastTrainedAt) {
-      cur.lastTrainedAt = s.created_at;
-    }
+    if (cur.lastTrainedAt == null || startedAt > cur.lastTrainedAt) cur.lastTrainedAt = startedAt;
     cur.setCount += 1;
     out.set(s.exercise_id, cur);
   }
@@ -3397,11 +3403,13 @@ export async function listActivities(includeArchived = false): Promise<Activity[
     .filter(
       (a) => a.deleted_at == null && isVisibleToMe(a) && (includeArchived || !a.is_archived),
     )
-    .sort((a, b) => a.display_order - b.display_order);
+    .sort((a, b) => a.display_order - b.display_order)
+    .map(inUserLanguage);
 }
 
 export async function getActivity(key: string): Promise<Activity | undefined> {
-  return db.activities.where('key').equals(key).first();
+  const activity = await db.activities.where('key').equals(key).first();
+  return activity && inUserLanguage(activity);
 }
 
 export interface ActivityInput {
@@ -3660,6 +3668,8 @@ export interface TrainingInsights {
  */
 export interface WorkoutDetailExercise {
   exerciseId: string;
+  /** Και οι αρχειοθετημένες: μια παλιά προπόνηση διορθώνεται όπως γράφτηκε. */
+  exercise: Exercise | undefined;
   name: string;
   sets: SetEntry[];
   volume: number;
@@ -3699,7 +3709,7 @@ export async function getWorkoutDetail(workoutId: string): Promise<WorkoutDetail
   const live = sets
     .filter((s) => s.deleted_at == null)
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.set_number - b.set_number);
-  const names = new Map(allExercises.map((e) => [e.id, e.name]));
+  const exerciseById = new Map(allExercises.map((e) => [e.id, e]));
 
   // Ομαδοποίηση με σειρά πρώτης εμφάνισης (created_at) — έτσι διαβάζεται όπως έγινε.
   const byExercise = new Map<string, SetEntry[]>();
@@ -3715,7 +3725,8 @@ export async function getWorkoutDetail(workoutId: string): Promise<WorkoutDetail
   const exercises: WorkoutDetailExercise[] = [...byExercise.entries()].map(
     ([exerciseId, exSets]) => ({
       exerciseId,
-      name: names.get(exerciseId) ?? '—',
+      exercise: exerciseById.get(exerciseId),
+      name: exerciseById.get(exerciseId)?.name ?? '—',
       sets: exSets,
       volume: exSets.reduce((a, s) => a + setVolume(s), 0),
       topWeightKg: exSets.reduce<number | null>(

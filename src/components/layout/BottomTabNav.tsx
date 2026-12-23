@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { MoreHorizontal, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { cn } from '@/lib/utils';
 import { BottomSheet } from '@/components/ui/sheet';
 import { commandShortcut, useCommandMenu } from '@/components/CommandMenu';
@@ -23,26 +24,13 @@ export function BottomTabNav() {
   const { open: openCommandMenu, copy } = useCommandMenu();
 
   const go = (to: string) => {
-    // The sheet's hardware-back cleanup calls history.back() asynchronously.
-    // Navigate only after that popstate; a fixed delay was still losing the
-    // new route on iPhone Safari (settings opened then immediately popped back).
-    let done = false;
-    const goNow = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener('popstate', goNow);
-      navigate(to);
-    };
-    window.addEventListener('popstate', goNow, { once: true });
-    window.setTimeout(goNow, 500);
     setMoreOpen(false);
+    afterOverlayCloses(() => navigate(to));
   };
 
-  // Το sheet κλέβει/επιστρέφει focus όσο ξεμακραίνει· άνοιξε την παλέτα στο
-  // επόμενο tick ώστε το focus trap της να είναι το τελευταίο που μιλάει.
   const openSearch = () => {
     setMoreOpen(false);
-    window.setTimeout(openCommandMenu, 0);
+    afterOverlayCloses(openCommandMenu);
   };
 
   return (
@@ -50,9 +38,9 @@ export function BottomTabNav() {
       {/* bg-elevated αντί για border-t: το βήμα φωτεινότητας από το bg-background
           πίσω αρκεί για να «σηκώσει» το nav — δεν χρειάζεται γραμμή. */}
       <nav className="fixed inset-x-0 bottom-0 z-50 bg-elevated/95 backdrop-blur safe-bottom md:hidden">
-        <ul className="mx-auto grid max-w-md grid-cols-5">
+        <ul className="mx-auto flex max-w-md">
           {PRIMARY_NAV.map(({ to, labelKey, Icon, end }) => (
-            <li key={to}>
+            <li key={to} className="min-w-0 flex-auto">
               <NavLink
                 to={to}
                 end={end}
@@ -71,7 +59,7 @@ export function BottomTabNav() {
                         colour-blind χρήστες, γι' αυτό μένει και το εικονίδιο accent. */}
                     <span
                       className={cn(
-                        'absolute inset-x-5 top-0 h-[2px] origin-center rounded-full transition-all duration-200 ease-out motion-reduce:transition-none',
+                        'absolute inset-x-3 top-0 h-[2px] origin-center rounded-full transition-all duration-200 ease-out motion-reduce:transition-none',
                         isActive ? 'scale-x-100 bg-primary opacity-100 shadow-glow-sm' : 'scale-x-50 opacity-0',
                       )}
                     />
@@ -82,7 +70,7 @@ export function BottomTabNav() {
               </NavLink>
             </li>
           ))}
-          <li>
+          <li className="min-w-0 flex-auto">
             <button
               onClick={() => setMoreOpen(true)}
               aria-haspopup="dialog"
@@ -102,7 +90,7 @@ export function BottomTabNav() {
       </nav>
 
       <BottomSheet open={moreOpen} onClose={() => setMoreOpen(false)} title={t('nav.more')}>
-        <div className="px-4 pb-2 pt-3">
+        <div className="px-4 pb-2">
           <button
             type="button"
             onClick={openSearch}
@@ -118,10 +106,10 @@ export function BottomTabNav() {
             <li key={to}>
               <button
                 onClick={() => go(to)}
-                className="flex w-full items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-sm transition-colors duration-150 hover:bg-accent active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
+                className="flex h-full w-full items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-sm transition-colors duration-150 hover:bg-accent active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-elevated"
               >
                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{t(labelKey)}</span>
+                <span className="min-w-0 break-words leading-snug">{t(labelKey)}</span>
               </button>
             </li>
           ))}

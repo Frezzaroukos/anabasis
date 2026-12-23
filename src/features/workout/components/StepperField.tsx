@@ -29,8 +29,9 @@ const stepButton =
  */
 export const StepperField = forwardRef<HTMLInputElement, StepperFieldProps>(
   ({ label, decText, incText, decLabel, incLabel, onStep, error, className, ...inputProps }, ref) => (
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="truncate text-xs uppercase tracking-wide text-muted-foreground" aria-hidden>
+    // Κάτω από αυτό το πλάτος ο αριθμός δεν χωρά ανάμεσα στα κουμπιά: το δεύτερο πεδίο πάει από κάτω.
+    <div className="flex min-w-[9.25rem] flex-1 flex-col gap-1">
+      <span className="truncate text-sm font-medium" aria-hidden>
         {label}
       </span>
       <div className="flex min-w-0 items-stretch">

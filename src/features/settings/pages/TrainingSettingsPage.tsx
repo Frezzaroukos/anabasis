@@ -2,44 +2,21 @@ import { useTranslation } from 'react-i18next';
 import { updateSettings } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { Card, SectionTitle } from '@/components/ui/Section';
+import { Segmented } from '@/components/ui/segmented';
+import { SwitchRow } from '@/components/ui/switch';
 import { isRestTimerEnabled } from '@/features/workout/restTimer';
+import { cn } from '@/lib/utils';
 import { SettingsHeader } from '../components/SettingsList';
 
-/**
- * Πώς καταγράφεις: μονάδες βάρους + ανάπαυση μεταξύ σετ. Το χρονόμετρο
- * προπόνησης είναι χειροκίνητο (820c2d5). Το rest timer είναι ΠΡΟΑΙΡΕΤΙΚΟ και
- * ΚΛΕΙΣΤΟ εξ ορισμού (απόφαση owner, 5/9) — ο κύριος διακόπτης είναι εδώ· μόνο
- * όταν είναι ανοιχτός εμφανίζονται οι υπο-ρυθμίσεις (διάρκεια/αυτόματο/ήχος).
- */
 const REST_PRESETS = [60, 90, 120, 180, 240, 300] as const;
 
 const fmtRest = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function Toggle({
-  on,
-  label,
-  onClick,
-  t,
-}: {
-  on: boolean;
-  label: string;
-  onClick: () => void;
-  t: (k: string) => string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      aria-label={label}
-      className={`h-11 shrink-0 rounded-md px-4 text-sm font-medium uppercase transition-colors ${
-        on ? 'bg-primary text-primary-foreground' : 'bg-elevated hover:bg-accent'
-      }`}
-    >
-      {on ? t('common.on') : t('common.off')}
-    </button>
-  );
-}
+/**
+ * Πώς καταγράφεις: μονάδες βάρους και ανάπαυση ανάμεσα στα σετ. Το χρονόμετρο
+ * ανάπαυσης είναι κλειστό από την αρχή (απόφαση owner, 5/9)· οι ρυθμίσεις του
+ * φαίνονται μόνο όταν ανοίξει.
+ */
 export function TrainingSettingsPage() {
   const { t } = useTranslation();
   const settings = useAppSettings();
@@ -51,98 +28,71 @@ export function TrainingSettingsPage() {
 
       <Card>
         <SectionTitle>{t('settings.units')}</SectionTitle>
-        <div className="flex gap-2">
-          {(['kg', 'lb'] as const).map((u) => (
-            <button
-              key={u}
-              onClick={() => void updateSettings({ weight_unit: u })}
-              aria-pressed={settings?.weight_unit === u}
-              className={`h-11 rounded-md px-4 text-sm uppercase transition-colors ${
-                settings?.weight_unit === u
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-elevated hover:bg-accent'
-              }`}
-            >
-              {t(`common.${u}`)}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label={t('settings.units')}
+          value={settings?.weight_unit ?? 'kg'}
+          options={[
+            { value: 'kg', label: t('common.kg') },
+            { value: 'lb', label: t('common.lb') },
+          ]}
+          onChange={(weight_unit) => void updateSettings({ weight_unit })}
+          className="max-w-xs"
+        />
       </Card>
 
-      <Card>
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex-1">
-            <SectionTitle className="mb-1">{t('settings.restTimerEnabled')}</SectionTitle>
-            <p className="text-xs text-muted-foreground">{t('settings.restTimerEnabledHint')}</p>
-          </div>
-          <Toggle
-            t={t}
-            on={restEnabled}
-            label={t('settings.restTimerEnabled')}
-            onClick={() => void updateSettings({ rest_timer_enabled: !restEnabled })}
-          />
-        </div>
+      <Card className="space-y-5">
+        <SwitchRow
+          label={t('settings.restTimerEnabled')}
+          hint={t('settings.restTimerEnabledHint')}
+          checked={restEnabled}
+          onChange={(rest_timer_enabled) => void updateSettings({ rest_timer_enabled })}
+        />
         {restEnabled && (
-          <div className="mt-4 border-t border-border pt-4">
-        <SectionTitle>{t('settings.restTimer')}</SectionTitle>
-        <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.restTimer')}>
-          {REST_PRESETS.map((sec) => (
-            <button
-              key={sec}
-              type="button"
-              onClick={() => void updateSettings({ default_rest_timer_seconds: sec })}
-              aria-pressed={settings?.default_rest_timer_seconds === sec}
-              className={`h-11 min-w-14 rounded-md px-3 font-mono text-sm tabular-nums transition-colors ${
-                settings?.default_rest_timer_seconds === sec
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-elevated hover:bg-accent'
-              }`}
-            >
-              {fmtRest(sec)}
-            </button>
-          ))}
-        </div>
-        <div className="mt-4 flex items-start justify-between gap-4">
-          <div className="flex-1">
-            <p className="text-sm font-medium">{t('settings.restAutoStart')}</p>
-            <p className="text-xs text-muted-foreground">{t('settings.restAutoStartHint')}</p>
-          </div>
-          <Toggle
-            t={t}
-            on={!!settings?.auto_start_rest_timer}
-            label={t('settings.restAutoStart')}
-            onClick={() => void updateSettings({ auto_start_rest_timer: !settings?.auto_start_rest_timer })}
-          />
-        </div>
-        <div className="mt-4 flex items-start justify-between gap-4">
-          <div className="flex-1">
-            <p className="text-sm font-medium">{t('settings.restNotify')}</p>
-            <p className="text-xs text-muted-foreground">{t('settings.restNotifyHint')}</p>
-          </div>
-          <Toggle
-            t={t}
-            on={!!settings?.notify_rest_timer}
-            label={t('settings.restNotify')}
-            onClick={() => void updateSettings({ notify_rest_timer: !settings?.notify_rest_timer })}
-          />
-        </div>
-          </div>
+          <>
+            <div className="space-y-2" role="group" aria-label={t('settings.restTimer')}>
+              <p className="text-sm font-medium">{t('settings.restTimer')}</p>
+              <div className="flex flex-wrap gap-2">
+                {REST_PRESETS.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => void updateSettings({ default_rest_timer_seconds: sec })}
+                    aria-pressed={settings?.default_rest_timer_seconds === sec}
+                    className={cn(
+                      'h-11 min-w-14 rounded-md px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+                      settings?.default_rest_timer_seconds === sec
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-elevated hover:bg-accent',
+                    )}
+                  >
+                    {fmtRest(sec)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <SwitchRow
+              label={t('settings.restAutoStart')}
+              hint={t('settings.restAutoStartHint')}
+              checked={!!settings?.auto_start_rest_timer}
+              onChange={(auto_start_rest_timer) => void updateSettings({ auto_start_rest_timer })}
+            />
+            <SwitchRow
+              label={t('settings.restNotify')}
+              hint={t('settings.restNotifyHint')}
+              checked={!!settings?.notify_rest_timer}
+              onChange={(notify_rest_timer) => void updateSettings({ notify_rest_timer })}
+            />
+          </>
         )}
       </Card>
 
       <Card>
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex-1">
-            <SectionTitle className="mb-1">{t('settings.coach.title')}</SectionTitle>
-            <p className="text-xs text-muted-foreground">{t('settings.coach.desc')}</p>
-          </div>
-          <Toggle
-            t={t}
-            on={!!settings?.coach_enabled}
-            label={t('settings.coach.title')}
-            onClick={() => void updateSettings({ coach_enabled: !settings?.coach_enabled })}
-          />
-        </div>
+        <SwitchRow
+          label={t('settings.coach.title')}
+          hint={t('settings.coach.desc')}
+          checked={!!settings?.coach_enabled}
+          onChange={(coach_enabled) => void updateSettings({ coach_enabled })}
+        />
       </Card>
     </div>
   );

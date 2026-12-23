@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import { BackLink } from '@/components/BackLink';
 import { Card } from '@/components/ui/Section';
 
 interface Release {
@@ -23,7 +22,6 @@ export function ChangelogPage() {
   return (
     <div className="space-y-6">
       <header className="space-y-2">
-        <BackLink to="/settings">{t('changelog.back')}</BackLink>
         <h1 className="font-display text-2xl font-semibold tracking-tight">
           {t('changelog.title')}
         </h1>

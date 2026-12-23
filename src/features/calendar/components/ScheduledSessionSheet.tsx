@@ -12,10 +12,14 @@ import {
 } from '@/lib/db/scheduledSessions';
 import { localDay } from '@/lib/db/queries';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { BottomSheet } from '@/components/ui/sheet';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { formatDay } from '@/lib/format';
+
+/** Ένας χρόνος μπροστά. */
+const MAX_WEEKS = 52;
 
 export interface SchedulableProgram {
   id: string;
@@ -65,7 +69,7 @@ export function ScheduledSessionSheet({
   activities,
   onStart,
 }: ScheduledSessionSheetProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [title, setTitle] = useState(session?.title ?? '');
   const [sessionDate, setSessionDate] = useState(session?.date ?? date);
   const [time, setTime] = useState(session?.time ?? '');
@@ -74,7 +78,9 @@ export function ScheduledSessionSheet({
     session?.activity_kind ?? 'strength',
   );
   const [notes, setNotes] = useState(session?.notes ?? '');
-  const [weeks, setWeeks] = useState(1);
+  // Κρατάμε ό,τι γράφεται, ώστε το πεδίο να αδειάζει· ο έλεγχος γίνεται στον αριθμό.
+  const [weeksText, setWeeksText] = useState('1');
+  const weeks = Math.min(MAX_WEEKS, Math.max(1, Math.round(Number(weeksText)) || 1));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -200,55 +206,36 @@ export function ScheduledSessionSheet({
             </p>
           )}
 
-          <label className="block">
-            <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              {t('calendar.sessionTitle')}
-            </span>
+          <Field label={t('calendar.sessionTitle')}>
             <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={t('calendar.sessionTitlePlaceholder')}
-              className="h-11"
               autoFocus
             />
-          </label>
+          </Field>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-                {t('calendar.sessionDate')}
-              </span>
-              <input
+            <Field label={t('calendar.sessionDate')}>
+              <Input
                 type="date"
                 value={sessionDate}
                 onChange={(e) => setSessionDate(e.target.value || date)}
-                aria-label={t('calendar.sessionDate')}
-                className="h-11 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-                {t('calendar.sessionTime')}
-              </span>
-              <input
+            </Field>
+            <Field label={t('calendar.sessionTime')}>
+              <Input
                 type="time"
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
-                aria-label={t('calendar.sessionTime')}
-                className="h-11 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               />
-            </label>
+            </Field>
           </div>
 
-          <label className="block">
-            <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              {t('calendar.sessionProgram')}
-            </span>
-            <select
+          <Field label={t('calendar.sessionProgram')}>
+            <Select
               value={programKey}
               onChange={(e) => onProgramChange(e.target.value)}
-              aria-label={t('calendar.sessionProgram')}
-              className="h-11 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">{t('calendar.sessionNoProgram')}</option>
               {programs.map((program) => (
@@ -265,60 +252,48 @@ export function ScheduledSessionSheet({
                   ))}
                 </optgroup>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
 
           {!programKey && (
-            <label className="block">
-              <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-                {t('calendar.sessionActivity')}
-              </span>
-              <select
+            <Field label={t('calendar.sessionActivity')}>
+              <Select
                 value={activityKind}
                 onChange={(e) => setActivityKind(e.target.value)}
-                aria-label={t('calendar.sessionActivity')}
-                className="h-11 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {activities.map((a) => (
                   <option key={a.key} value={a.key}>
                     {a.label}
                   </option>
                 ))}
-              </select>
-            </label>
+              </Select>
+            </Field>
           )}
 
-          <label className="block">
-            <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              {t('calendar.sessionNotes')}
-            </span>
-            <textarea
+          <Field label={t('calendar.sessionNotes')}>
+            <Textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={t('calendar.sessionNotesPlaceholder')}
               rows={2}
-              className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             />
-          </label>
+          </Field>
 
           {!session && (
-            <label className="block">
-              <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-                {t('calendar.repeatWeeks')}
-              </span>
+            <Field
+              label={t('calendar.repeatWeeks')}
+              hint={t('calendar.repeatWeeksHint', { count: weeks })}
+            >
               <Input
                 type="number"
                 inputMode="numeric"
-                min={1}
-                max={52}
-                value={weeks}
-                onChange={(e) => setWeeks(Math.min(52, Math.max(1, Number(e.target.value) || 1)))}
-                className="h-11 font-mono tabular-nums"
+                value={weeksText}
+                onChange={(e) => setWeeksText(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={() => setWeeksText(String(weeks))}
+                className="font-mono tabular-nums"
               />
-              <span className="mt-1 block text-xs text-muted-foreground">
-                {t('calendar.repeatWeeksHint', { count: weeks })}
-              </span>
-            </label>
+            </Field>
           )}
 
           {session && (
@@ -326,11 +301,7 @@ export function ScheduledSessionSheet({
               {t('calendar.sessionStatusLabel')}:{' '}
               {t(`calendar.status.${session.status}`)}
               {session.status !== 'skipped' && (
-                <span className="ml-2 font-mono text-xs">
-                  {new Date(`${session.date}T12:00:00`).toLocaleDateString(
-                    i18n.resolvedLanguage,
-                  )}
-                </span>
+                <span className="ml-2">{formatDay(session.date)}</span>
               )}
             </p>
           )}

@@ -1,4 +1,4 @@
-import type { Activity, ActivityKind, SetType, WeightUnit } from '@/lib/db/types';
+import type { Activity, ActivityKind, SetEntry, SetType, WeightUnit } from '@/lib/db/types';
 import { formatWeight } from '@/lib/units';
 
 export function formatLoad(
@@ -11,6 +11,27 @@ export function formatLoad(
   }
   if (weightKg != null) return formatWeight(weightKg, unit, { withUnit: false }) + unit;
   return 'BW';
+}
+
+/** Ένα σετ με μια ματιά: «80kg × 5», «BW × 8 + 3 + 2», «BW · 12s», «BW × max». */
+export function formatSet(
+  set: Pick<
+    SetEntry,
+    'weight_kg' | 'bodyweight_kg' | 'reps' | 'rest_pause_reps' | 'hold_seconds' | 'set_type'
+  >,
+  unit: WeightUnit = 'kg',
+): string {
+  const openEnded = set.set_type === 'amrap' && set.reps == null && set.hold_seconds == null;
+  const reps = [set.reps ?? (openEnded ? 'max' : null), ...(set.rest_pause_reps ?? [])].filter(
+    (part) => part != null,
+  );
+  return [
+    formatLoad(set.weight_kg, set.bodyweight_kg, unit),
+    reps.length > 0 && `× ${reps.join(' + ')}`,
+    set.hold_seconds != null && `· ${set.hold_seconds}s`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**

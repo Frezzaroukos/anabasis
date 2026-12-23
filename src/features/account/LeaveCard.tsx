@@ -5,10 +5,10 @@ import { deleteAccount, logout, UnsyncedChangesError } from '@/lib/api/auth';
 import type { Account } from '@/lib/api/types';
 import { downloadMyData } from '@/lib/download';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/Section';
 import { errorText } from './errorText';
-import { Field, FormError } from './fields';
+import { FormError } from './fields';
 
 /** Αποσύνδεση και διαγραφή: και τα δύο αδειάζουν τη συσκευή. */
 export function LeaveCard({ account }: { account: Account }) {

@@ -10,6 +10,7 @@ import { addSet, endWorkout, localDay, startWorkout } from '@/lib/db/queries';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
 import { WorkoutDetailPage } from './WorkoutDetailPage';
 import { ToastProvider } from '@/components/ui/toast';
+import { chooseAction } from '@/test/menu';
 
 beforeAll(async () => {
   if (!i18next.isInitialized) {
@@ -66,7 +67,7 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
     expect(screen.getByText(/80kg × 5/)).toBeTruthy();
 
     // 1. Edit set inline (update reps to 2.5 + add note)
-    fireEvent.click(screen.getByRole('button', { name: en.common.edit }));
+    fireEvent.click(screen.getByRole('button', { name: /^#1 80kg × 5/ }));
     fireEvent.change(screen.getByLabelText(en.workout.reps), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: en.workout.intensityShow }));
     fireEvent.change(screen.getByLabelText(en.workout.setNote), { target: { value: 'paused' } });
@@ -90,8 +91,7 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
     });
 
     // 3. Delete one set inline
-    const deleteBtns = screen.getAllByRole('button', { name: en.common.delete });
-    fireEvent.click(deleteBtns[deleteBtns.length - 1]!);
+    await chooseAction('Set 2: 80kg × 2.5', en.common.delete);
     await waitFor(async () => {
       const live = (await db.sets.where('workout_id').equals(w.id).toArray()).filter(
         (row) => row.deleted_at == null,
@@ -100,26 +100,38 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
     });
   });
 
-  it('κρύβει volume/chevron στο κινητό ώστε το όνομα άσκησης να μη συμπιέζεται', async () => {
+  it('ένα σετ που έσπασε πολλά ρεκόρ γράφει την άσκηση μία φορά', async () => {
+    const first = await startWorkout('strength', '2026-11-11', null, null, 'Upper');
+    await addSet({ workout_id: first.id, exercise_id: bench.id, weight_kg: 80, bodyweight_kg: null, reps: 5, hold_seconds: null });
+    await endWorkout(first.id);
     const w = await startWorkout('strength', '2026-11-18', null, null, 'Upper');
-    await addSet({
-      workout_id: w.id,
-      exercise_id: bench.id,
-      weight_kg: 80,
-      bodyweight_kg: null,
-      reps: 5,
-      hold_seconds: null,
-    });
+    await addSet({ workout_id: w.id, exercise_id: bench.id, weight_kg: 90, bodyweight_kg: null, reps: 6, hold_seconds: null });
     await endWorkout(w.id);
 
     renderDetail(w.id);
-    const link = await screen.findByRole('link', { name: /Bench Press/ });
-    const volume = within(link).getByText('400 kg');
-    expect(volume.className).toContain('hidden');
-    expect(volume.className).toContain('sm:inline');
-    const chevron = link.querySelector('svg');
-    expect(chevron?.getAttribute('class')).toContain('hidden');
-    expect(chevron?.getAttribute('class')).toContain('sm:block');
+    const card = (await screen.findByRole('heading', { name: en.workout.prs })).closest('section')!;
+    expect(within(card).getAllByText('Bench Press')).toHaveLength(1);
+    expect(within(card).getByText(en.history.pr.max_weight).parentElement!.textContent).toContain('90 kg');
+    expect(within(card).getByText(en.history.pr.max_reps).parentElement!.textContent).toContain('6');
+  });
+
+  it('μετά το πρώτο σετ μιας νέας άσκησης η φόρμα μένει ανοιχτή για το δεύτερο', async () => {
+    const w = await startWorkout('strength', '2026-11-18', null, null, 'Upper');
+    await endWorkout(w.id);
+    renderDetail(w.id);
+
+    fireEvent.click(await screen.findByRole('button', { name: en.history.addExercise }));
+    const picker = await screen.findByRole('dialog');
+    fireEvent.click(await within(picker).findByRole('button', { name: /^Bench Press/ }));
+    for (const [index, reps] of ['5', '4'].entries()) {
+      fireEvent.change(await screen.findByLabelText('Weight (kg)'), { target: { value: '80' } });
+      fireEvent.change(screen.getByLabelText(en.workout.reps), { target: { value: reps } });
+      // Όσο αποθηκεύεται το προηγούμενο σετ το κουμπί είναι κλειδωμένο.
+      const addSetButton = screen.getByRole<HTMLButtonElement>('button', { name: en.workout.addSet });
+      await waitFor(() => expect(addSetButton.disabled).toBe(false));
+      fireEvent.click(addSetButton);
+      await screen.findByRole('button', { name: new RegExp(`^#${index + 1} 80kg × ${reps}`) });
+    }
   });
 
   it('undoes a set deletion from the toast', async () => {
@@ -137,7 +149,7 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
     renderDetail(w.id);
     await waitFor(() => expect(screen.getByRole('link', { name: /Bench Press/ })).toBeTruthy());
 
-    fireEvent.click(screen.getByRole('button', { name: en.common.delete }));
+    await chooseAction('Set 1: 80kg × 5', en.common.delete);
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain(en.workout.setDeletedToast));
     await waitFor(async () => expect((await db.sets.get(s.id))!.deleted_at).not.toBeNull());
 
@@ -216,8 +228,10 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
     renderDetail(w.id);
     await waitFor(() => expect(screen.getByRole('link', { name: /Bench Press/ })).toBeTruthy());
 
-    fireEvent.click(screen.getByRole('button', { name: en.workout.removeExercise }));
-    const confirm = await screen.findByRole('dialog');
+    await chooseAction('Bench Press', en.workout.removeExercise);
+    const confirm = await screen.findByRole('dialog', {
+      name: en.workout.removeExerciseConfirmTitle,
+    });
     fireEvent.click(within(confirm).getByRole('button', { name: en.common.delete }));
 
     await waitFor(async () => {
@@ -255,7 +269,7 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
     });
   });
 
-  it('reorders exercises with the move-down button', async () => {
+  it('αλλάζει τη σειρά των ασκήσεων από το μενού μιας άσκησης', async () => {
     const squat = SEED_EXERCISES.find((e) => e.name === 'Back Squat')!;
     const w = await startWorkout('strength', '2026-11-18', null, null, 'Legs');
     await addSet({
@@ -282,7 +296,8 @@ describe('WorkoutDetailPage — inline set & exercise management on past workout
 
     renderDetail(w.id);
     await waitFor(() => expect(screen.getByRole('link', { name: /Bench Press/ })).toBeTruthy());
-    fireEvent.click(screen.getAllByRole('button', { name: en.workout.moveDown })[0]!);
+    await chooseAction('Bench Press', 'Change order');
+    fireEvent.click(await screen.findByRole('button', { name: 'Move Bench Press down' }));
 
     await waitFor(async () => {
       detail = await getWorkoutDetail(w.id);
@@ -301,10 +316,11 @@ describe('WorkoutDetailPage — batch weight, duplicate, date move', () => {
     renderDetail(w.id);
     await waitFor(() => expect(screen.getByRole('link', { name: /Bench Press/ })).toBeTruthy());
 
-    fireEvent.click(screen.getByRole('button', { name: en.history.batchWeight }));
-    const sheet = await screen.findByRole('dialog');
-    const input = within(sheet).getByLabelText(en.history.batchWeightTitle) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '-10' } });
+    await chooseAction('Bench Press', en.history.batchWeightTitle);
+    const sheet = await screen.findByRole('dialog', { name: en.history.batchWeightTitle });
+    fireEvent.click(within(sheet).getByRole('radio', { name: 'Subtract' }));
+    fireEvent.change(within(sheet).getByLabelText('Weight (kg)'), { target: { value: '10' } });
+    expect(within(sheet).getByText('80, 85 → 70, 75 kg')).toBeTruthy();
     fireEvent.click(within(sheet).getByRole('button', { name: en.history.batchWeightApply }));
 
     await waitFor(async () => {

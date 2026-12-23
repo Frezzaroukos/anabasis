@@ -34,6 +34,7 @@ describe('ποια πλάνα προσφέρονται', () => {
     expect(choices()).toEqual(['Choose monthly', 'Choose lifetime']);
     expect(screen.getByText('€40')).toBeTruthy();
     expect(screen.getByText(/Then it goes to €80/)).toBeTruthy();
+    expect(screen.getByText(/^€9/).textContent).toBe('€9 / month');
     // 250 στις 250 δεν είναι είδηση.
     expect(screen.queryByText(/left at this price/)).toBeNull();
   });

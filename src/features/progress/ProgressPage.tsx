@@ -26,6 +26,7 @@ import { CategoryBadge } from '@/components/CategoryBadge';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { ActivityProgress } from './ActivityProgress';
 import { ProgressHistoryTabs } from '@/features/history/components/ProgressHistoryTabs';
+import { formatRecentDay } from '@/lib/format';
 
 // Τα 7 analytics queries διαβάζουν όλα τα σετ. Αν ξεκινήσουν μαζί με τη
 // λίστα ασκήσεων, καθυστερούν το «Last trained». Φορτώνονται αφού η λίστα
@@ -42,7 +43,7 @@ const PROGRESS_METRICS: ChartMetric[] = ['topWeight', 'e1rm', 'reps', 'volume', 
  * όγκος δείχνει φόρτο. Είναι διαφορετικές ερωτήσεις, όχι διαφορετικά styles.
  */
 export function ProgressPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
   const [params, setParams] = useSearchParams();
@@ -102,10 +103,10 @@ export function ProgressPage() {
                       <CategoryIcon category={e.category} />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium">{e.name}</span>
-                        <span className="block text-[11px] text-muted-foreground">
+                        <span className="block text-xs text-muted-foreground">
                           {s?.lastTrainedAt
                             ? t('progress.lastTrained', {
-                                date: new Date(s.lastTrainedAt).toLocaleDateString(i18n.resolvedLanguage),
+                                date: formatRecentDay(s.lastTrainedAt),
                               })
                             : t('progress.never')}
                         </span>

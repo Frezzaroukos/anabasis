@@ -1,4 +1,5 @@
 import type { WeightUnit } from './db/types';
+import { formatNumber } from './number';
 
 /**
  * kg ↔ lb μετατροπές (ορισμός SI, ακριβής): 1 lb = 0.45359237 kg. Το storage
@@ -17,15 +18,18 @@ export function lbToKg(lb: number): number {
 }
 
 /**
- * 'plate' = φορτία (σετ, e1RM, όγκος, δισκάκια) — βήμα 0.5, «plate-realistic»
- * αριθμοί αντί για ψευδο-ακρίβεια από τη μετατροπή kg→lb (π.χ. 220.46226lb).
- * 'body' = σωματικό βάρος — βήμα 0.1, όση ακρίβεια δίνει μια ζυγαριά.
+ * 'load' = ό,τι φόρτωσε ο χρήστης. Σε kg φαίνεται όπως το έγραψε, γιατί πολλά
+ * μηχανήματα γράφουν 6.8 ή 11.3· σε lb το τέταρτο της λίβρας σβήνει το σφάλμα
+ * της αποθήκευσης σε kg.
+ * 'computed' = ό,τι υπολογίσαμε εμείς (e1RM, όγκος): βήμα 0.5, χωρίς ψευδο-ακρίβεια.
+ * 'body' = σωματικό βάρος: βήμα 0.1, όση ακρίβεια δίνει μια ζυγαριά.
  */
-export type WeightGranularity = 'plate' | 'body';
+export type WeightGranularity = 'load' | 'computed' | 'body';
 
-const GRANULARITY_STEP: Record<WeightGranularity, number> = {
-  plate: 0.5,
-  body: 0.1,
+const STEP: Record<WeightGranularity, Record<WeightUnit, number>> = {
+  load: { kg: 0.01, lb: 0.25 },
+  computed: { kg: 0.5, lb: 0.5 },
+  body: { kg: 0.1, lb: 0.1 },
 };
 
 /** Στρογγυλοποίηση σε βήμα + καθάρισμα float noise (π.χ. 0.30000000000000004). */
@@ -41,10 +45,10 @@ function roundToStep(value: number, step: number): number {
 export function toDisplayWeight(
   kg: number,
   unit: WeightUnit,
-  granularity: WeightGranularity = 'plate',
+  granularity: WeightGranularity = 'load',
 ): number {
   const raw = unit === 'lb' ? kgToLb(kg) : kg;
-  return roundToStep(raw, GRANULARITY_STEP[granularity]);
+  return roundToStep(raw, STEP[granularity][unit]);
 }
 
 export interface FormatWeightOptions {
@@ -59,9 +63,9 @@ export function formatWeight(
   unit: WeightUnit,
   opts: FormatWeightOptions = {},
 ): string {
-  const { granularity = 'plate', withUnit = true } = opts;
-  const value = toDisplayWeight(kg, unit, granularity);
-  return withUnit ? `${value} ${unit}` : String(value);
+  const { granularity = 'load', withUnit = true } = opts;
+  const value = formatNumber(toDisplayWeight(kg, unit, granularity));
+  return withUnit ? `${value} ${unit}` : value;
 }
 
 /**
@@ -72,6 +76,20 @@ export function formatWeight(
 export function parseWeightToKg(value: number, unit: WeightUnit): number {
   const kg = unit === 'lb' ? lbToKg(value) : value;
   return Math.round(kg * 100) / 100;
+}
+
+/**
+ * Ό,τι γράφει ένα πεδίο βάρους → kg. Όσο δείχνει ακόμη το βάρος που του δώσαμε
+ * μένουν τα ίδια κιλά· αλλιώς σε lb κάθε αποθήκευση θα τα μετακινούσε λίγο.
+ */
+export function weightFromField(
+  shown: number,
+  unit: WeightUnit,
+  originalKg: number | null | undefined,
+): number {
+  return originalKg != null && shown === toDisplayWeight(originalKg, unit)
+    ? originalKg
+    : parseWeightToKg(shown, unit);
 }
 
 /**
@@ -114,6 +132,6 @@ export function formatLength(
   opts: { withUnit?: boolean } = {},
 ): string {
   const { withUnit = true } = opts;
-  const value = toDisplayLength(cm, unit);
-  return withUnit ? `${value} ${unit}` : String(value);
+  const value = formatNumber(toDisplayLength(cm, unit));
+  return withUnit ? `${value} ${unit}` : value;
 }

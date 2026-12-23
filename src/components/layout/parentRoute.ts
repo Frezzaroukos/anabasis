@@ -23,7 +23,9 @@ const PARENTS: { match: RegExp; parent: ParentRoute }[] = [
   { match: /^\/admin$/, parent: { to: '/settings', labelKey: 'nav.settings' } },
   // Προσβάσιμα μόνο από το hub των Ρυθμίσεων — εκεί ανήκει και το «πίσω».
   { match: /^\/import$/, parent: { to: '/settings', labelKey: 'nav.settings' } },
-  { match: /^\/activities$/, parent: { to: '/settings', labelKey: 'nav.settings' } },
+  { match: /^\/(activities|help|guide|whats-new|feedback)$/, parent: { to: '/settings', labelKey: 'nav.settings' } },
+  { match: /^\/legal\/.+/, parent: { to: '/settings/about', labelKey: 'settings.about' } },
+  { match: /^\/(plans|withdraw)$/, parent: { to: '/settings/account', labelKey: 'account.title' } },
 ];
 
 export function parentRouteOf(pathname: string): ParentRoute | null {

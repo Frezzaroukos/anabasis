@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { Plus, Target, ChevronDown, Archive } from 'lucide-react';
+import { Archive, Plus, Target } from 'lucide-react';
 import {
   deleteGoal,
   getAllGoalProgress,
@@ -14,7 +14,8 @@ import { listTrackers } from '@/lib/db/trackers';
 import type { Goal } from '@/lib/db/types';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { cn } from '@/lib/utils';
+import { ReorderBar } from '@/components/ui/reorder';
+import { moveItem } from '@/lib/utils';
 import { GoalFormSheet } from './components/GoalFormSheet';
 import { GoalRow } from './components/GoalRow';
 import { LoadingState } from '@/components/ui/loading-state';
@@ -33,9 +34,9 @@ export function GoalsPage() {
   const { t } = useTranslation();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Goal | null>(null);
-  const [showIntro, setShowIntro] = useState(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<{ id: string; title: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [reordering, setReordering] = useState(false);
 
   // Φέρνουμε ΚΑΙ τα αρχειοθετημένα (true) μία φορά, ώστε το toggle να μη
   // ξανατρέχει το query.
@@ -58,9 +59,9 @@ export function GoalsPage() {
     const update = () => setScrollMargin(el.offsetTop);
     update();
     window.addEventListener('resize', update);
-    // Το «τι είναι στόχος» intro (showIntro) και τα async φορτωμένα δεδομένα
-    // πάνω από τη λίστα αλλάζουν το offsetTop χωρίς resize ή αλλαγή πλήθους
-    // γραμμών· χωρίς αυτό ο virtualizer κρατά stale margin → κενά/clipping.
+    // Η γραμμή αλλαγής σειράς και τα async φορτωμένα δεδομένα πάνω από τη λίστα
+    // αλλάζουν το offsetTop χωρίς resize ή αλλαγή πλήθους γραμμών· χωρίς αυτό ο
+    // virtualizer κρατά stale margin → κενά/clipping.
     const ro = new ResizeObserver(update);
     ro.observe(document.body);
     return () => {
@@ -88,17 +89,8 @@ export function GoalsPage() {
   const trackerName = (id: string | null | undefined) =>
     id == null ? null : (trackers.find((tr) => tr.id === id)?.name ?? null);
 
-  const move = async (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= progress.length) return;
-    const next = [...progress];
-    const a = next[index];
-    const b = next[target];
-    if (!a || !b) return;
-    next[index] = b;
-    next[target] = a;
-    await reorderGoals(next.map((p) => p.goal.id));
-  };
+  const move = (index: number, delta: -1 | 1) =>
+    void reorderGoals(moveItem(progress, index, delta).map((p) => p.goal.id));
 
   const toggleArchive = async (id: string) => {
     const row = allProgress.find((p) => p.goal.id === id);
@@ -144,24 +136,7 @@ export function GoalsPage() {
         </div>
       ) : (
         <>
-          <button
-            type="button"
-            onClick={() => setShowIntro(!showIntro)}
-            className="flex w-full items-center gap-2 rounded-lg border border-border bg-card p-3 text-left hover:bg-elevated"
-          >
-            <ChevronDown
-              className={cn(
-                'h-4 w-4 shrink-0 transition-transform text-muted-foreground',
-                showIntro ? 'rotate-180' : '',
-              )}
-            />
-            <span className="text-xs font-medium text-muted-foreground">{t('goals.whatIsGoal')}</span>
-          </button>
-          {showIntro && (
-            <div className="rounded-lg border border-border bg-muted/40 p-3">
-              <p className="text-xs leading-relaxed text-muted-foreground">{t('goals.intro')}</p>
-            </div>
-          )}
+          {reordering && <ReorderBar onDone={() => setReordering(false)} />}
           {virtualized ? (
             <div
               ref={virtualListRef}
@@ -189,10 +164,12 @@ export function GoalsPage() {
                       exerciseName={exerciseName}
                       skillName={skillName}
                       trackerName={trackerName}
-                      onMove={(i, delta) => void move(i, delta)}
+                      reordering={reordering}
+                      onMove={move}
+                      onReorder={() => setReordering(true)}
                       onEdit={openEdit}
                       onArchive={(id) => void toggleArchive(id)}
-                      onDelete={(id) => setDeleteId(id)}
+                      onDelete={(id, title) => setToDelete({ id, title })}
                     />
                   </div>
                 );
@@ -210,10 +187,12 @@ export function GoalsPage() {
                   exerciseName={exerciseName}
                   skillName={skillName}
                   trackerName={trackerName}
-                  onMove={(i, delta) => void move(i, delta)}
+                  reordering={reordering}
+                  onMove={move}
+                  onReorder={() => setReordering(true)}
                   onEdit={openEdit}
                   onArchive={(id) => void toggleArchive(id)}
-                  onDelete={(id) => setDeleteId(id)}
+                  onDelete={(id, title) => setToDelete({ id, title })}
                 />
               ))}
             </ul>
@@ -235,17 +214,17 @@ export function GoalsPage() {
       )}
 
       <ConfirmDialog
-        open={deleteId != null}
-        title={t('goals.deleteConfirmTitle')}
+        open={toDelete != null}
+        title={t('common.deleteNamed', { name: toDelete?.title })}
         description={t('goals.deleteConfirmDesc')}
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}
         destructive
         onConfirm={() => {
-          if (deleteId) void deleteGoal(deleteId);
-          setDeleteId(null);
+          if (toDelete) void deleteGoal(toDelete.id);
+          setToDelete(null);
         }}
-        onCancel={() => setDeleteId(null)}
+        onCancel={() => setToDelete(null)}
       />
 
       <GoalFormSheet open={formOpen} onClose={() => setFormOpen(false)} goal={editing} />

@@ -5,14 +5,14 @@ import { useAccount } from '@/lib/api/session';
 import { getCurrentProfile, renameProfile } from '@/lib/db/queries';
 import { syncNow, useSyncStatus } from '@/lib/sync';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { CrossLink, SettingsHeader } from '@/features/settings/components/SettingsList';
 import { DevicesCard } from './DevicesCard';
-import { Field } from './fields';
 import { LeaveCard } from './LeaveCard';
 import { PasswordCard } from './PasswordCard';
 import { PlanCard } from './PlanCard';
+import { formatMoment } from '@/lib/format';
 
 export function AccountPage() {
   const { t } = useTranslation();
@@ -76,7 +76,7 @@ function NameCard() {
 }
 
 function SyncCard() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const sync = useSyncStatus();
   return (
     <Card>
@@ -87,10 +87,7 @@ function SyncCard() {
           {sync.lastSyncAt && (
             <span className="block text-xs text-muted-foreground">
               {t('account.syncedAt', {
-                date: new Date(sync.lastSyncAt).toLocaleString(i18n.resolvedLanguage, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                }),
+                date: formatMoment(sync.lastSyncAt),
               })}
             </span>
           )}

@@ -16,6 +16,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
 import { getVolumeTrend, getAllSkillProgress } from '@/lib/db/queries';
 import { getAllGoalProgress } from '@/lib/db/goals';
+import { getWorkoutStarts } from '@/lib/db/workoutDates';
 import {
   buildLastPerformance,
   detectDeloadRisk,
@@ -52,13 +53,14 @@ export function useCoachData(enabled: boolean): CoachData {
       if (!enabled) return null;
 
       const cutoff = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString();
+      const starts = await getWorkoutStarts();
       const recentSets = await db.sets
         .filter(
           (s) =>
             s.deleted_at == null &&
             !s.is_warmup &&
             s.set_type !== 'warmup' &&
-            s.created_at >= cutoff,
+            (starts.get(s.workout_id) ?? '') >= cutoff,
         )
         .toArray();
       const exercises = await db.exercises.toArray();
@@ -68,7 +70,11 @@ export function useCoachData(enabled: boolean): CoachData {
       const lastByEx = new Map<string, (typeof recentSets)[number]>();
       for (const s of recentSets) {
         const cur = lastByEx.get(s.exercise_id);
-        if (!cur || s.created_at > cur.created_at) lastByEx.set(s.exercise_id, s);
+        const order =
+          cur &&
+          (starts.get(s.workout_id)!.localeCompare(starts.get(cur.workout_id)!) ||
+            s.created_at.localeCompare(cur.created_at));
+        if (order == null || order > 0) lastByEx.set(s.exercise_id, s);
       }
 
       const lastPerfByExercise = new Map<string, LastExercisePerformance>();

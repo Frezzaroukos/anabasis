@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ToastContext, type ToastOptions } from './toast-context';
+import { useTranslation } from 'react-i18next';
+import { X } from 'lucide-react';
 
 /**
  * Ένα ελάχιστο toast με ΠΡΟΑΙΡΕΤΙΚΗ ενέργεια («Αναίρεση»).
@@ -15,6 +17,7 @@ interface ToastState extends ToastOptions {
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const [toast, setToast] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextId = useRef(0);
@@ -54,8 +57,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role="status"
             aria-live="polite"
           >
-            <div className="pointer-events-auto flex w-full max-w-md animate-in items-center gap-3 rounded-xl border border-border/60 bg-elevated px-4 py-3 shadow-elevated-lg fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
-              <span className="min-w-0 flex-1 text-sm">{toast.message}</span>
+            <div className="pointer-events-auto flex w-full max-w-md animate-in items-center gap-3 rounded-xl border border-border/60 bg-elevated py-1.5 pl-4 pr-3 shadow-elevated-lg fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
+              <span className="min-w-0 flex-1 py-1.5 text-sm">{toast.message}</span>
               {toast.actionLabel && toast.onAction && (
                 <button
                   type="button"
@@ -63,7 +66,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     toast.onAction?.();
                     dismiss();
                   }}
-                  className="shrink-0 rounded-md px-2 py-1 text-sm font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="shrink-0 rounded-md px-3 py-1 text-sm font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring tap:min-h-11"
                 >
                   {toast.actionLabel}
                 </button>
@@ -71,10 +74,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={dismiss}
-                aria-label="Dismiss"
-                className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                aria-label={t('common.close')}
+                className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring tap:h-11 tap:w-11"
               >
-                ✕
+                <X className="h-4 w-4" aria-hidden />
               </button>
             </div>
           </div>,

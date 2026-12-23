@@ -43,6 +43,7 @@
  */
 @layer base {
   :root {
+    color-scheme: light;
     --background: 0 0% 99%;
     --foreground: 240 7% 12%;
 
@@ -87,6 +88,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     /*
      * «Night» — #101013 βάση / #1C1C21 κάρτες / #26262C elevated. Καθαρός
      * γραφίτης, ελάχιστα βιολετί. Το violet primary + το πορτοκαλί PR είναι
@@ -176,6 +178,16 @@
  * Χρήση με `tap:hit-area` ώστε το desktop (ποντίκι) να μένει ακριβές. Μόνο
  * όπου υπάρχει απόσταση από τα γειτονικά — αλλιώς ο ένας στόχος «τρώει» τον άλλο.
  */
+/* Δικό μας βελάκι στα <select>: με το βελάκι του browser το WebKit έκοβε το κάτω
+   μέρος των γραμμάτων, και η όψη άλλαζε από συσκευή σε συσκευή. */
+@utility select-chevron {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b8a94' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem;
+}
+
 @utility hit-area {
   position: relative;
   &::after {

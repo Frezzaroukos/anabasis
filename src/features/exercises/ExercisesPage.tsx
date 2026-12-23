@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useMemo, useState, type ComponentProps } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, ArchiveRestore, Dumbbell, Pencil, Plus, Search, Sparkles, Trophy } from 'lucide-react';
@@ -17,23 +17,26 @@ import type { Exercise } from '@/lib/db/types';
 import { BUILTIN_SKILL_CATEGORIES } from '@/lib/db/types';
 import { getCurrentUserId } from '@/lib/db/session';
 import { nameMatches } from '@/lib/domain/exerciseNames';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingState } from '@/components/ui/loading-state';
 import { CategoryIcon } from '@/components/CategoryIcon';
-import { Input } from '@/components/ui/input';
+import { Input, Select } from '@/components/ui/input';
 import { SkillCreateForm } from '@/features/skills/components/SkillCreateForm';
 import { SkillRow } from '@/features/skills/components/SkillRow';
 import { ExerciseFormSheet } from './components/ExerciseFormSheet';
 import { DuplicateSuggestions } from './components/DuplicateSuggestions';
 import {
-  groupLibraryByCategory,
-  matchesLibraryFilter,
-  matchesExerciseFilters,
-  normalizeSkillCategory,
-  sortExercises,
+  LIBRARY_SORTS,
+  LIBRARY_VIEWS,
+  arrangeLibrary,
+  inLibraryView,
+  libraryCategory,
+  type LibraryItem,
+  type LibrarySort,
+  type LibraryView,
 } from './utils';
-import type { LibraryFilter, LibrarySort, UsageFilter } from './utils';
 import { cn } from '@/lib/utils';
 
 /**
@@ -62,9 +65,8 @@ export function ExercisesPage() {
     new Map<string, { total: number; done: number }>(),
   );
 
-  const [filter, setFilter] = useState<LibraryFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [usageFilter, setUsageFilter] = useState<UsageFilter>('any');
+  const [view, setView] = useState<LibraryView>('all');
+  const [category, setCategory] = useState('');
   const [sort, setSort] = useState<LibrarySort>('name');
   const [query, setQuery] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -72,43 +74,33 @@ export function ExercisesPage() {
   const [creatingSkill, setCreatingSkill] = useState(false);
   const [savedExerciseId, setSavedExerciseId] = useState<string | null>(null);
 
-  const currentUserId = getCurrentUserId();
+  const userId = getCurrentUserId();
   const q = query.trim();
 
-  const filteredExercises = useMemo(() => {
-    const matched = allExercises.filter(
-      (ex) =>
-        matchesExerciseFilters(ex, {
-          source: filter,
-          category: categoryFilter,
-          usage: usageFilter,
-          setCountOf: (id) => summaries.get(id)?.setCount ?? 0,
-        }, currentUserId) &&
-        nameMatches(ex.name, q),
-    );
-    return sortExercises(matched, sort, (id) => summaries.get(id));
-  }, [allExercises, filter, categoryFilter, usageFilter, sort, summaries, q, currentUserId]);
-  const filteredSkills = useMemo(
-    () =>
-      skills.filter(
-        (s) =>
-          matchesLibraryFilter(s, filter, currentUserId) &&
-          nameMatches(s.name, q),
-      ),
-    [skills, filter, q, currentUserId],
+  const library = useMemo<LibraryItem[]>(
+    () => [
+      ...allExercises.map((exercise) => ({ kind: 'exercise' as const, exercise })),
+      ...skills.map((skill) => ({ kind: 'skill' as const, skill })),
+    ],
+    [allExercises, skills],
   );
+  const categories = useMemo(() => [...new Set(library.map(libraryCategory))].sort(), [library]);
 
-  // Union: builtin categories + οποιαδήποτε δική σου (exercise ή normalized skill).
-  const categories = useMemo(() => {
-    const set = new Set(exerciseCategories);
-    for (const s of skills) set.add(normalizeSkillCategory(s.category));
-    return [...set].sort();
-  }, [exerciseCategories, skills]);
-
-  const groups = useMemo(
-    () => groupLibraryByCategory(filteredExercises, filteredSkills, categories),
-    [filteredExercises, filteredSkills, categories],
-  );
+  const groups = useMemo(() => {
+    const shown = library.filter((item) => {
+      const row = item.kind === 'exercise' ? item.exercise : item.skill;
+      const used =
+        item.kind === 'exercise'
+          ? (summaries.get(row.id)?.setCount ?? 0) > 0
+          : (stepStats.get(row.id)?.done ?? 0) > 0;
+      return (
+        inLibraryView(row, view, { userId, used }) &&
+        (category === '' || libraryCategory(item) === category) &&
+        nameMatches(row.name, q)
+      );
+    });
+    return arrangeLibrary(shown, sort, (id) => summaries.get(id));
+  }, [library, summaries, stepStats, view, category, sort, userId, q]);
 
   const skillCategorySuggestions = useMemo(() => {
     const set = new Set<string>(BUILTIN_SKILL_CATEGORIES);
@@ -186,82 +178,49 @@ export function ExercisesPage() {
         />
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {(['all', 'mine', 'archived'] as const).map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            className={cn(
-              'rounded-md border border-border px-3 py-1.5 text-sm ring-offset-background transition-all duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 tap:inline-flex tap:min-h-11 tap:min-w-11 tap:items-center tap:justify-center',
-              filter === f
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'hover:bg-accent',
-            )}
-          >
-            {t(`exercises.filter.${f}`)}
-          </button>
-        ))}
-      </div>
-
-      {/* Φίλτρα + ταξινόμηση — χρήση (όλες/χρησιμοποιημένες/αχρησιμοποίητες),
-          κατηγορία, σειρά. Δύο γραμμές σε στενή οθόνη, μία σε φαρδιά. */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2">
-          {(['any', 'used', 'unused'] as const).map((u) => (
-            <button
-              key={u}
-              type="button"
-              onClick={() => setUsageFilter(u)}
-              aria-pressed={usageFilter === u}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-medium tap:min-h-11 ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                usageFilter === u
-                  ? 'bg-primary/10 text-primary'
-                  : 'bg-elevated text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {t(`exercises.usage.${u}`)}
-            </button>
+      <div className="grid grid-cols-3 gap-2">
+        <Filter
+          label={t('exercises.show')}
+          value={view}
+          onChange={(e) => setView(e.target.value as LibraryView)}
+        >
+          {LIBRARY_VIEWS.map((v) => (
+            <option key={v} value={v}>
+              {t(`exercises.view.${v}`)}
+            </option>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="sr-only">{t('exercises.categoryFilter')}</span>
-            <select
-              value={categoryFilter ?? ''}
-              onChange={(e) => setCategoryFilter(e.target.value || null)}
-              aria-label={t('exercises.categoryFilter')}
-              className="h-9 rounded-md border border-border/70 bg-elevated px-2 text-xs tap:h-11 text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <option value="">{t('exercises.allCategories')}</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="sr-only">{t('exercises.sort.label')}</span>
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as LibrarySort)}
-              aria-label={t('exercises.sort.label')}
-              className="h-9 rounded-md border border-border/70 bg-elevated px-2 text-xs tap:h-11 text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <option value="name">{t('exercises.sort.name')}</option>
-              <option value="recent">{t('exercises.sort.recent')}</option>
-              <option value="frequency">{t('exercises.sort.frequency')}</option>
-            </select>
-          </label>
-        </div>
+        </Filter>
+        <Filter
+          label={t('exercises.form.category')}
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          <option value="">{t('exercises.view.all')}</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>
+              {t(`workout.category.${c}`, { defaultValue: c })}
+            </option>
+          ))}
+        </Filter>
+        <Filter
+          label={t('exercises.sort.label')}
+          value={sort}
+          onChange={(e) => setSort(e.target.value as LibrarySort)}
+        >
+          {LIBRARY_SORTS.map((key) => (
+            <option key={key} value={key}>
+              {t(`exercises.sort.${key}`)}
+            </option>
+          ))}
+        </Filter>
       </div>
 
       {groups.length === 0 ? (
         <EmptyState
           icon={Dumbbell}
-          title={filter === 'archived' ? t('exercises.emptyArchived') : t('exercises.empty')}
+          title={t(view === 'archived' ? 'exercises.emptyArchived' : 'exercises.empty')}
           action={
-            filter !== 'archived' && (
+            view !== 'archived' && (
               <Button size="sm" onClick={openCreate}>
                 <Plus className="h-4 w-4" />
                 {t('exercises.new')}
@@ -271,14 +230,13 @@ export function ExercisesPage() {
         />
       ) : (
         <div className="space-y-2">
-          {groups.map(({ category, items }) => (
-            <section key={category}>
-              {/* h2: άμεσο υπο-section του h1 «Exercises» — χωρίς skip επιπέδου
-                  (WCAG heading-order)· η εμφάνιση έρχεται από τις κλάσεις, όχι
-                  από το tag, άρα καμία οπτική αλλαγή. */}
-              <h2 className="px-1 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                {category}
-              </h2>
+          {groups.map(({ category: heading, items }) => (
+            <section key={heading ?? 'all'}>
+              {heading != null && (
+                <h2 className="px-1 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  {t(`workout.category.${heading}`, { defaultValue: heading })}
+                </h2>
+              )}
               <ul className="divide-y divide-border/60 rounded-lg bg-card">
                 {items.map((item) =>
                   item.kind === 'skill' ? (
@@ -298,7 +256,6 @@ export function ExercisesPage() {
                       exercise={item.exercise}
                       summary={summaries.get(item.exercise.id)}
                       highlighted={savedExerciseId === item.exercise.id}
-                      onOpen={() => navigate(`/exercises/${item.exercise.id}`)}
                       onEdit={() => openEdit(item.exercise)}
                     />
                   ),
@@ -316,7 +273,8 @@ export function ExercisesPage() {
         categorySuggestions={exerciseCategories}
         onSaved={(ex) => {
           setQuery('');
-          setFilter('all');
+          setView('all');
+          setCategory('');
           setSavedExerciseId(ex.id);
         }}
       />
@@ -324,73 +282,73 @@ export function ExercisesPage() {
   );
 }
 
-interface ExerciseRowProps {
-  exercise: Exercise;
-  summary: { lastTrainedAt: string | null; hasPR: boolean; setCount: number } | undefined;
-  highlighted?: boolean;
-  onOpen: () => void;
-  onEdit: () => void;
+function Filter({ label, ...select }: ComponentProps<typeof Select> & { label: string }) {
+  return (
+    <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
+      <span className="block truncate">{label}</span>
+      <Select aria-label={label} {...select} />
+    </label>
+  );
 }
 
-/**
- * Η γραμμή πλέον ανοίγει την πρόοδο (chart) στο tap — η επεξεργασία μετακόμισε
- * σε ξεχωριστό pencil, ίδιο μοτίβο με το skill archive-icon δίπλα στο row link.
- */
-function ExerciseRow({ exercise, summary, highlighted, onOpen, onEdit }: ExerciseRowProps) {
+/** Το όνομα ανοίγει την πρόοδο της άσκησης· επεξεργασία και αρχείο στο «⋯». */
+function ExerciseRow({
+  exercise,
+  summary,
+  highlighted,
+  onEdit,
+}: {
+  exercise: Exercise;
+  summary: { hasPR: boolean; setCount: number } | undefined;
+  highlighted: boolean;
+  onEdit: () => void;
+}) {
   const { t } = useTranslation();
+  const setCount = summary?.setCount ?? 0;
+  const details = [
+    exercise.user_id !== null && t('exercises.custom'),
+    t(`exercises.movementType.${exercise.movement_type}`),
+    ...exercise.equipment,
+    setCount > 0 && t('exercises.usageCount', { count: setCount }),
+  ].filter(Boolean);
 
   return (
-    <li className={cn('flex items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated', exercise.is_archived && 'opacity-60', highlighted && 'bg-primary/5')}>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="min-w-0 flex-1 rounded-sm text-left tap:min-h-11 ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+    <li
+      className={cn(
+        'flex items-center gap-1 py-1.5 pl-4 pr-1.5 transition-colors hover:bg-elevated',
+        exercise.is_archived && 'opacity-60',
+        highlighted && 'bg-primary/5',
+      )}
+    >
+      <Link
+        to={`/exercises/${exercise.id}`}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <p className="flex items-center gap-2 text-sm font-medium">
-          <CategoryIcon category={exercise.category} />
-          {exercise.name}
-          {summary?.hasPR && (
-            <Trophy className="h-3.5 w-3.5 shrink-0 text-gold-strong" aria-hidden />
-          )}
-          {exercise.user_id === null ? (
-            <span className="rounded bg-muted px-1.5 py-0.5 text-xs uppercase text-muted-foreground">
-              {t('exercises.builtin')}
-            </span>
-          ) : (
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs uppercase text-primary">
-              {t('exercises.custom')}
-            </span>
-          )}
-        </p>
-        <p className="truncate text-xs text-muted-foreground">
-          {t(`exercises.movementType.${exercise.movement_type}`)}
-          {exercise.equipment.length > 0 && ` · ${exercise.equipment.join(', ')}`}
-          {summary != null && summary.setCount > 0 && (
-            <>
-              {' · '}
-              <span className="font-mono tabular-nums">
-                {t('exercises.usageCount', { count: summary.setCount })}
-              </span>
-            </>
-          )}
-        </p>
-      </button>
-      <button
-        type="button"
-        onClick={onEdit}
-        aria-label={t('exercises.editTitle')}
-        className="shrink-0 rounded-md p-2 text-muted-foreground tap:p-3.5 ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        <Pencil className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => void setExerciseArchived(exercise.id, !exercise.is_archived)}
-        aria-label={t(exercise.is_archived ? 'exercises.unarchive' : 'exercises.archive')}
-        className="shrink-0 rounded-md p-2 text-muted-foreground tap:p-3.5 ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        {exercise.is_archived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
-      </button>
+        <CategoryIcon category={exercise.category} />
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-sm font-medium">
+            {exercise.name}
+            {summary?.hasPR && (
+              <Trophy
+                className="ml-1.5 inline h-3.5 w-3.5 align-[-0.15em] text-gold-strong"
+                aria-hidden
+              />
+            )}
+          </span>
+          <span className="block text-xs text-muted-foreground">{details.join(' · ')}</span>
+        </span>
+      </Link>
+      <ActionMenu
+        name={exercise.name}
+        actions={[
+          { label: t('exercises.editTitle'), Icon: Pencil, onSelect: onEdit },
+          {
+            label: t(exercise.is_archived ? 'exercises.unarchive' : 'exercises.archive'),
+            Icon: exercise.is_archived ? ArchiveRestore : Archive,
+            onSelect: () => void setExerciseArchived(exercise.id, !exercise.is_archived),
+          },
+        ]}
+      />
     </li>
   );
 }

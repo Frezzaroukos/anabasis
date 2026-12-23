@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Trash2, Unlink } from 'lucide-react';
 import { updateProgramExercise } from '@/lib/db/queries';
 import type { Exercise, ProgramExercise, SetType } from '@/lib/db/types';
 import { useAppSettings } from '@/hooks/useAppSettings';
-import { parseWeightToKg, toDisplayWeight } from '@/lib/units';
-import { cn } from '@/lib/utils';
-import { Input } from '@/components/ui/input';
+import { toDisplayWeight, weightFromField } from '@/lib/units';
+import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
+import { Field, Input, Select } from '@/components/ui/input';
 
 /**
  * Program-builder-only set types. Dropset and superset are excluded here
@@ -14,21 +13,12 @@ import { Input } from '@/components/ui/input';
  * "Link with previous" to group exercises via group_key, not set_type.
  * For single-exercise modifiers, we show: normal, warmup, rest_pause, amrap, failure.
  */
-const SET_TYPES: SetType[] = [
-  'normal',
-  'warmup',
-  'rest_pause',
-  'amrap',
-  'failure',
-];
+const SET_TYPES: SetType[] = ['normal', 'warmup', 'rest_pause', 'amrap', 'failure'];
 
 interface ProgramExerciseRowProps {
   item: ProgramExercise;
   exercise: Exercise;
-  /** Δείχνει το κουμπί «αποσύνδεση από την αλυσίδα» — μόνο για γραμμές μέσα σε group. */
-  showUnlink: boolean;
-  onUnlink: () => void;
-  onDelete: () => void;
+  actions: MenuAction[];
 }
 
 /**
@@ -36,13 +26,7 @@ interface ProgramExerciseRowProps {
  * — τα components ΔΕΝ αγγίζουν το db απευθείας. Τα αριθμητικά committάρονται
  * onBlur (όχι σε κάθε keystroke) για να μη γράφουμε στη Dexie συνέχεια.
  */
-export function ProgramExerciseRow({
-  item,
-  exercise,
-  showUnlink,
-  onUnlink,
-  onDelete,
-}: ProgramExerciseRowProps) {
+export function ProgramExerciseRow({ item, exercise, actions }: ProgramExerciseRowProps) {
   const { t } = useTranslation();
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
@@ -68,7 +52,8 @@ export function ProgramExerciseRow({
     const trimmed = raw.trim();
     const n = trimmed === '' ? null : Number(trimmed);
     void updateProgramExercise(item.id, {
-      target_weight_kg: n != null && Number.isFinite(n) ? parseWeightToKg(n, unit) : null,
+      target_weight_kg:
+        n != null && Number.isFinite(n) ? weightFromField(n, unit, item.target_weight_kg) : null,
     });
   };
   const commitNotes = (raw: string) => {
@@ -77,35 +62,13 @@ export function ProgramExerciseRow({
 
   return (
     <div className="space-y-2 p-3">
-      <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 flex-1 truncate text-sm font-medium">{exercise.name}</p>
-        <div className="flex shrink-0 items-center gap-1">
-          {showUnlink && (
-            <button
-              type="button"
-              onClick={onUnlink}
-              aria-label={t('programs.unlink')}
-              className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <Unlink className="h-4 w-4" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onDelete}
-            aria-label={t('common.delete')}
-            className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-destructive hover:text-destructive-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="min-w-0 break-words text-sm font-medium">{exercise.name}</h3>
+        <ActionMenu name={exercise.name} actions={actions} className="-my-1 -mr-1" />
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('programs.targetSets')}
-          </span>
+      <div className="grid grid-cols-[1fr_1.3fr_1fr] gap-2">
+        <Field label={t('programs.targetSets')}>
           <Input
             inputMode="numeric"
             type="number"
@@ -115,15 +78,11 @@ export function ProgramExerciseRow({
             onChange={(e) => setSets(e.target.value)}
             onBlur={() => commitInt(sets, 'target_sets')}
             className="font-mono tabular-nums"
-            aria-label={t('programs.targetSets')}
           />
-        </label>
+        </Field>
 
         {showHold ? (
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('programs.targetHold')}
-            </span>
+          <Field label={t('programs.targetHold')}>
             <Input
               inputMode="numeric"
               type="number"
@@ -133,14 +92,10 @@ export function ProgramExerciseRow({
               onChange={(e) => setHold(e.target.value)}
               onBlur={() => commitInt(hold, 'target_hold_seconds')}
               className="font-mono tabular-nums"
-              aria-label={t('programs.targetHold')}
             />
-          </label>
+          </Field>
         ) : (
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('programs.targetReps')}
-            </span>
+          <Field label={t('programs.targetReps')}>
             <Input
               inputMode="numeric"
               type="number"
@@ -150,16 +105,12 @@ export function ProgramExerciseRow({
               onChange={(e) => setReps(e.target.value)}
               onBlur={() => commitInt(reps, 'target_reps')}
               className="font-mono tabular-nums"
-              aria-label={t('programs.targetReps')}
             />
-          </label>
+          </Field>
         )}
 
         {showWeight ? (
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('common.weight')} ({t(`common.${unit}`)})
-            </span>
+          <Field label={`${t('common.weight')} (${t(`common.${unit}`)})`}>
             <Input
               inputMode="decimal"
               type="number"
@@ -169,40 +120,36 @@ export function ProgramExerciseRow({
               onChange={(e) => setWeight(e.target.value)}
               onBlur={() => commitWeight(weight)}
               className="font-mono tabular-nums"
-              aria-label={`${t('common.weight')} (${t(`common.${unit}`)})`}
             />
-          </label>
+          </Field>
         ) : (
           <div />
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {SET_TYPES.map((st) => (
-          <button
-            key={st}
-            type="button"
-            onClick={() => void updateProgramExercise(item.id, { set_type: st })}
-            aria-pressed={item.set_type === st}
-            className={cn(
-              'h-10 rounded-md px-3 text-xs ring-offset-background transition-all duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-              item.set_type === st
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-            )}
-          >
-            {t(`setType.${st}`)}
-          </button>
-        ))}
+      <div className="grid gap-2 min-[400px]:grid-cols-[2fr_3fr]">
+        <Select
+          value={item.set_type}
+          onChange={(e) =>
+            void updateProgramExercise(item.id, { set_type: e.target.value as SetType })
+          }
+          aria-label={t('programs.setTypeLabel')}
+        >
+          {/* Ό,τι τύπος είναι ήδη αποθηκευμένος μένει ορατός, κι ας μην προσφέρεται πια. */}
+          {[...new Set([...SET_TYPES, item.set_type])].map((type) => (
+            <option key={type} value={type}>
+              {t(`setType.${type}`)}
+            </option>
+          ))}
+        </Select>
+        <Input
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          onBlur={() => commitNotes(notes)}
+          placeholder={t('programs.notesPlaceholder')}
+          aria-label={t('programs.notes')}
+        />
       </div>
-
-      <Input
-        value={notes}
-        onChange={(e) => setNotes(e.target.value)}
-        onBlur={() => commitNotes(notes)}
-        placeholder={t('programs.notesPlaceholder')}
-        aria-label={t('programs.notes')}
-      />
     </div>
   );
 }

@@ -50,22 +50,27 @@ describe('AddSetInline — hold vs reps flow', () => {
     expect(document.getElementById(errId!)?.textContent).toBe(en.workout.invalidWeight);
   });
 
-  it('accepts half/partial repetitions like 2.5 and rejects zero, negative, or >2-decimal reps', () => {
+  it('accepts half/partial repetitions like 2.5 and rejects zero or >2-decimal reps', () => {
     const onSave = vi.fn();
     render(wrap(<AddSetInline weighted={false} onSave={onSave} />));
 
-    // Negative cases: 0, negative, >2 decimals rejected
-    for (const bad of ['0', '-1', '2.555']) {
+    for (const bad of ['0', '2.555']) {
       fireEvent.change(screen.getByLabelText(REPS_LABEL), { target: { value: bad } });
       fireEvent.keyDown(screen.getByLabelText(REPS_LABEL), { key: 'Enter' });
       expect(onSave).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: SAVE })).toHaveProperty('disabled', true);
     }
 
-    // Positive case: 2.5 half-reps accepted
     fireEvent.change(screen.getByLabelText(REPS_LABEL), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
     expect(onSave).toHaveBeenCalledWith(null, 2.5, null, expect.anything(), []);
+  });
+
+  it('το «−» δεν μπαίνει καν στο πεδίο', () => {
+    render(wrap(<AddSetInline weighted={false} onSave={vi.fn()} />));
+    const reps = screen.getByLabelText<HTMLInputElement>(REPS_LABEL);
+    fireEvent.change(reps, { target: { value: '-5' } });
+    expect(reps.value).toBe('5');
   });
 
   it('allows AMRAP sets without numeric reps and passes per-set notes through intensity', () => {
@@ -93,7 +98,7 @@ describe('AddSetInline — hold vs reps flow', () => {
     );
   });
 
-  it.each([['11', '0'], ['0', '0'], ['8', '-1'], ['8', '1.5']])('rejects invalid intensity RPE=%s, RIR=%s', (rpe, rir) => {
+  it.each([['11', '0'], ['0', '0'], ['8', '1.5']])('rejects invalid intensity RPE=%s, RIR=%s', (rpe, rir) => {
     const onSave = vi.fn();
     render(wrap(<AddSetInline weighted={false} initialReps={8} onSave={onSave} />));
     fireEvent.click(screen.getByRole('button', { name: en.workout.intensityShow }));
@@ -368,6 +373,35 @@ describe('AddSetInline — focus after save on touch screens', () => {
     render(wrap(<AddSetInline weighted={false} initialReps={8} onSave={() => {}} />));
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(REPS_LABEL)));
+    vi.unstubAllGlobals();
+  });
+
+  it('η φόρμα ξεκλειδώνει και παίρνει focus μαζί, όχι ένα καρέ αργότερα', async () => {
+    setPointer(false);
+    // Με καρέ που δεν έρχεται ποτέ, το focus πρέπει να έχει ήδη γίνει.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+    try {
+      let finish = () => {};
+      const saving = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      render(wrap(<AddSetInline weighted initialWeight={40} initialReps={5} onSave={() => saving} />));
+      const fields = screen.getByRole('group');
+      const weight = screen.getByLabelText<HTMLInputElement>('Weight (kg)');
+      fireEvent.click(screen.getByRole('button', { name: SAVE }));
+      expect(fields.getAttribute('aria-busy')).toBe('true');
+
+      await act(async () => finish());
+      expect(fields.getAttribute('aria-busy')).toBe('false');
+      expect(document.activeElement).toBe(screen.getByLabelText(REPS_LABEL));
+
+      weight.focus();
+      fireEvent.change(weight, { target: { value: '45' } });
+      expect(document.activeElement).toBe(weight);
+      expect(weight.value).toBe('45');
+    } finally {
+      frame.mockRestore();
+    }
     vi.unstubAllGlobals();
   });
 });

@@ -12,11 +12,15 @@ import type { WeightUnit } from '@/lib/db/types';
 import {
   ACTIVE_DOT,
   CHART_GRID,
+  CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
   CHART_TICK,
   TOOLTIP_STYLE,
 } from '@/components/charts/chartTheme';
+import { dateAxis } from '@/components/charts/timeRange';
+import { formatDay } from '@/lib/format';
+import { formatNumber } from '@/lib/number';
 
 export type BodyTrendVariant = 'weight' | 'bodyFat' | 'steps' | 'measurement';
 
@@ -31,18 +35,15 @@ export type BodyTrendVariant = 'weight' | 'bodyFat' | 'steps' | 'measurement';
 export default function BodyTrendChart({
   variant,
   data,
-  days,
   unit,
   measurement,
 }: {
   variant: BodyTrendVariant;
   data: Array<Record<string, unknown>>;
-  days: number;
   unit: WeightUnit;
   measurement?: { dataKey: string; label: string; unitLabel: string };
 }) {
   const { t } = useTranslation();
-  const interval = Math.max(1, Math.floor(days / 6));
 
   const config = variant === 'measurement'
     ? {
@@ -82,7 +83,7 @@ export default function BodyTrendChart({
       marginLeft: -6,
       yDomain: [0, 'dataMax + 500'] as [number, string],
       yWidth: 44 as number | undefined,
-      format: (v: number): [string, string] => [v.toLocaleString(), t('body.steps')],
+      format: (v: number): [string, string] => [formatNumber(v), t('body.steps')],
       ariaLabel: t('body.stepsTrend'),
     },
   }[variant as 'weight' | 'bodyFat' | 'steps'];
@@ -92,14 +93,7 @@ export default function BodyTrendChart({
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: config.marginLeft }}>
           <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-          <XAxis
-            dataKey="date"
-            tickFormatter={(d: string) => d.slice(5)}
-            tick={CHART_TICK}
-            axisLine={false}
-            tickLine={false}
-            interval={interval}
-          />
+          <XAxis {...dateAxis(data)} />
           <YAxis
             domain={config.yDomain}
             tick={CHART_TICK}
@@ -107,8 +101,13 @@ export default function BodyTrendChart({
             tickLine={false}
             width={config.yWidth}
           />
-          <Tooltip contentStyle={TOOLTIP_STYLE} formatter={config.format} />
+          <Tooltip
+            contentStyle={TOOLTIP_STYLE}
+            labelFormatter={(d: string) => formatDay(d)}
+            formatter={config.format}
+          />
           <Line
+            {...CHART_MOTION}
             type="monotone"
             dataKey={config.dataKey}
             stroke={CHART_STROKE}

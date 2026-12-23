@@ -3,13 +3,13 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { errorText } from '@/features/account/errorText';
-import { Field, FormError } from '@/features/account/fields';
+import { FormError } from '@/features/account/fields';
 import { api } from '@/lib/api/client';
 import { useAccount } from '@/lib/api/session';
 import type { Purchase, WithdrawalReceipt } from '@/lib/api/types';
 import { downloadText } from '@/lib/download';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 const PURCHASES: Purchase[] = ['monthly', 'lifetime'];

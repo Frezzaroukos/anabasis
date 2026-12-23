@@ -10,6 +10,7 @@ import { createActivity } from '@/lib/db/queries';
 import { SEED_ACTIVITIES } from '@/lib/db/seeds';
 import { setCurrentUserId } from '@/lib/db/session';
 import { ToastProvider } from '@/components/ui/toast';
+import { chooseAction } from '@/test/menu';
 
 beforeAll(async () => {
   if (!i18next.isInitialized) {
@@ -49,19 +50,18 @@ function renderPage() {
 }
 
 describe('ActivitiesPage — διαγραφή custom δραστηριότητας', () => {
-  it('δείχνει το κουμπί μόνο σε custom και διαγράφει μετά από confirm', async () => {
+  it('διαγράφεται μόνο δική σου δραστηριότητα, μετά από επιβεβαίωση', async () => {
     const custom = await createActivity({ label: 'Parkour' });
     renderPage();
 
-    await waitFor(() => expect(screen.getByText('Parkour')).toBeTruthy());
-    // Τα builtin rows δεν έχουν κουμπί διαγραφής — μόνο το ένα custom.
-    const buttons = screen.getAllByRole('button', { name: 'Delete activity' });
-    expect(buttons).toHaveLength(1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Run' }));
+    const builtinMenu = await screen.findByRole('dialog', { name: 'Run' });
+    expect(within(builtinMenu).queryByRole('button', { name: 'Delete' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    fireEvent.click(buttons[0]!);
-    await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
-
-    const dialog = screen.getByRole('dialog');
+    await chooseAction('Parkour', 'Delete');
+    const dialog = await screen.findByRole('dialog', { name: 'Delete “Parkour”?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(screen.queryByText('Parkour')).toBeNull());
@@ -74,19 +74,9 @@ describe('ActivitiesPage — διαγραφή custom δραστηριότητα�
     expect((await db.activities.get(custom.id))?.deleted_at).toBeNull();
   });
 
-  it('στο 320px η γραμμή κάνει wrap και το όνομα κρατά ελάχιστο πλάτος', async () => {
-    renderPage();
-    const label = await screen.findByText('Run');
-    const row = label.closest('li') as HTMLElement;
-    // Χωρίς αυτά τα 5–6 icon actions συμπιέζουν το όνομα σε «R…»/0px στο 320.
-    expect(row.className).toContain('flex-wrap');
-    expect(label.className).toContain('min-w-[5rem]');
-  });
-
   it('ξεκινά τρέξιμο απευθείας από τη δραστηριότητα (χωρίς πρόγραμμα)', async () => {
     renderPage();
-    const runRow = (await screen.findByText('Run')).closest('li') as HTMLElement;
-    fireEvent.click(within(runRow).getByRole('button', { name: 'Start' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start: Run' }));
 
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/workout/active'));
     const [workout] = await db.workouts.toArray();

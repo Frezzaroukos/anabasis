@@ -62,7 +62,7 @@ export function RecentActivityCard() {
       <ul className="divide-y divide-border/60">
         {recent.map((w) => {
           const Icon = iconFor(w.activity_kind);
-          const label = activityLabels.get(w.activity_kind) ?? w.workout_type ?? w.activity_kind;
+          const label = w.workout_type ?? activityLabels.get(w.activity_kind) ?? w.activity_kind;
           const mins = w.duration_seconds ? Math.round(w.duration_seconds / 60) : null;
           const dist = w.distance_km != null ? `${w.distance_km} km` : null;
           const meta = [dist, mins != null ? `${mins}′` : null].filter(Boolean).join(' · ');
@@ -76,7 +76,7 @@ export function RecentActivityCard() {
                   <Icon className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium capitalize">{label}</span>
+                  <span className="block truncate text-sm font-medium">{label}</span>
                   {meta && <span className="block text-xs text-muted-foreground tabular-nums">{meta}</span>}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">

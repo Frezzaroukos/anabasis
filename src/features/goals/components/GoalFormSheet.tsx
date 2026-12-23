@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Plus } from 'lucide-react';
 import { BottomSheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, FieldGroup, Input } from '@/components/ui/input';
 import { createGoal, updateGoal, getSkillStepStats, METRIC_UNIT, MILESTONE_METRICS } from '@/lib/db/goals';
 import { createTracker, listTrackers } from '@/lib/db/trackers';
 import { listExercises, listSkills, createExercise } from '@/lib/db/queries';
@@ -18,7 +18,7 @@ import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
 import { findByName } from '@/lib/domain/exerciseNames';
 import type { Goal, GoalLoadMode, GoalMetric, GoalPeriod, GoalPeriodAnchor } from '@/lib/db/types';
 import { useAppSettings } from '@/hooks/useAppSettings';
-import { parseWeightToKg, toDisplayWeight } from '@/lib/units';
+import { toDisplayWeight, weightFromField } from '@/lib/units';
 import { goalTitle } from '../goalTitle';
 import { cn } from '@/lib/utils';
 
@@ -28,6 +28,8 @@ import { cn } from '@/lib/utils';
  * δεν δένουν με άσκηση.
  */
 const EXERCISE_SCOPED: GoalMetric[] = ['sessions', 'volume_kg', 'sets', 'reps'];
+
+const LOAD_MODES: readonly GoalLoadMode[] = ['total', 'added'];
 
 /**
  * Σύνθεση στόχου από τους τέσσερις άξονες.
@@ -168,9 +170,14 @@ export function GoalFormSheet({
     setTrackerQuery('');
   };
 
-  const targetNum = Number(target.replace(',', '.'));
-  const targetWeightNum = Number(targetWeight.replace(',', '.'));
-  const targetRepsNum = Number(targetReps.replace(',', '.'));
+  const targetNum = Number(target);
+  const targetWeightNum = Number(targetWeight);
+  const targetRepsNum = Number(targetReps);
+  // Το βάρος γράφεται στη μονάδα του χρήστη και αποθηκεύεται πάντα σε kg.
+  const targetStored = targetIsWeight ? weightFromField(targetNum, weightUnit, goal?.target) : targetNum;
+  const targetWeightKg = isStrength
+    ? weightFromField(targetWeightNum, weightUnit, goal?.target_weight)
+    : null;
   const valid =
     Number.isFinite(targetNum) &&
     targetNum > 0 &&
@@ -184,11 +191,11 @@ export function GoalFormSheet({
     t,
     {
       metric,
-      target: valid ? (targetIsWeight ? parseWeightToKg(targetNum, weightUnit) : targetNum) : 0,
+      target: valid ? targetStored : 0,
       period,
       activity_key: null,
       exercise_id: exerciseId,
-      target_weight: isStrength ? parseWeightToKg(targetWeightNum, weightUnit) : null,
+      target_weight: targetWeightKg,
       target_reps: targetRepsNum || null,
       load_mode: loadMode,
     },
@@ -206,17 +213,16 @@ export function GoalFormSheet({
     busyRef.current = true;
     setBusy(true);
     setSaveError(false);
-    // Το βάρος εισάγεται στη μονάδα του χρήστη → αποθηκεύεται ΠΑΝΤΑ σε kg.
     const payload = {
       metric,
-      target: targetIsWeight ? parseWeightToKg(targetNum, weightUnit) : targetNum,
+      target: targetStored,
       period,
       period_anchor: period === 'day' ? 'calendar' : anchor,
       activity_key: null,
       exercise_id: isSkillGoal || isCustom ? null : exerciseId,
       skill_id: isSkillGoal ? skillId : null,
       custom_tracker_id: isCustom ? trackerId : null,
-      target_weight: isStrength ? parseWeightToKg(targetWeightNum, weightUnit) : null,
+      target_weight: targetWeightKg,
       target_reps: isStrength ? targetRepsNum : null,
       load_mode: isStrength ? loadMode : null,
       label: label.trim() || null,
@@ -233,351 +239,180 @@ export function GoalFormSheet({
     }
   };
 
-  const chip = (active: boolean) =>
-    cn(
-      'inline-flex items-center justify-center rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 tap:min-h-11',
-      active
-        ? 'border-primary bg-primary/10 font-medium text-foreground'
-        : 'border-border/70 text-muted-foreground hover:text-foreground',
-    );
+  const periodChoice = (
+    <Choice
+      label={t('goals.periodLabel')}
+      value={period}
+      options={BUILTIN_GOAL_PERIODS}
+      text={(p) => t(`goals.period.${p}`)}
+      onChange={setPeriod}
+    />
+  );
+  // Πότε μηδενίζει ο μετρητής: στο τέλος της εβδομάδας ή τις τελευταίες 7 μέρες.
+  const anchorChoice = period !== 'day' && period !== 'all' && (
+    <Choice
+      label={t('goals.anchorLabel')}
+      value={anchor}
+      options={BUILTIN_PERIOD_ANCHORS}
+      text={(a) => t(`goals.anchor.${a}`)}
+      onChange={setAnchor}
+      hint={t(`goals.anchorHint.${anchor}.${period}`)}
+    />
+  );
+  const targetField = (fieldLabel: string) => (
+    <NumberField
+      label={fieldLabel}
+      value={target}
+      onChange={setTarget}
+      whole={countMetric}
+      className="w-40 max-w-full"
+    />
+  );
 
   return (
     <BottomSheet open={open} onClose={onClose} title={goal ? t('goals.edit') : t('goals.new')}>
       <div className="space-y-5 px-4 pb-6">
-        <Field label={t('goals.metricLabel')}>
-          <div className="flex flex-wrap gap-2">
-            {BUILTIN_GOAL_METRICS.map((m) => (
-              <button key={m} type="button" onClick={() => setMetric(m)} className={chip(metric === m)}>
-                {t(`goals.metric.${m}`)}
-              </button>
-            ))}
-          </div>
-        </Field>
+        <Choice
+          label={t('goals.metricLabel')}
+          value={metric}
+          options={BUILTIN_GOAL_METRICS}
+          text={(m) => t(`goals.metric.${m}`)}
+          onChange={setMetric}
+        />
 
         {isCustom ? (
-          // Δικός σου μετρητής: διάλεξε/φτιάξε tracker (μένει μόνιμα) + στόχο
-          // + περίοδο. Το progress το ανεβάζεις με +/− στη λίστα στόχων.
+          // Δικός σου μετρητής: τον διαλέγεις ή τον φτιάχνεις επί τόπου και μένει
+          // μόνιμα. Την πρόοδο την ανεβάζεις με +/− στη λίστα στόχων.
           <>
-            <Field label={t('goals.trackerLabel')}>
-              {selectedTracker ? (
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center rounded-full border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium">
-                    {selectedTracker.name}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setTrackerId(null)}
-                    className="text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {t('common.cancel')}
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <Input
-                    value={trackerQuery}
-                    onChange={(e) => setTrackerQuery(e.target.value)}
-                    placeholder={t('goals.customNamePlaceholder')}
-                    className="h-10"
-                  />
-                  {trackerQuery.trim() !== '' && (
-                    <ul className="max-h-40 divide-y divide-border/60 overflow-y-auto rounded-md bg-elevated">
-                      {trackerMatches.map((tr) => (
-                        <li key={tr.id}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTrackerId(tr.id);
-                              setTrackerQuery('');
-                            }}
-                            className="w-full px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
-                          >
-                            {tr.name}
-                          </button>
-                        </li>
-                      ))}
-                      {!trackerExact && (
-                        <li>
-                          <button
-                            type="button"
-                            onClick={() => void createTrackerNow(trackerQuery)}
-                            className="w-full px-3 py-2 text-left text-sm text-primary transition-colors hover:bg-accent"
-                          >
-                            {t('goals.createTracker', { name: trackerQuery.trim() })}
-                          </button>
-                        </li>
-                      )}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </Field>
-            <div className="flex gap-3">
-              <Field label={t('goals.customTargetLabel')} className="w-28">
-                <Input
-                  inputMode={countMetric ? 'numeric' : 'decimal'}
-                  value={target}
-                  onChange={(e) => setTarget(e.target.value)}
-                  className="h-10 font-mono tabular-nums"
-                />
-              </Field>
-              <Field label={t('goals.periodLabel')} className="flex-1">
-                <div className="flex flex-wrap gap-2">
-                  {BUILTIN_GOAL_PERIODS.map((p) => (
-                    <button key={p} type="button" onClick={() => setPeriod(p)} className={chip(period === p)}>
-                      {t(`goals.period.${p}`)}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-            </div>
+            {selectedTracker ? (
+              <Picked
+                label={t('goals.trackerLabel')}
+                name={selectedTracker.name}
+                clearLabel={t('common.change')}
+                onClear={() => setTrackerId(null)}
+              />
+            ) : (
+              <SearchOrCreate
+                label={t('goals.trackerLabel')}
+                query={trackerQuery}
+                onQuery={setTrackerQuery}
+                placeholder={t('goals.customNamePlaceholder')}
+                matches={trackerMatches}
+                onPick={(id) => {
+                  setTrackerId(id);
+                  setTrackerQuery('');
+                }}
+                createLabel={
+                  trackerExact ? null : t('goals.createTracker', { name: trackerQuery.trim() })
+                }
+                onCreate={() => void createTrackerNow(trackerQuery)}
+              />
+            )}
+            {targetField(t('goals.customTargetLabel'))}
+            {periodChoice}
           </>
         ) : isStrength ? (
           <>
-            <Field label={t('goals.loadModeLabel')}>
-              <div className="flex flex-wrap gap-2">
-                {(['total', 'added'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setLoadMode(mode)}
-                    className={chip(loadMode === mode)}
-                  >
-                    {t(`goals.loadMode.${mode}`)}
-                  </button>
-                ))}
-              </div>
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Field label={t('goals.setsLabel')} className="w-24">
-                <Input
-                  inputMode="numeric"
-                  value={target}
-                  onChange={(e) => setTarget(e.target.value)}
-                  className="h-10 font-mono tabular-nums"
-                />
-              </Field>
-              <Field label={t('goals.repsLabel')} className="w-24">
-                <Input
-                  inputMode="numeric"
-                  value={targetReps}
-                  onChange={(e) => setTargetReps(e.target.value)}
-                  className="h-10 font-mono tabular-nums"
-                />
-              </Field>
-              <Field label={t('goals.weightLabel', { unit: weightUnit })} className="w-32">
-                <Input
-                  inputMode="decimal"
-                  value={targetWeight}
-                  onChange={(e) => setTargetWeight(e.target.value)}
-                  className="h-10 font-mono tabular-nums"
-                />
-              </Field>
+            <Choice
+              label={t('goals.loadModeLabel')}
+              value={loadMode}
+              options={LOAD_MODES}
+              text={(mode) => t(`goals.loadMode.${mode}`)}
+              onChange={setLoadMode}
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <NumberField label={t('goals.setsLabel')} value={target} onChange={setTarget} whole />
+              <NumberField
+                label={t('goals.repsLabel')}
+                value={targetReps}
+                onChange={setTargetReps}
+                whole
+              />
+              <NumberField
+                label={t('goals.weightLabel', { unit: weightUnit })}
+                value={targetWeight}
+                onChange={setTargetWeight}
+              />
             </div>
-            <Field label={t('goals.periodLabel')}>
-              <div className="flex flex-wrap gap-2">
-                {BUILTIN_GOAL_PERIODS.map((p) => (
-                  <button key={p} type="button" onClick={() => setPeriod(p)} className={chip(period === p)}>
-                    {t(`goals.period.${p}`)}
-                  </button>
-                ))}
-              </div>
-            </Field>
-            {period !== 'all' && period !== 'day' && (
-              <Field label={t('goals.anchorLabel')}>
-                <div className="flex gap-2">
-                  {BUILTIN_PERIOD_ANCHORS.map((a) => (
-                    <button key={a} type="button" onClick={() => setAnchor(a)} className={chip(anchor === a)}>
-                      {t(`goals.anchor.${a}`)}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-            )}
+            {periodChoice}
+            {anchorChoice}
             <p className="text-xs leading-snug text-muted-foreground">{t('goals.strengthHint')}</p>
           </>
         ) : isWeightTarget ? (
-          // Στόχος φορτίου («70kg weighted pull-up»): διάλεξε άσκηση (παρακάτω)
-          // + βάρος-στόχο. Milestone — χωρίς περίοδο.
-          <Field label={t('goals.loadTargetLabel', { unit: weightUnit })} className="w-40">
-            <Input
-              inputMode={countMetric ? 'numeric' : 'decimal'}
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              className="h-10 font-mono tabular-nums"
-            />
-          </Field>
+          // Στόχος φορτίου («70kg weighted pull-up»): άσκηση (παρακάτω) και βάρος.
+          targetField(t('goals.loadTargetLabel', { unit: weightUnit }))
         ) : isSkillGoal ? (
-          // Milestone: επίλεξε skill + πόσα σκαλιά (προτείνεται το σύνολο).
-          // Χωρίς περίοδο/anchor/άθλημα — η κατάκτηση δεν έχει προθεσμία.
+          // Skill και πόσα σκαλιά (προτείνεται το σύνολο). Η κατάκτηση δεν έχει προθεσμία.
           <>
-            <Field label={t('goals.skillLabel')}>
-              {selectedSkill ? (
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center rounded-full border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium">
-                    {selectedSkill.name}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSkillId(null)}
-                    className="text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {t('common.cancel')}
-                  </button>
-                </div>
-              ) : (
-                <ul className="max-h-56 divide-y divide-border/60 overflow-y-auto rounded-md bg-elevated">
+            {selectedSkill ? (
+              <Picked
+                label={t('goals.skillLabel')}
+                name={selectedSkill.name}
+                clearLabel={t('common.change')}
+                onClear={() => setSkillId(null)}
+              />
+            ) : (
+              <FieldGroup label={t('goals.skillLabel')}>
+                <OptionList>
                   {skills.map((s) => (
-                    <li key={s.id}>
-                      <button
-                        type="button"
-                        onClick={() => void pickSkill(s.id)}
-                        className="w-full px-3 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      >
-                        {s.name}
-                      </button>
-                    </li>
+                    <OptionRow key={s.id} onClick={() => void pickSkill(s.id)}>
+                      {s.name}
+                    </OptionRow>
                   ))}
                   {skills.length === 0 && (
                     <li className="px-3 py-2 text-sm text-muted-foreground">{t('goals.noSkills')}</li>
                   )}
-                </ul>
-              )}
-            </Field>
-            <Field label={t('goals.stepsTargetLabel')} className="w-32">
-              <Input
-                inputMode="numeric"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                className="h-10 font-mono tabular-nums"
-              />
-            </Field>
+                </OptionList>
+              </FieldGroup>
+            )}
+            {targetField(t('goals.stepsTargetLabel'))}
           </>
         ) : (
           <>
-            <div className="flex gap-3">
-              <Field
-                label={`${t('goals.targetLabel')}${isVolume ? ` (${weightUnit})` : metricUnit ? ` (${metricUnit})` : ''}`}
-                className="w-28"
-              >
-                <Input
-                  inputMode={countMetric ? 'numeric' : 'decimal'}
-                  value={target}
-                  onChange={(e) => setTarget(e.target.value)}
-                  className="h-10 font-mono tabular-nums"
-                />
-              </Field>
-              <Field label={t('goals.periodLabel')} className="flex-1">
-                <div className="flex flex-wrap gap-2">
-                  {BUILTIN_GOAL_PERIODS.map((p) => (
-                    <button key={p} type="button" onClick={() => setPeriod(p)} className={chip(period === p)}>
-                      {t(`goals.period.${p}`)}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-            </div>
-
-            {/*
-              Πότε μηδενίζει ο μετρητής. Δύο εξίσου σωστές νοοτροπίες, οπότε
-              διαλέγει ο χρήστης — και εξηγούμε τη διαφορά από κάτω, γιατί
-              «ημερολογιακό/κυλιόμενο» δεν λέει τίποτα από μόνο του.
-            */}
-            {period !== 'day' && period !== 'all' && (
-              <Field label={t('goals.anchorLabel')}>
-                <div className="flex gap-2">
-                  {BUILTIN_PERIOD_ANCHORS.map((a) => (
-                    <button key={a} type="button" onClick={() => setAnchor(a)} className={chip(anchor === a)}>
-                      {t(`goals.anchor.${a}`)}
-                    </button>
-                  ))}
-                </div>
-                <span className="mt-1 text-xs leading-snug text-muted-foreground">
-                  {t(`goals.anchorHint.${anchor}.${period}`)}
-                </span>
-              </Field>
+            {targetField(
+              `${t('goals.targetLabel')}${isVolume ? ` (${weightUnit})` : metricUnit ? ` (${metricUnit})` : ''}`,
             )}
-
+            {periodChoice}
+            {anchorChoice}
           </>
         )}
 
-        {exerciseScoped && (
-          <Field label={t('goals.exerciseLabel')}>
-            {selectedExercise ? (
-              // Επιλεγμένη άσκηση — δείχνεται σαν chip με «καθάρισμα», όχι χαμένη
-              // μέσα σε ένα dropdown.
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium">
-                  {selectedExercise.name}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExerciseId(null);
-                    setExerciseQuery('');
-                  }}
-                  className="text-xs text-muted-foreground hover:text-foreground"
-                >
-                  {t('goals.all')}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <Input
-                  value={exerciseQuery}
-                  onChange={(e) => setExerciseQuery(e.target.value)}
-                  placeholder={t('workout.searchExercises')}
-                  className="h-10"
-                />
-                {exerciseQuery.trim() !== '' && (
-                  <ul className="max-h-44 divide-y divide-border/60 overflow-y-auto rounded-md bg-elevated">
-                    {exerciseMatches.map((e) => (
-                      <li key={e.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExerciseId(e.id);
-                            setExerciseQuery('');
-                          }}
-                          className="w-full px-3 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        >
-                          {e.name}
-                        </button>
-                      </li>
-                    ))}
-                    {!exerciseExact && (
-                      <li>
-                        <button
-                          type="button"
-                          onClick={() => void createExerciseNow(exerciseQuery)}
-                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-primary transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        >
-                          <Plus className="h-4 w-4 shrink-0" />
-                          {t('goals.createNewExercise', { name: exerciseQuery.trim() })}
-                        </button>
-                      </li>
-                    )}
-                  </ul>
-                )}
-                <p className="text-xs text-muted-foreground">{t('goals.exerciseAllHint')}</p>
-              </div>
-            )}
-          </Field>
-        )}
+        {exerciseScoped &&
+          (selectedExercise ? (
+            <Picked
+              label={t('goals.exerciseLabel')}
+              name={selectedExercise.name}
+              clearLabel={isWeightTarget || isStrength ? t('common.change') : t('goals.all')}
+              onClear={() => {
+                setExerciseId(null);
+                setExerciseQuery('');
+              }}
+            />
+          ) : (
+            <SearchOrCreate
+              label={t('goals.exerciseLabel')}
+              query={exerciseQuery}
+              onQuery={setExerciseQuery}
+              placeholder={t('workout.searchExercises')}
+              matches={exerciseMatches}
+              onPick={(id) => {
+                setExerciseId(id);
+                setExerciseQuery('');
+              }}
+              createLabel={
+                exerciseExact ? null : t('goals.createNewExercise', { name: exerciseQuery.trim() })
+              }
+              onCreate={() => void createExerciseNow(exerciseQuery)}
+              hint={isWeightTarget || isStrength ? undefined : t('goals.exerciseAllHint')}
+            />
+          ))}
 
         <Field label={t('goals.nameLabel')}>
-          <Input
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder={preview}
-            className="h-10"
-          />
+          <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={preview} />
         </Field>
 
         <div className="rounded-lg bg-muted/40 px-3 py-2.5">
-          <p className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('goals.preview')}
-          </p>
+          <p className="text-xs text-muted-foreground">{t('goals.preview')}</p>
           <p className="mt-1 text-sm font-medium">{label.trim() || preview}</p>
         </div>
 
@@ -594,19 +429,177 @@ export function GoalFormSheet({
   );
 }
 
-function Field({
+/** Μία επιλογή από λίγες, σε κουμπιά που αλλάζουν γραμμή όπου δεν χωράνε. */
+function Choice<T extends string>({
   label,
-  children,
+  value,
+  options,
+  text,
+  onChange,
+  hint,
+}: {
+  label: string;
+  value: T;
+  options: readonly T[];
+  text: (option: T) => string;
+  onChange: (next: T) => void;
+  hint?: string;
+}) {
+  return (
+    <FieldGroup label={label}>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={option === value}
+            onClick={() => onChange(option)}
+            className={cn(
+              'inline-flex items-center justify-center rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 tap:min-h-11',
+              option === value
+                ? 'border-primary bg-primary/10 font-medium text-foreground'
+                : 'border-border/70 text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {text(option)}
+          </button>
+        ))}
+      </div>
+      {hint && <p className="text-xs leading-snug text-muted-foreground">{hint}</p>}
+    </FieldGroup>
+  );
+}
+
+function NumberField({
+  label,
+  value,
+  onChange,
+  whole = false,
   className,
 }: {
   label: string;
-  children: React.ReactNode;
+  value: string;
+  onChange: (next: string) => void;
+  /** Μετράμε ακέραια πράγματα (σετ, προπονήσεις): πληκτρολόγιο χωρίς υποδιαστολή. */
+  whole?: boolean;
   className?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className={cn('flex flex-col gap-1.5', className)}>
-      <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
-      {children}
+    <Field label={label} className={className}>
+      <Input
+        type="number"
+        inputMode={whole ? 'numeric' : 'decimal'}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="font-mono tabular-nums"
+      />
+    </Field>
+  );
+}
+
+/** Ό,τι διάλεξες, με τρόπο να το αλλάξεις. */
+function Picked({
+  label,
+  name,
+  clearLabel,
+  onClear,
+}: {
+  label: string;
+  name: string;
+  clearLabel: string;
+  onClear: () => void;
+}) {
+  return (
+    <FieldGroup label={label}>
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 break-words rounded-2xl border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium">
+          {name}
+        </span>
+        <Button size="sm" variant="ghost" className="shrink-0" onClick={onClear}>
+          {clearLabel}
+        </Button>
+      </div>
+    </FieldGroup>
+  );
+}
+
+/** Ψάχνεις με όνομα· αν δεν υπάρχει, το φτιάχνεις επί τόπου. */
+function SearchOrCreate({
+  label,
+  query,
+  onQuery,
+  placeholder,
+  matches,
+  onPick,
+  createLabel,
+  onCreate,
+  hint,
+}: {
+  label: string;
+  query: string;
+  onQuery: (next: string) => void;
+  placeholder: string;
+  matches: { id: string; name: string }[];
+  onPick: (id: string) => void;
+  /** null = υπάρχει ήδη κάτι με αυτό ακριβώς το όνομα. */
+  createLabel: string | null;
+  onCreate: () => void;
+  hint?: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <Field label={label}>
+        <Input value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} />
+      </Field>
+      {query.trim() !== '' && (
+        <OptionList>
+          {matches.map((match) => (
+            <OptionRow key={match.id} onClick={() => onPick(match.id)}>
+              {match.name}
+            </OptionRow>
+          ))}
+          {createLabel && (
+            <OptionRow onClick={onCreate} className="font-medium text-primary">
+              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              {createLabel}
+            </OptionRow>
+          )}
+        </OptionList>
+      )}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
+  );
+}
+
+function OptionList({ children }: { children: React.ReactNode }) {
+  return (
+    <ul className="max-h-56 divide-y divide-border/60 overflow-y-auto rounded-md bg-elevated">
+      {children}
+    </ul>
+  );
+}
+
+function OptionRow({
+  onClick,
+  className,
+  children,
+}: {
+  onClick: () => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring tap:min-h-11',
+          className,
+        )}
+      >
+        {children}
+      </button>
+    </li>
   );
 }

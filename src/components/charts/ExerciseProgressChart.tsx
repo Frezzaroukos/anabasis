@@ -123,8 +123,8 @@ export function ExerciseProgressChart({
       rawPoints.map((p) => ({
         ...p,
         topWeight: p.topWeight != null ? toDisplayWeight(p.topWeight, unit) : null,
-        e1rm: p.e1rm != null ? toDisplayWeight(p.e1rm, unit) : null,
-        volume: toDisplayWeight(p.volume, unit),
+        e1rm: p.e1rm != null ? toDisplayWeight(p.e1rm, unit, 'computed') : null,
+        volume: toDisplayWeight(p.volume, unit, 'computed'),
         maxReps: p.maxReps,
         hold: p.hold,
         bwEstimated: p.bwEstimated ?? false,
@@ -147,12 +147,12 @@ export function ExerciseProgressChart({
       ? null
       : option.unitless
         ? prRaw
-        : toDisplayWeight(prRaw, unit);
+        : toDisplayWeight(prRaw, unit, metric === 'topWeight' ? 'load' : 'computed');
 
   return (
     <div className={className}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {tabs.map((m) => (
             <button
               key={m}
@@ -196,7 +196,6 @@ export function ExerciseProgressChart({
               <ExerciseProgressChartBody
                 withData={withData}
                 dataKey={option.field}
-                range={range}
                 unit={unit}
                 unitless={!!option.unitless}
                 suffix={option.suffix}

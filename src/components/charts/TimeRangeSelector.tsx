@@ -21,7 +21,6 @@ export function TimeRangeSelector({
           type="button"
           onClick={() => onChange(key)}
           aria-pressed={value === key}
-          aria-label={t(CHART_RANGE_LABEL_KEY[key])}
           className={cn(
             'rounded-md px-2.5 py-1 font-mono text-xs font-medium tabular-nums transition-colors tap:min-h-11 tap:min-w-11',
             value === key
@@ -29,7 +28,7 @@ export function TimeRangeSelector({
               : 'text-muted-foreground hover:bg-elevated hover:text-foreground',
           )}
         >
-          {key}
+          {t(CHART_RANGE_LABEL_KEY[key])}
         </button>
       ))}
     </div>

@@ -1,10 +1,22 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Activity as ActivityGlyph, Archive, ChevronDown, ChevronUp, Pencil, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  Activity as ActivityGlyph,
+  Archive,
+  ArrowUpDown,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
+import { moveItem } from '@/lib/utils';
 import { reorderActivities, startAdHocWorkout, updateActivity } from '@/lib/db/queries';
 import { deleteActivity } from '@/lib/db/activities';
 import { useToast } from '@/components/ui/toast-context';
@@ -26,6 +38,7 @@ export function ActivitiesPage() {
   const archived = all.filter((a) => a.is_archived);
 
   const [showArchived, setShowArchived] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Activity | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Activity | null>(null);
@@ -39,17 +52,8 @@ export function ActivitiesPage() {
     setFormOpen(true);
   };
 
-  const move = async (index: number, dir: -1 | 1) => {
-    const target = index + dir;
-    if (target < 0 || target >= active.length) return;
-    const next = [...active];
-    const a = next[index];
-    const b = next[target];
-    if (!a || !b) return;
-    next[index] = b;
-    next[target] = a;
-    await reorderActivities(next.map((x) => x.id));
-  };
+  const move = (index: number, delta: -1 | 1) =>
+    void reorderActivities(moveItem(active, index, delta).map((a) => a.id));
 
   const setArchived = async (id: string, archivedNext: boolean) => {
     await updateActivity(id, { is_archived: archivedNext });
@@ -95,84 +99,72 @@ export function ActivitiesPage() {
       {active.length === 0 ? (
         <EmptyState icon={ActivityGlyph} title={t('activities.empty')} />
       ) : (
-        /* Μία λίστα με hairlines αντί για 8 ξεχωριστές κάρτες — ίδια γλώσσα με
-           Skills/Settings· τα controls ανά γραμμή στα 44px. Στο 320px τα 5–6
-           κουμπιά δεν χωρούν δίπλα στο όνομα: η γραμμή κάνει wrap και τα
-           actions πάνε δεξιά στη δεύτερη σειρά, ώστε το όνομα να μένει
-           αναγνώσιμο (πριν συμπιεζόταν σε «R…» / 0px). */
-        <ul className="stagger divide-y divide-border/50 overflow-hidden rounded-xl bg-card">
-          {active.map((a, index) => (
-            <li
-              key={a.id}
-              className="flex min-h-[3.25rem] flex-wrap items-center gap-3 gap-y-1 py-1 pl-4 pr-1"
-            >
-              {/* Το χρώμα ΕΙΝΑΙ η ταυτότητα της δραστηριότητας — ίδιο σημάδι με
-                  το ημερολόγιο και τα chips. Το παλιό σύμβολο (⬛ ◆ ▲) έμενε
-                  μόνο εδώ και έσπαγε τη συνέπεια. */}
-              <ActivityIcon activity={a} className="h-4 w-4 shrink-0" />
-              <span className="min-w-[5rem] flex-1 truncate text-sm font-medium">{a.label}</span>
-              <div className="ml-auto flex shrink-0 items-center">
-                <button
-                  type="button"
-                  onClick={() => void move(index, -1)}
-                  disabled={index === 0}
-                  aria-label={t('activities.moveUp')}
-                  className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-                >
-                  <ChevronUp className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void move(index, 1)}
-                  disabled={index === active.length - 1}
-                  aria-label={t('activities.moveDown')}
-                  className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-                >
-                  <ChevronDown className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openEdit(a)}
-                  aria-label={t('activities.edit')}
-                  className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-                {!a.uses_sets && (
-                  <button
-                    type="button"
-                    onClick={() => void onStart(a)}
-                    aria-label={t('activities.start')}
-                    title={t('activities.start')}
-                    className="flex h-11 w-10 items-center justify-center rounded-md text-primary hover:bg-primary/10"
-                  >
-                    <Play className="h-4 w-4" />
-                  </button>
+        <>
+          {reordering && <ReorderBar onDone={() => setReordering(false)} />}
+          <ul className="stagger divide-y divide-border/50 overflow-hidden rounded-xl bg-card">
+            {active.map((a, index) => (
+              <li key={a.id} className="flex min-h-[3.25rem] items-center gap-3 py-1 pl-4 pr-1">
+                {/* Το χρώμα ΕΙΝΑΙ η ταυτότητα της δραστηριότητας — ίδιο σημάδι με
+                    το ημερολόγιο και τα chips. */}
+                <ActivityIcon activity={a} className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1 break-words text-sm font-medium">{a.label}</span>
+                {reordering ? (
+                  <MoveButtons
+                    name={a.label}
+                    index={index}
+                    count={active.length}
+                    onMove={(delta) => move(index, delta)}
+                  />
+                ) : (
+                  <div className="flex shrink-0 items-center">
+                    {!a.uses_sets && (
+                      <button
+                        type="button"
+                        onClick={() => void onStart(a)}
+                        aria-label={`${t('activities.start')}: ${a.label}`}
+                        className="flex h-11 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Play className="h-4 w-4" aria-hidden />
+                        {t('activities.start')}
+                      </button>
+                    )}
+                    <ActionMenu
+                      name={a.label}
+                      actions={[
+                        { label: t('common.edit'), Icon: Pencil, onSelect: () => openEdit(a) },
+                        ...(active.length > 1
+                          ? [
+                              {
+                                label: t('common.reorder'),
+                                Icon: ArrowUpDown,
+                                onSelect: () => setReordering(true),
+                              },
+                            ]
+                          : []),
+                        {
+                          label: t('activities.archive'),
+                          Icon: Archive,
+                          onSelect: () => void setArchived(a.id, true),
+                        },
+                        // Τα builtin είναι κοινά σε όλους· διαγράφονται μόνο τα δικά σου.
+                        ...(a.user_id != null
+                          ? [
+                              {
+                                label: t('common.delete'),
+                                Icon: Trash2,
+                                onSelect: () => setDeleteTarget(a),
+                                destructive: true,
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => void setArchived(a.id, true)}
-                  aria-label={t('activities.archive')}
-                  className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Archive className="h-4 w-4" />
-                </button>
-                {/* Τα builtin είναι κοινά σε όλα τα προφίλ — μόνο τα δικά σου
-                    custom rows έχουν νόημα να διαγραφούν. */}
-                {a.user_id != null && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(a)}
-                    aria-label={t('activities.delete')}
-                    className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {archived.length > 0 && (
@@ -193,7 +185,7 @@ export function ActivitiesPage() {
                   className="flex min-h-[3.25rem] items-center gap-3 py-1 pl-4 pr-1"
                 >
                   <ActivityIcon activity={a} className="h-4 w-4 shrink-0" />
-                  <span className="min-w-[5rem] flex-1 truncate text-sm font-medium">{a.label}</span>
+                  <span className="min-w-0 flex-1 break-words text-sm font-medium">{a.label}</span>
                   <button
                     type="button"
                     onClick={() => void setArchived(a.id, false)}
@@ -217,7 +209,7 @@ export function ActivitiesPage() {
 
       <ConfirmDialog
         open={deleteTarget != null}
-        title={t('activities.deleteConfirmTitle')}
+        title={t('common.deleteNamed', { name: deleteTarget?.label })}
         description={t('activities.deleteConfirmDesc')}
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}

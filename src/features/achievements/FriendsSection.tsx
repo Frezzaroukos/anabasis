@@ -12,7 +12,6 @@ import {
   Check,
   X,
   Users,
-  Globe,
   Flame,
   Award,
   Share2,
@@ -25,7 +24,7 @@ import {
 } from 'lucide-react';
 import { getGamificationInput } from '@/lib/db/queries';
 import { api, resolveAssetUrl } from '@/lib/api/client';
-import { Input } from '@/components/ui/input';
+import { Field, FieldGroup, Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { BottomSheet } from '@/components/ui/sheet';
 import { QRCodeSVG } from 'qrcode.react';
@@ -36,6 +35,9 @@ import {
   type LeaderboardScope,
 } from './useSocial';
 import type { FriendRow, LeaderboardRow } from '@/lib/api/types';
+import { formatNumber } from '@/lib/number';
+import { SwitchRow } from '@/components/ui/switch';
+import { Segmented } from '@/components/ui/segmented';
 
 export function FriendsSection({ showHeading = true }: { showHeading?: boolean } = {}) {
   const { t } = useTranslation();
@@ -182,6 +184,57 @@ function ProfileCard({
     { label: t('social.profile.sentCount'), value: me.outgoing_count },
   ];
 
+  const pickAvatar = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setMsg(null);
+    void readAvatarFile(file)
+      .then(setAvatarUrl)
+      .catch(() => setMsg(t('social.profile.err.invalid_avatar')));
+  };
+
+  const fields = (
+    <>
+      <Field label={t('social.profile.usernameLabel')} hint={t('social.profile.usernameHint')}>
+        <Input
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder={t('social.profile.usernamePlaceholder')}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={20}
+        />
+      </Field>
+      <Field label={t('social.profile.displayNameLabel')}>
+        <Input
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+          placeholder={t('social.profile.displayNamePlaceholder')}
+          maxLength={40}
+        />
+      </Field>
+      <FieldGroup label={t('social.profile.avatarLabel')}>
+        <div className="flex items-center gap-3">
+          <Avatar name={displayName || username || '?'} image={avatarUrl} size="lg" />
+          <label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-accent tap:h-11">
+            {t('social.profile.avatarChange')}
+            <input type="file" accept="image/*" className="sr-only" onChange={pickAvatar} />
+          </label>
+          {avatarUrl && (
+            <Button size="sm" variant="ghost" onClick={() => setAvatarUrl(null)}>
+              {t('social.profile.avatarRemove')}
+            </Button>
+          )}
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t('social.profile.avatarHint')}
+        </p>
+      </FieldGroup>
+    </>
+  );
+
   return (
     <section className="rounded-xl bg-card p-4">
       {me.username ? (
@@ -212,7 +265,7 @@ function ProfileCard({
             {stats.map((stat) => (
               <div key={stat.label}>
                 <p className="font-display text-sm font-semibold tabular-nums">{stat.value}</p>
-                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                <p className="break-words text-xs text-muted-foreground">
                   {stat.label}
                 </p>
               </div>
@@ -220,62 +273,8 @@ function ProfileCard({
           </div>
 
           {editing && (
-            <div className="space-y-2 rounded-lg border border-border/60 p-3">
-              <FieldRow label={t('social.profile.usernameLabel')}>
-                <Input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={20}
-                />
-              </FieldRow>
-              <FieldRow label={t('social.profile.displayNameLabel')}>
-                <Input
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder={t('social.profile.displayNamePlaceholder')}
-                  maxLength={40}
-                />
-              </FieldRow>
-              <FieldRow label={t('social.profile.avatarLabel')}>
-                <div className="flex items-center gap-3">
-                  <Avatar name={displayName || username || '?'} image={avatarUrl} size="lg" />
-                  <div className="flex flex-wrap gap-2">
-                    <label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent">
-                      {t('social.profile.avatarChange')}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!file) return;
-                          setMsg(null);
-                          void readAvatarFile(file)
-                            .then(setAvatarUrl)
-                            .catch(() => setMsg(t('social.profile.err.invalid_avatar')));
-                        }}
-                      />
-                    </label>
-                    {avatarUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setAvatarUrl(null)}
-                        className="h-9 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        {t('social.profile.avatarRemove')}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  {t('social.profile.avatarHint')}
-                </p>
-              </FieldRow>
-              <p className="text-[11px] text-muted-foreground">{t('social.profile.usernameHint')}</p>
+            <div className="space-y-4 border-t border-border/60 pt-4">
+              {fields}
               <div className="flex justify-end gap-2">
                 <Button
                   size="sm"
@@ -298,65 +297,19 @@ function ProfileCard({
           )}
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <ShareToggle on={me.share_profile} onToggle={(v) => onSave({ share_profile: v })} />
-            </div>
-            {me.share_profile ? (
-              <InviteButton username={me.username} />
-            ) : (
-              <p className="text-[11px] text-muted-foreground">
-                {t('social.profile.privateHint')}
-              </p>
-            )}
+            <SwitchRow
+              label={t('social.profile.share')}
+              hint={me.share_profile ? undefined : t('social.profile.privateHint')}
+              checked={me.share_profile}
+              onChange={(share_profile) => void onSave({ share_profile })}
+            />
+            {me.share_profile && <InviteButton username={me.username} />}
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <p className="text-sm text-muted-foreground">{t('social.profile.noUsername')}</p>
-          <FieldRow label={t('social.profile.usernameLabel')}>
-            <Input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={t('social.profile.usernamePlaceholder')}
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              maxLength={20}
-            />
-          </FieldRow>
-          <FieldRow label={t('social.profile.displayNameLabel')}>
-            <Input
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder={t('social.profile.displayNamePlaceholder')}
-              maxLength={40}
-            />
-          </FieldRow>
-          <FieldRow label={t('social.profile.avatarLabel')}>
-            <div className="flex items-center gap-3">
-              <Avatar name={displayName || username || '?'} image={avatarUrl} size="lg" />
-              <label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-xs font-medium hover:bg-accent">
-                {t('social.profile.avatarChange')}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!file) return;
-                    setMsg(null);
-                    void readAvatarFile(file)
-                      .then(setAvatarUrl)
-                      .catch(() => setMsg(t('social.profile.err.invalid_avatar')));
-                  }}
-                />
-              </label>
-            </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              {t('social.profile.avatarHint')}
-            </p>
-          </FieldRow>
+          {fields}
           <div className="flex justify-end">
             <Button onClick={() => void save()} disabled={saving || username.trim().length < 3}>
               {saving ? t('common.loading') : t('social.profile.save')}
@@ -370,17 +323,6 @@ function ProfileCard({
         </p>
       )}
     </section>
-  );
-}
-
-function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </span>
-      {children}
-    </label>
   );
 }
 
@@ -441,7 +383,7 @@ export function InviteButton({ username }: { username: string }) {
         title={t('social.profile.qrTitle')}
         className="md:mx-auto md:max-w-md md:rounded-t-2xl md:border-x"
       >
-        <div className="flex flex-col items-center gap-4 px-5 pb-8 pt-5 text-center">
+        <div className="flex flex-col items-center gap-4 px-5 pb-8 pt-2 text-center">
           <div className="rounded-2xl bg-white p-3 shadow-elevated-sm">
             <QRCodeSVG
               value={url}
@@ -470,34 +412,6 @@ export function InviteButton({ username }: { username: string }) {
         </div>
       </BottomSheet>
     </>
-  );
-}
-
-function ShareToggle({ on, onToggle }: { on: boolean; onToggle: (v: boolean) => void }) {
-  const { t } = useTranslation();
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      onClick={() => onToggle(!on)}
-      className="flex items-center gap-2 text-right"
-    >
-      <span className="text-xs leading-tight text-muted-foreground">
-        {t('social.profile.share')}
-      </span>
-      <span
-        className={`relative h-6 w-10 rounded-full transition-colors ${
-          on ? 'bg-primary' : 'bg-elevated'
-        }`}
-      >
-        <span
-          className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
-            on ? 'translate-x-[18px]' : 'translate-x-0.5'
-          }`}
-        />
-      </span>
-    </button>
   );
 }
 
@@ -628,7 +542,7 @@ function AddFriend({
                 <p className="truncate text-sm font-medium">
                   {row.display_name || `@${row.username}`}
                 </p>
-                <p className="truncate font-mono text-[11px] text-muted-foreground">
+                <p className="truncate font-mono text-xs text-muted-foreground">
                   @{row.username} · {t(`gami.tier.${row.tier}`)} · {t('social.board.level')}{' '}
                   {row.level}
                 </p>
@@ -638,7 +552,7 @@ function AddFriend({
                   <UserPlus className="h-4 w-4" />
                 </Button>
               ) : (
-                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
                   {row.friendship === 'friend' ? (
                     <Check className="h-3.5 w-3.5" />
                   ) : row.friendship === 'in' ? (
@@ -699,35 +613,23 @@ function Connections({
       <p className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
         {t('social.connections.title')}
       </p>
-      <div className="mb-3 flex rounded-lg bg-elevated p-0.5 text-xs">
-        {(['friends', 'in', 'out'] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            aria-pressed={tab === key}
-            className={`flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 font-medium transition-colors ${
-              tab === key ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
-            }`}
-          >
-            {key === 'friends' ? (
-              <Users className="h-3.5 w-3.5" />
-            ) : key === 'in' ? (
-              <Inbox className="h-3.5 w-3.5" />
-            ) : (
-              <Send className="h-3.5 w-3.5" />
-            )}
-            {t(
-              key === 'friends'
-                ? 'social.connections.friends'
-                : key === 'in'
-                  ? 'social.connections.incoming'
-                  : 'social.connections.sent',
-            )}
-            {counts[key] > 0 && <span className="tabular-nums">· {counts[key]}</span>}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label={t('social.connections.title')}
+        value={tab}
+        options={(
+          [
+            ['friends', 'friends', Users],
+            ['in', 'incoming', Inbox],
+            ['out', 'sent', Send],
+          ] as const
+        ).map(([value, text, Icon]) => ({
+          value,
+          label: t(`social.connections.${text}`) + (counts[value] > 0 ? ` · ${counts[value]}` : ''),
+          Icon,
+        }))}
+        onChange={setTab}
+        className="mb-3"
+      />
 
       {rows.length === 0 ? (
         <p className="py-3 text-center text-sm text-muted-foreground">{empty}</p>
@@ -819,25 +721,25 @@ function Leaderboard({
       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
         {t('social.board.title')}
       </p>
-      <div className="mb-3 mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex rounded-lg bg-elevated p-0.5 text-xs">
-          <ScopeTab active={scope === 'friends'} onClick={() => onScope('friends')}>
-            <Users className="h-3.5 w-3.5" />
-            {t('social.board.friends')}
-          </ScopeTab>
-          <ScopeTab active={scope === 'global'} onClick={() => onScope('global')}>
-            <Globe className="h-3.5 w-3.5" />
-            {t('social.board.global')}
-          </ScopeTab>
-        </div>
-        <div className="flex rounded-lg bg-elevated p-0.5 text-xs">
-          <ScopeTab active={period === 'all'} onClick={() => onPeriod('all')}>
-            {t('social.board.allTime')}
-          </ScopeTab>
-          <ScopeTab active={period === 'week'} onClick={() => onPeriod('week')}>
-            {t('social.board.week')}
-          </ScopeTab>
-        </div>
+      <div className="mb-3 mt-2 grid gap-2 sm:grid-cols-2">
+        <Segmented
+          label={t('social.board.scope')}
+          value={scope}
+          options={[
+            { value: 'friends', label: t('social.board.friends') },
+            { value: 'global', label: t('social.board.global') },
+          ]}
+          onChange={onScope}
+        />
+        <Segmented
+          label={t('social.board.period')}
+          value={period}
+          options={[
+            { value: 'all', label: t('social.board.allTime') },
+            { value: 'week', label: t('social.board.week') },
+          ]}
+          onChange={onPeriod}
+        />
       </div>
       {rows.length === 0 ? (
         loading ? (
@@ -872,7 +774,7 @@ function Leaderboard({
             xpOf(rows[selfRank - 2]!) > xpOf(rows[selfIndex]!) && (
               <p className="mt-3 text-center text-xs text-[hsl(var(--gold-strong))] tabular-nums">
                 {t('social.board.behind', {
-                  xp: (xpOf(rows[selfRank - 2]!) - xpOf(rows[selfIndex]!)).toLocaleString(),
+                  xp: formatNumber(xpOf(rows[selfRank - 2]!) - xpOf(rows[selfIndex]!)),
                   rank: selfRank - 1,
                 })}
               </p>
@@ -909,7 +811,7 @@ function Leaderboard({
                       {t('social.board.level')} {r.level}
                     </p>
                     <p className="font-mono text-xs tabular-nums text-muted-foreground">
-                      {xpOf(r).toLocaleString()} XP
+                      {formatNumber(xpOf(r))} XP
                     </p>
                   </div>
                 </li>
@@ -945,11 +847,11 @@ function PodiumEntry({
       <p className="mt-2 w-full truncate text-center text-xs font-medium">
         <LeaderboardName row={row} />
         {row.is_self && (
-          <span className="ml-1 text-[10px] text-muted-foreground">{t('social.board.you')}</span>
+          <span className="ml-1 text-xs text-muted-foreground">{t('social.board.you')}</span>
         )}
       </p>
-      <p className="font-mono text-[10px] tabular-nums text-muted-foreground">
-        {xp.toLocaleString()} XP
+      <p className="font-mono text-xs tabular-nums text-muted-foreground">
+        {formatNumber(xp)} XP
       </p>
       <div
         className={`mt-2 flex w-full flex-col items-center justify-center rounded-t-lg ${barHeight} ${
@@ -957,7 +859,7 @@ function PodiumEntry({
         }`}
       >
         <span className="font-display text-xl font-semibold tabular-nums">{rank}</span>
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {t('social.board.level')} {row.level}
         </span>
       </div>
@@ -1033,29 +935,6 @@ function Avatar({
   );
 }
 
-function ScopeTab({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors ${
-        active ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
 function NameCell({ row }: { row: FriendRow }) {
   const { t } = useTranslation();
   return (
@@ -1073,7 +952,7 @@ function NameCell({ row }: { row: FriendRow }) {
         </p>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="tabular-nums">
-            {t('social.board.level')} {row.level} · {row.xp.toLocaleString()} XP
+            {t('social.board.level')} {row.level} · {formatNumber(row.xp)} XP
           </span>
           <Flair streakDays={row.streak_days} badges={row.badges} />
         </div>

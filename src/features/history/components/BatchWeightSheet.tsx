@@ -3,16 +3,23 @@ import { useTranslation } from 'react-i18next';
 import { BottomSheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { adjustExerciseSetWeights } from '@/lib/db/queries';
-import { parseWeightToKg } from '@/lib/units';
-import type { WeightUnit } from '@/lib/db/types';
-import { cn } from '@/lib/utils';
+import { Segmented } from '@/components/ui/segmented';
+import { adjustedWeight, adjustExerciseSetWeights, type WeightChange } from '@/lib/db/queries';
+import type { SetEntry, WeightUnit } from '@/lib/db/types';
+import { isWorkingSet } from '@/lib/domain/setFilters';
+import { formatWeight, parseWeightToKg } from '@/lib/units';
+
+type Mode = 'add' | 'subtract' | 'set';
+
+function toChange(mode: Mode, kg: number): WeightChange {
+  if (mode === 'set') return { absoluteKg: kg };
+  return { deltaKg: mode === 'add' ? kg : -kg };
+}
 
 /**
- * Αλλαγή βάρους σε ΟΛΑ τα working σετ μιας άσκησης σε μια προπόνηση, με ένα
- * κίνημα — «ήταν 20kg, όχι 25». Δύο τρόποι: πρόσθεσε/αφαίρεσε (delta) ή όρισε
- * σταθερό βάρος. Τα PR ξαναϋπολογίζονται στο query. Οι τιμές εισάγονται στη
- * μονάδα του χρήστη· η αποθήκευση γίνεται σε kg μέσω parseWeightToKg.
+ * Διόρθωση βάρους σε όλα τα σετ εργασίας μιας άσκησης μαζί («ήταν 20, όχι 25»).
+ * Η αφαίρεση είναι δική της επιλογή και όχι αρνητικός αριθμός, γιατί το
+ * αριθμητικό πληκτρολόγιο των κινητών δεν έχει «−».
  */
 export function BatchWeightSheet({
   open,
@@ -20,6 +27,7 @@ export function BatchWeightSheet({
   workoutId,
   exerciseId,
   exerciseName,
+  sets,
   unit,
   onApplied,
 }: {
@@ -28,33 +36,28 @@ export function BatchWeightSheet({
   workoutId: string;
   exerciseId: string;
   exerciseName: string;
+  sets: SetEntry[];
   unit: WeightUnit;
   onApplied: (count: number) => void;
 }) {
   const { t } = useTranslation();
-  const [mode, setMode] = useState<'delta' | 'absolute'>('delta');
+  const [mode, setMode] = useState<Mode>('add');
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const num = (() => {
-    const cleaned = value.trim().replace(',', '.');
-    if (cleaned === '') return null;
-    const v = Number(cleaned);
-    return Number.isFinite(v) ? v : null;
-  })();
+  const amount = value.trim() === '' ? null : Number(value);
+  const change =
+    amount != null && Number.isFinite(amount) ? toChange(mode, parseWeightToKg(amount, unit)) : null;
+  const weights = sets.filter(isWorkingSet).flatMap((s) => (s.weight_kg == null ? [] : s.weight_kg));
+  const list = (kgs: number[]) =>
+    [...new Set(kgs)].map((kg) => formatWeight(kg, unit, { withUnit: false })).join(', ');
 
   const apply = async () => {
-    if (num == null || busy) return;
+    if (!change || busy) return;
     setBusy(true);
     try {
-      // Είσοδος στη μονάδα του χρήστη → kg για αποθήκευση (ίδια σύμβαση με τον logger).
-      const kg = parseWeightToKg(Math.abs(num), unit);
-      const res = await adjustExerciseSetWeights(
-        workoutId,
-        exerciseId,
-        mode === 'delta' ? { deltaKg: num < 0 ? -kg : kg } : { absoluteKg: kg },
-      );
-      onApplied(res.updated);
+      const { updated } = await adjustExerciseSetWeights(workoutId, exerciseId, change);
+      onApplied(updated);
       setValue('');
       onClose();
     } finally {
@@ -68,54 +71,32 @@ export function BatchWeightSheet({
         <p className="text-sm text-muted-foreground">
           {t('history.batchWeightDesc', { name: exerciseName })}
         </p>
-
-        <div role="tablist" className="flex rounded-md bg-elevated p-0.5 text-xs font-medium">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'delta'}
-            onClick={() => setMode('delta')}
-            className={cn(
-              'flex-1 rounded px-2 py-1.5 transition-colors',
-              mode === 'delta' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
-            )}
-          >
-            {t('history.batchWeightDelta')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'absolute'}
-            onClick={() => setMode('absolute')}
-            className={cn(
-              'flex-1 rounded px-2 py-1.5 transition-colors',
-              mode === 'absolute' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
-            )}
-          >
-            {t('history.batchWeightAbsolute')}
-          </button>
-        </div>
-
+        <Segmented
+          label={t('history.batchWeightTitle')}
+          value={mode}
+          options={[
+            { value: 'add', label: t('history.batchWeightAdd') },
+            { value: 'subtract', label: t('history.batchWeightSubtract') },
+            { value: 'set', label: t('history.batchWeightAbsolute') },
+          ]}
+          onChange={setMode}
+        />
         <label className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {mode === 'delta' ? t('history.batchWeightDelta') : t('history.batchWeightAbsolute')} ({unit})
+          <span className="text-sm font-medium">
+            {t('common.weight')} ({t(`common.${unit}`)})
           </span>
           <Input
             type="number"
-            inputMode="decimal"
-            step="0.5"
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder={mode === 'delta' ? '-5' : '20'}
-            className="h-11 font-mono tabular-nums"
-            aria-label={t('history.batchWeightTitle')}
+            className="font-mono tabular-nums"
           />
-          {mode === 'delta' && (
-            <span className="text-xs text-muted-foreground">−5 / +5</span>
-          )}
         </label>
-
-        <Button className="w-full" disabled={num == null || busy} onClick={() => void apply()}>
+        <p className="font-mono text-sm tabular-nums" aria-live="polite">
+          {list(weights)}
+          {change && ` → ${list(weights.map((kg) => adjustedWeight(kg, change)))}`} {unit}
+        </p>
+        <Button className="w-full" disabled={!change || busy} onClick={() => void apply()}>
           {t('history.batchWeightApply')}
         </Button>
       </div>

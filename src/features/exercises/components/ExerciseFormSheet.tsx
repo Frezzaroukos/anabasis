@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BottomSheet } from '@/components/ui/sheet';
-import { Input } from '@/components/ui/input';
+import { Field, FieldGroup, Input, Textarea } from '@/components/ui/input';
+import { Segmented } from '@/components/ui/segmented';
+import { SuggestInput } from '@/components/ui/suggest-input';
+import { SwitchRow } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { createExercise, updateExercise, listExercises, deleteExercise } from '@/lib/db/queries';
 import { getMergeImpact, mergeExercises } from '@/lib/db/exerciseMerge';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { nameMatches } from '@/lib/domain/exerciseNames';
 import type { DefaultUnit, Exercise, MovementType } from '@/lib/db/types';
-import { CategoryCombobox } from './CategoryCombobox';
 import { TagInput } from './TagInput';
-import { cn } from '@/lib/utils';
 
 interface ExerciseFormSheetProps {
   open: boolean;
@@ -164,20 +165,16 @@ export function ExerciseFormSheet({
       title={exercise ? t('exercises.editTitle') : t('exercises.newTitle')}
     >
       <div className="space-y-4 px-4 pb-4">
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">
-            {t('exercises.form.name')}
-          </label>
+        <Field label={t('exercises.form.name')}>
           <Input
             autoFocus
             value={form.name}
             onChange={(e) => patch({ name: e.target.value })}
             placeholder={t('exercises.form.namePlaceholder')}
-            aria-label={t('exercises.form.name')}
           />
-        </div>
+        </Field>
 
-        <CategoryCombobox
+        <SuggestInput
           label={t('exercises.form.category')}
           value={form.category}
           onChange={(category) => patch({ category })}
@@ -185,26 +182,17 @@ export function ExerciseFormSheet({
           placeholder={t('exercises.form.categoryPlaceholder')}
         />
 
-        <div>
-          <p className="mb-1.5 text-sm font-medium">{t('exercises.form.movementType')}</p>
-          <div className="flex flex-wrap gap-2">
-            {MOVEMENT_TYPES.map((mt) => (
-              <button
-                key={mt}
-                type="button"
-                onClick={() => patch({ movement_type: mt })}
-                className={cn(
-                  'rounded-md border border-border px-3 py-1.5 text-sm ring-offset-background transition-all duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                  form.movement_type === mt
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'hover:bg-accent',
-                )}
-              >
-                {t(`exercises.movementType.${mt}`)}
-              </button>
-            ))}
-          </div>
-        </div>
+        <FieldGroup label={t('exercises.form.movementType')}>
+          <Segmented
+            label={t('exercises.form.movementType')}
+            value={form.movement_type}
+            options={MOVEMENT_TYPES.map((mt) => ({
+              value: mt,
+              label: t(`exercises.movementType.${mt}`),
+            }))}
+            onChange={(movement_type) => patch({ movement_type })}
+          />
+        </FieldGroup>
 
         <TagInput
           label={t('exercises.form.equipment')}
@@ -213,68 +201,38 @@ export function ExerciseFormSheet({
           placeholder={t('exercises.form.equipmentPlaceholder')}
         />
 
-        <div className="space-y-2 rounded-lg border border-border p-3">
-          {(
-            [
-              ['is_weighted', 'exercises.form.isWeighted'],
-              ['is_bodyweight', 'exercises.form.isBodyweight'],
-            ] as const
-          ).map(([key, labelKey]) => (
-            <div key={key} className="flex items-center justify-between gap-3">
-              <p className="text-sm">{t(labelKey)}</p>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={form[key]}
-                aria-label={t(labelKey)}
-                onClick={() => patch({ [key]: !form[key] } as Partial<FormState>)}
-                className={cn(
-                  'h-6 w-11 shrink-0 rounded-full border border-border ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                  form[key] ? 'bg-primary' : 'bg-muted',
-                )}
-              >
-                <span
-                  className={cn(
-                    'block h-4 w-4 rounded-full bg-background transition-transform duration-150',
-                    form[key] ? 'translate-x-6' : 'translate-x-1',
-                  )}
-                />
-              </button>
-            </div>
-          ))}
-        </div>
+        <SwitchRow
+          label={t('exercises.form.isWeighted')}
+          checked={form.is_weighted}
+          onChange={(is_weighted) => patch({ is_weighted })}
+        />
+        <SwitchRow
+          label={t('exercises.form.isBodyweight')}
+          checked={form.is_bodyweight}
+          onChange={(is_bodyweight) => patch({ is_bodyweight })}
+        />
 
-        {/* Ελεύθερη μονάδα (μέτρα, θερμίδες, όροφοι…) — τα builtin είναι
-            απλώς προτάσεις, όχι όρια. Ίδιο combobox με την κατηγορία. */}
-        <CategoryCombobox
+        {/* Ελεύθερη μονάδα (μέτρα, θερμίδες, όροφοι…): οι έτοιμες είναι προτάσεις, όχι όρια. */}
+        <SuggestInput
           label={t('exercises.form.defaultUnit')}
           value={form.default_unit}
-          onChange={(v) => patch({ default_unit: v })}
-          suggestions={[...DEFAULT_UNITS]}
+          onChange={(default_unit) => patch({ default_unit })}
+          suggestions={DEFAULT_UNITS}
           placeholder={t('exercises.form.unitPlaceholder')}
         />
 
-        <div>
-          <label className="mb-1.5 block text-sm font-medium">
-            {t('exercises.form.notes')}
-          </label>
-          <textarea
+        <Field label={t('exercises.form.notes')}>
+          <Textarea
             value={form.notes}
             onChange={(e) => patch({ notes: e.target.value })}
             placeholder={t('exercises.form.notesPlaceholder')}
-            aria-label={t('exercises.form.notes')}
             rows={3}
-            className={cn(
-              'flex w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm',
-              'ring-offset-background placeholder:text-muted-foreground',
-              'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-            )}
           />
-        </div>
+        </Field>
 
         {exercise && (
           <details className="rounded-lg border border-border/70">
-            <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-muted-foreground">
+            <summary className="cursor-pointer px-3 py-3 text-sm font-medium text-muted-foreground">
               {t('exercises.merge.title')}
             </summary>
             <div className="space-y-2 px-3 pb-3">
@@ -287,13 +245,9 @@ export function ExerciseFormSheet({
                     <span className="inline-flex items-center rounded-full border border-primary bg-primary/10 px-3 py-1.5 text-sm font-medium">
                       {mergeTarget.name}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setMergeTargetId(null)}
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                    >
+                    <Button size="sm" variant="ghost" onClick={() => setMergeTargetId(null)}>
                       {t('common.cancel')}
-                    </button>
+                    </Button>
                   </div>
                   {mergeImpact != null && mergeImpact > 0 && (
                     <p className="text-xs text-muted-foreground">
@@ -329,7 +283,7 @@ export function ExerciseFormSheet({
                                 setMergeImpact(imp.total),
                               );
                             }}
-                            className="w-full px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
+                            className="w-full px-3 py-2 text-left text-sm transition-colors hover:bg-accent tap:min-h-11"
                           >
                             {e.name}
                           </button>
@@ -362,13 +316,13 @@ export function ExerciseFormSheet({
 
         {/* Διαγραφή μόνο για ΔΙΚΕΣ ΣΟΥ ασκήσεις — οι builtin αρχειοθετούνται. */}
         {exercise && exercise.user_id !== null && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
             onClick={() => setDeleteOpen(true)}
-            className="text-xs text-destructive underline-offset-2 hover:underline"
           >
             {t('exercises.deleteExercise')}
-          </button>
+          </Button>
         )}
 
         <div className="flex gap-2 pt-1">
@@ -388,7 +342,7 @@ export function ExerciseFormSheet({
 
       <ConfirmDialog
         open={deleteOpen}
-        title={t('exercises.deleteConfirmTitle')}
+        title={t('common.deleteNamed', { name: exercise?.name })}
         description={t('exercises.deleteConfirmDesc')}
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}

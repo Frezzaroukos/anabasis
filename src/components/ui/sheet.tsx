@@ -2,9 +2,10 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
-import { useBackToClose } from '@/hooks/useBackToClose';
+import { useOverlay } from '@/hooks/useOverlay';
 import { usePresence } from '@/hooks/usePresence';
 import { useKeyboardInset } from '@/hooks/useKeyboardInset';
+import { useTranslation } from 'react-i18next';
 
 interface BottomSheetProps {
   open: boolean;
@@ -14,7 +15,7 @@ interface BottomSheetProps {
   className?: string;
 }
 
-/** Minimal bottom sheet: backdrop + slide-up panel. Closes on backdrop / Escape. */
+/** Minimal bottom sheet: backdrop + slide-up panel. Closes on backdrop, back and Escape. */
 export function BottomSheet({
   open,
   onClose,
@@ -22,27 +23,15 @@ export function BottomSheet({
   children,
   className,
 }: BottomSheetProps) {
+  const { t } = useTranslation();
   const panelRef = React.useRef<HTMLDivElement>(null);
   const titleId = React.useId();
   const { mounted, closing } = usePresence(open);
   useFocusTrap(panelRef, open && mounted);
-  useBackToClose(open, onClose);
+  useOverlay(open, onClose);
   // Με ανοιχτό πληκτρολόγιο το sheet κάθεται ΠΑΝΩ του: αλλιώς πεδίο + «Αποθήκευση»
   // στο κάτω μέρος του (π.χ. σωματικό βάρος) έμεναν κρυμμένα πίσω από τα πλήκτρα.
   const keyboard = useKeyboardInset(open && mounted);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
-    };
-  }, [open, onClose]);
 
   if (!mounted) return null;
 
@@ -57,7 +46,7 @@ export function BottomSheet({
     >
       <button
         type="button"
-        aria-label="Close"
+        aria-label={t('common.close')}
         onClick={onClose}
         className={cn(
           'absolute inset-0 bg-black/45',
@@ -92,7 +81,7 @@ export function BottomSheet({
             {title}
           </div>
         )}
-        <div className="flex-1 overflow-y-auto overscroll-contain">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain pt-3">{children}</div>
       </div>
     </div>,
     document.body,

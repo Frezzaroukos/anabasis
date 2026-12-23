@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { redeemCode } from '@/lib/api/auth';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { errorText } from './errorText';
-import { Field, FormError } from './fields';
+import { FormError } from './fields';
 
 export function GiftCode() {
   const { t } = useTranslation();

@@ -1,3 +1,6 @@
+import { formatDay, localNoon } from '@/lib/format';
+import { CHART_TICK } from './chartTheme';
+
 /**
  * Κοινή πηγή αλήθειας για το χρονικό εύρος των charts (ARCHITECTURE-V4 §7):
  * 1M/3M/6M/1Y/All — οι μέρες πίσω από κάθε επιλογή ΚΑΙ η πυκνότητα των ticks.
@@ -23,24 +26,26 @@ export const CHART_RANGE_LABEL_KEY: Record<ChartRangeKey, string> = {
   ALL: 'progress.range.all',
 };
 
-/** Recharts `interval` ώστε ο άξονας να μην πλημμυρίζει σε μεγάλα εύρη. */
-export function tickIntervalFor(range: ChartRangeKey, pointCount: number): number {
-  const targetTicks = range === '1M' || range === '3M' ? 6 : 4;
-  if (pointCount <= targetTicks) return 0;
-  return Math.ceil(pointCount / targetTicks) - 1;
-}
+const YEAR_MS = 366 * 86_400_000;
 
 /**
- * `YYYY-MM-DD` → Date στις 12:00 ΤΟΠΙΚΗ ώρα. Το `new Date('2026-11-22')`
- * διαβάζεται ως UTC· σε ζώνη πίσω από το UTC (ή με DST) η ετικέτα δείχνει
- * την προηγούμενη μέρα. Το μεσημέρι είναι ασφαλές και στις δύο κατευθύνσεις.
+ * Ο άξονας ημερομηνιών κάθε γραφήματος: όσες ετικέτες χωρούν στο πλάτος, σε ίσες
+ * αποστάσεις. Γράφει μέρα και μήνα· μήνα και έτος μόνο όταν τα σημεία απλώνονται
+ * πάνω από χρόνο, αλλιώς ο ίδιος μήνας εμφανιζόταν δύο και τρεις φορές στη σειρά.
  */
-export function localNoon(isoDay: string): Date {
-  return new Date(`${isoDay.slice(0, 10)}T12:00:00`);
-}
-
-/** Μορφή ημερομηνίας στον άξονα: μέρα/μήνας για κοντινά, μήνας/έτος για μεγάλα. */
-export function tickFormatterFor(range: ChartRangeKey): (isoDate: string) => string {
-  if (range === '1M' || range === '3M') return (d: string) => d.slice(5);
-  return (d: string) => localNoon(d).toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
+export function dateAxis(points: ReadonlyArray<object>, key = 'date') {
+  const dayAt = (index: number) =>
+    localNoon(String((points.at(index) as Record<string, unknown> | undefined)?.[key])).getTime();
+  const style = dayAt(-1) - dayAt(0) > YEAR_MS ? 'month' : 'short';
+  return {
+    dataKey: key,
+    tickFormatter: (day: string) => formatDay(day, style),
+    interval: 'equidistantPreserveStart',
+    minTickGap: 12,
+    // Η τελευταία ετικέτα κεντράρεται στο τελευταίο σημείο: χωρίς περιθώριο κοβόταν.
+    padding: { right: 14 },
+    tick: CHART_TICK,
+    axisLine: false,
+    tickLine: false,
+  } as const;
 }

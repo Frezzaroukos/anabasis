@@ -10,6 +10,7 @@ import { errorText } from './errorText';
 import { FormError } from './fields';
 import { startPaymentWatch } from './paymentWatch';
 import { useBillingConfig } from './useBillingConfig';
+import { formatPrice } from '@/lib/money';
 
 /** Κάτω από τόσες θέσεις, το «απομένουν Ν» βοηθά κάποιον να αποφασίσει. */
 const FEW_LEFT = 50;
@@ -30,7 +31,7 @@ function offeredPlans(plans: BillingPlan[], account: Account): BillingPlan[] {
 }
 
 export function PlanPicker({ account, wanted }: { account: Account; wanted?: string | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { config, failed, retry } = useBillingConfig();
   const [busy, setBusy] = useState<BillingPlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +59,8 @@ export function PlanPicker({ account, wanted }: { account: Account; wanted?: str
 
   const plans = offeredPlans(config.plans, account);
   const standard = config.plans.find((p) => p.id === 'standard');
+  const priceOf = (plan: BillingPlan) =>
+    formatPrice(plan.amount, plan.currency, i18n.resolvedLanguage ?? 'en');
   const highlighted = plans.some((p) => p.id === wanted) ? wanted : plans.at(-1)?.id;
 
   const choose = async (plan: BillingPlanId) => {
@@ -87,13 +90,18 @@ export function PlanPicker({ account, wanted }: { account: Account; wanted?: str
           >
             <h3 className="font-display text-xl font-semibold">{t(`plans.${plan.id}.name`)}</h3>
             <p className="mt-3 font-display text-3xl font-semibold tabular-nums">
-              {plan.price_label}
+              {priceOf(plan)}{' '}
+              {plan.kind === 'subscription' && (
+                <span className="font-sans text-base font-normal text-muted-foreground">
+                  {t('plans.perMonth')}
+                </span>
+              )}
             </p>
             <p className="mt-2 flex-1 text-sm text-muted-foreground">
               {t(`plans.${plan.id}.desc`, { count: config.founding_limit })}
               {plan.id === 'founding' &&
                 standard &&
-                ` ${t('plans.later', { price: standard.price_label })}`}
+                ` ${t('plans.later', { price: priceOf(standard) })}`}
             </p>
             {plan.remaining != null && plan.remaining <= FEW_LEFT && (
               <p className="mt-2 text-sm font-semibold text-primary">

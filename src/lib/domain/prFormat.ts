@@ -7,7 +7,10 @@ export function formatPRValue(
   pr: Pick<PersonalRecord, 'type' | 'value'> & Partial<Pick<PersonalRecord, 'weight_kg'>>,
   unit: WeightUnit,
 ): string {
-  if (WEIGHT_PR_TYPES.has(pr.type)) return formatWeight(pr.value, unit);
+  if (WEIGHT_PR_TYPES.has(pr.type)) {
+    const lifted = pr.type === 'max_weight' || pr.type === 'max_total_load';
+    return formatWeight(pr.value, unit, { granularity: lifted ? 'load' : 'computed' });
+  }
   // Σκορ σε reps (κανόνας reps↔κιλά) — ΠΟΤΕ ως βάρος.
   if (pr.type === 'rep_equivalent') return `≈ ${Math.round(pr.value * 10) / 10}`;
   // Reps στο ίδιο φορτίο: το φορτίο είναι μέρος του ρεκόρ («10 kg × 8»).

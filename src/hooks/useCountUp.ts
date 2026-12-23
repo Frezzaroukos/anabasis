@@ -8,30 +8,40 @@ import { useEffect, useRef, useState } from 'react';
  */
 export function useCountUp(target: number, durationMs = 450, decimals = 0): number {
   const [value, setValue] = useState(target);
-  const fromRef = useRef(target);
-  const rafRef = useRef(0);
+  // Ό,τι δείχνει η οθόνη τώρα. Αν ο στόχος αλλάξει στη μέση της κίνησης,
+  // συνεχίζουμε από εδώ· αλλιώς μένει ένας ενδιάμεσος αριθμός.
+  const shown = useRef(target);
 
   useEffect(() => {
+    const show = (next: number) => {
+      shown.current = next;
+      setValue(next);
+    };
+    const from = shown.current;
+    if (from === target) return;
     const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     if (reduced || !Number.isFinite(target)) {
-      fromRef.current = target;
-      setValue(target);
+      show(target);
       return;
     }
-    const from = fromRef.current;
-    if (from === target) return;
-    const t0 = performance.now();
     const factor = 10 ** decimals;
+    let startedAt: number | null = null;
+    let frame = 0;
 
     const tick = (now: number) => {
-      const p = Math.max(0, Math.min(1, (now - t0) / durationMs));
+      startedAt ??= now;
+      const p = (now - startedAt) / durationMs;
+      if (p >= 1) {
+        // Στο τέλος ο ίδιος ο αριθμός, όχι ο στρογγυλεμένος της κίνησης.
+        show(target);
+        return;
+      }
       const eased = 1 - (1 - p) ** 3;
-      setValue(Math.round((from + (target - from) * eased) * factor) / factor);
-      if (p < 1) rafRef.current = requestAnimationFrame(tick);
-      else fromRef.current = target;
+      show(Math.round((from + (target - from) * eased) * factor) / factor);
+      frame = requestAnimationFrame(tick);
     };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
   }, [target, durationMs, decimals]);
 
   return value;

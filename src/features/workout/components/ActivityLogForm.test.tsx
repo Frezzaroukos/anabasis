@@ -129,12 +129,12 @@ describe('ActivityLogForm', () => {
     }
   });
 
-  it('αρνείται αρνητική/μηδενική απόσταση και άκυρη διάρκεια', async () => {
+  it('αρνείται μηδενική απόσταση και άκυρη διάρκεια', async () => {
     const run = await startWorkout('run');
     render(wrap(<ActivityLogForm workout={run} />));
 
     const distance = screen.getByLabelText('Distance (km)');
-    fireEvent.change(distance, { target: { value: '-5' } });
+    fireEvent.change(distance, { target: { value: '0' } });
     fireEvent.blur(distance);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
 
@@ -152,7 +152,7 @@ describe('ActivityLogForm', () => {
     const mobility = await startWorkout('mobility');
     render(wrap(<ActivityLogForm workout={mobility} />));
 
-    fireEvent.click(screen.getByRole('radio', { name: '4' }));
+    fireEvent.click(screen.getByRole('button', { name: '4' }));
 
     await waitFor(async () => {
       const updated = await db.workouts.get(mobility.id);

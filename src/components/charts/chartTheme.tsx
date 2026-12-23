@@ -20,6 +20,12 @@ export const CHART_TICK = {
 } as const;
 export const CHART_GOLD = 'hsl(var(--gold))';
 
+/** Για κάθε <Line>/<Area>/<Bar>. Το Recharts αγνοεί το «λιγότερη κίνηση» του συστήματος. */
+export const CHART_MOTION = {
+  isAnimationActive: !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  animationDuration: 500,
+} as const;
+
 /** id που περνάς σε fill="url(#…)" του <Area>. */
 export const ACCENT_FILL_ID = 'anabasis-accent-fill';
 export const GOLD_FILL_ID = 'anabasis-gold-fill';

@@ -72,7 +72,7 @@ describe('PR detection end-to-end', () => {
 });
 
 describe('HistoryPage', () => {
-  it('δείχνει ολοκληρωμένη προπόνηση και τα πρόσφατα PRs', async () => {
+  it('δείχνει τις ολοκληρωμένες προπονήσεις με την κύρια άσκησή τους', async () => {
     render(
       <I18nextProvider i18n={i18next}>
         <MemoryRouter>
@@ -80,10 +80,9 @@ describe('HistoryPage', () => {
         </MemoryRouter>
       </I18nextProvider>,
     );
-    await waitFor(() => expect(screen.getByText('Recent PRs')).toBeTruthy());
-    // το όνομα άσκησης έρχεται από το exercise map
-    await waitFor(() =>
-      expect(screen.getAllByText('Bench Press').length).toBeGreaterThan(0),
-    );
+    const cards = () =>
+      screen.getAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('/history/'));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    for (const card of cards()) expect(card.textContent).toContain('Bench Press');
   });
 });

@@ -27,7 +27,7 @@ export function PRBodyNote({
   const change = prBodyChange(pr, prev);
   if (!change) return null;
   return (
-    <span className={className ?? 'block text-[11px] text-muted-foreground'}>
+    <span className={className ?? 'block text-xs text-muted-foreground'}>
       {t('history.prBody.total', { delta: signedWeight(change.valueDeltaKg, unit) })} ·{' '}
       {t('history.prBody.body', { delta: signedWeight(change.bodyDeltaKg, unit) })}
       {change.estimated ? ` ≈ ${t('history.prBody.estimated')}` : ''}

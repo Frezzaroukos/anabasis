@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BottomSheet } from '@/components/ui/sheet';
-import { Input } from '@/components/ui/input';
+import { Field, FieldGroup, Input } from '@/components/ui/input';
+import { SwitchRow } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { createActivity, updateActivity } from '@/lib/db/queries';
@@ -23,7 +24,6 @@ const DEFAULTS = {
 
 /**
  * Φόρμα δραστηριότητας — δημιουργία ΚΑΙ επεξεργασία (και των builtin).
- * Ελεύθερο emoji αντί για λίστα εικονιδίων: ο χρήστης γράφει ό,τι θέλει.
  */
 export function ActivityFormSheet({ open, onClose, activity = null }: ActivityFormSheetProps) {
   const { t } = useTranslation();
@@ -75,31 +75,16 @@ export function ActivityFormSheet({ open, onClose, activity = null }: ActivityFo
       title={activity ? t('activities.edit') : t('activities.new')}
     >
       <div className="space-y-4 px-4 pb-6">
-        {/*
-          Το όνομα πρώτο και μόνο του. Το πεδίο συμβόλου έπιανε την πρώτη θέση
-          ενώ το σύμβολο δεν εμφανίζεται πλέον πουθενά — η ταυτότητα της
-          δραστηριότητας είναι το ΧΡΩΜΑ (παρακάτω), που φαίνεται στο ημερολόγιο
-          και στα chips επιλογής.
-        */}
-        <div className="flex items-end gap-2">
-          <label className="flex flex-1 flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t('activities.label')}
-            </span>
-            <Input
-              autoFocus
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={t('activities.labelPlaceholder')}
-              className="h-10"
-            />
-          </label>
-        </div>
+        <Field label={t('activities.label')}>
+          <Input
+            autoFocus
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder={t('activities.labelPlaceholder')}
+          />
+        </Field>
 
-        <div className="space-y-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('activities.icon')}
-          </span>
+        <FieldGroup label={t('activities.icon')}>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('activities.icon')}>
             {ACTIVITY_ICON_NAMES.map((name) => {
               const Icon = ACTIVITY_ICONS[name]!;
@@ -113,7 +98,7 @@ export function ActivityFormSheet({ open, onClose, activity = null }: ActivityFo
                   aria-label={name}
                   onClick={() => setIcon(name)}
                   className={cn(
-                    'flex h-9 w-9 items-center justify-center rounded-md border transition-colors',
+                    'flex h-9 w-9 items-center justify-center rounded-md border transition-colors tap:h-11 tap:w-11',
                     active
                       ? 'border-primary bg-primary/10 text-foreground'
                       : 'border-border/70 text-muted-foreground hover:text-foreground',
@@ -124,12 +109,9 @@ export function ActivityFormSheet({ open, onClose, activity = null }: ActivityFo
               );
             })}
           </div>
-        </div>
+        </FieldGroup>
 
-        <div className="space-y-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('activities.color')}
-          </span>
+        <FieldGroup label={t('activities.color')}>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('activities.color')}>
             {ACTIVITY_DOT_COLORS.map((c) => (
               <button
@@ -151,55 +133,20 @@ export function ActivityFormSheet({ open, onClose, activity = null }: ActivityFo
               </button>
             ))}
           </div>
-        </div>
+        </FieldGroup>
 
-        <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
-          <div>
-            <p className="text-sm">{t('activities.usesSets')}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{t('activities.usesSetsHint')}</p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={usesSets}
-            aria-label={t('activities.usesSets')}
-            onClick={() => setUsesSets((v) => !v)}
-            className={cn(
-              'h-6 w-11 shrink-0 rounded-full border border-border transition-colors',
-              usesSets ? 'bg-primary' : 'bg-muted',
-            )}
-          >
-            <span
-              className={cn(
-                'block h-4 w-4 rounded-full bg-background transition-transform',
-                usesSets ? 'translate-x-6' : 'translate-x-1',
-              )}
-            />
-          </button>
-        </div>
-
+        <SwitchRow
+          label={t('activities.usesSets')}
+          hint={t('activities.usesSetsHint')}
+          checked={usesSets}
+          onChange={setUsesSets}
+        />
         {!usesSets && (
-          <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
-            <p className="text-sm">{t('activities.tracksDistance')}</p>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={tracksDistance}
-              aria-label={t('activities.tracksDistance')}
-              onClick={() => setTracksDistance((v) => !v)}
-              className={cn(
-                'h-6 w-11 shrink-0 rounded-full border border-border transition-colors',
-                tracksDistance ? 'bg-primary' : 'bg-muted',
-              )}
-            >
-              <span
-                className={cn(
-                  'block h-4 w-4 rounded-full bg-background transition-transform',
-                  tracksDistance ? 'translate-x-6' : 'translate-x-1',
-                )}
-              />
-            </button>
-          </div>
+          <SwitchRow
+            label={t('activities.tracksDistance')}
+            checked={tracksDistance}
+            onChange={setTracksDistance}
+          />
         )}
 
         <div className="flex gap-2 pt-2">

@@ -48,14 +48,18 @@ export function GoalProgramLink({ goal }: { goal: Goal }) {
         <Link
           key={program.id}
           to={`/programs/${program.id}`}
-          className="flex items-center gap-1 whitespace-nowrap rounded-full bg-elevated px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-elevated px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CalendarCheck className="h-3 w-3 shrink-0" aria-hidden />
-          {program.name} ·{' '}
-          <span className="font-mono tabular-nums">
-            {adherence.completedThisWeek}/{adherence.target}
-          </span>{' '}
-          {t('programs.thisWeek')}
+          <span className="min-w-0 break-words">
+            {program.name} ·{' '}
+            <span className="whitespace-nowrap">
+              <span className="font-mono tabular-nums">
+                {adherence.completedThisWeek}/{adherence.target}
+              </span>{' '}
+              {t('programs.thisWeek')}
+            </span>
+          </span>
         </Link>
       ))}
     </div>

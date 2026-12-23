@@ -7,7 +7,7 @@ import { db } from '@/lib/db';
 import { restoreWorkout, setWorkoutType, softDeleteWorkout, updateWorkoutMeta } from '@/lib/db/queries';
 import { BottomSheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/toast-context';
 import { cn } from '@/lib/utils';
@@ -93,19 +93,13 @@ export function DayWorkoutRow({
 
       <BottomSheet open={editOpen} onClose={() => setEditOpen(false)} title={t('calendar.editWorkout', { name: title })}>
         <div className="space-y-4 px-4 pb-4">
-          <label className="block">
-            <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              {t('calendar.workoutName')}
-            </span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} className="h-11" />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              {t('calendar.workoutNotes')}
-            </span>
-            <Input value={notes} onChange={(e) => setNotes(e.target.value)} className="h-11" />
-          </label>
-          <Button className="h-11" onClick={() => void save()}>
+          <Field label={t('calendar.workoutName')}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label={t('calendar.workoutNotes')}>
+            <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+          <Button onClick={() => void save()}>
             {t('common.save')}
           </Button>
         </div>

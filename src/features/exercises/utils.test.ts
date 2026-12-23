@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Exercise, Skill } from '@/lib/db/types';
 import {
+  arrangeLibrary,
   categoryDotClass,
-  groupLibraryByCategory,
   groupLikelyDuplicates,
-  matchesExerciseFilters,
-  matchesLibraryFilter,
+  inLibraryView,
   normalizeSkillCategory,
-  sortExercises,
+  type LibraryItem,
 } from './utils';
 
 const t = '2026-01-01T00:00:00.000Z';
@@ -62,57 +61,83 @@ describe('normalizeSkillCategory', () => {
   });
 });
 
-describe('groupLibraryByCategory (οργανωτικό merge exercises + skills)', () => {
-  it('βάζει exercise και normalized-category skill στο ΙΔΙΟ section', () => {
-    const exercises = [makeExercise({ id: 'ex-legs', name: 'Squat', category: 'legs' })];
-    const skills = [makeSkill({ id: 'sk-lower', name: 'Pistol Squat', category: 'lower' })];
-    const groups = groupLibraryByCategory(exercises, skills, ['legs']);
+const exerciseItem = (overrides: Partial<Exercise>): LibraryItem => ({
+  kind: 'exercise',
+  exercise: makeExercise(overrides),
+});
+const skillItem = (overrides: Partial<Skill>): LibraryItem => ({
+  kind: 'skill',
+  skill: makeSkill(overrides),
+});
 
-    expect(groups).toHaveLength(1);
-    expect(groups[0]!.category).toBe('legs');
-    expect(groups[0]!.items).toHaveLength(2);
-    const kinds = groups[0]!.items.map((i) => i.kind).sort();
-    expect(kinds).toEqual(['exercise', 'skill']);
-  });
+describe('arrangeLibrary', () => {
+  const summaryOf = (id: string) =>
+    ({
+      row: { lastTrainedAt: '2026-05-01T08:00:00.000Z', setCount: 2 },
+      squat: { lastTrainedAt: '2026-03-01T08:00:00.000Z', setCount: 9 },
+    })[id];
+  const items = [
+    exerciseItem({ id: 'squat', name: 'Zercher Squat', category: 'legs' }),
+    exerciseItem({ id: 'row', name: 'Row', category: 'pull' }),
+    exerciseItem({ id: 'new', name: 'Bench Press', category: 'push' }),
+    skillItem({ id: 'pistol', name: 'Airborne Lunge', category: 'lower' }),
+  ];
+  const names = (sort: 'name' | 'recent' | 'frequency') =>
+    arrangeLibrary(items, sort, summaryOf).map((g) => [
+      g.category,
+      ...g.items.map((i) => (i.kind === 'exercise' ? i.exercise.name : i.skill.name)),
+    ]);
 
-  it('ταξινομεί αλφαβητικά ανεξαρτήτως τύπου (exercise ή skill)', () => {
-    const exercises = [makeExercise({ id: 'ex-1', name: 'Zercher Squat', category: 'legs' })];
-    const skills = [makeSkill({ id: 'sk-1', name: 'Airborne Lunge', category: 'lower' })];
-    const groups = groupLibraryByCategory(exercises, skills, ['legs']);
-
-    expect(groups[0]!.items.map((i) => (i.kind === 'exercise' ? i.exercise.name : i.skill.name))).toEqual([
-      'Airborne Lunge',
-      'Zercher Squat',
+  it('αλφαβητικά: μία ενότητα ανά κατηγορία, με τα skills μέσα στη δική τους', () => {
+    expect(names('name')).toEqual([
+      ['legs', 'Airborne Lunge', 'Zercher Squat'],
+      ['pull', 'Row'],
+      ['push', 'Bench Press'],
     ]);
   });
 
-  it('κόβει κατηγορίες χωρίς κανένα item', () => {
-    const groups = groupLibraryByCategory([], [], ['push', 'pull']);
-    expect(groups).toEqual([]);
+  it('με σειρά χρήσης: μία λίστα, και η σειρά φτάνει ως την οθόνη', () => {
+    expect(names('recent')).toEqual([
+      [null, 'Row', 'Zercher Squat', 'Airborne Lunge', 'Bench Press'],
+    ]);
+    expect(names('frequency')).toEqual([
+      [null, 'Zercher Squat', 'Row', 'Airborne Lunge', 'Bench Press'],
+    ]);
+  });
+
+  it('χωρίς τίποτα να δείξει, δεν δίνει άδεια ενότητα', () => {
+    expect(arrangeLibrary([], 'name', summaryOf)).toEqual([]);
+    expect(arrangeLibrary([], 'recent', summaryOf)).toEqual([]);
   });
 });
 
-describe('matchesLibraryFilter', () => {
-  const me = 'user-a';
-  const mine = { user_id: me, is_archived: false };
+describe('inLibraryView', () => {
+  const mine = { user_id: 'user-a', is_archived: false };
   const builtin = { user_id: null, is_archived: false };
-  const archived = { user_id: me, is_archived: true };
+  const archived = { user_id: 'user-a', is_archived: true };
+  const see = (row: typeof mine | typeof builtin, view: Parameters<typeof inLibraryView>[1], used = false) =>
+    inLibraryView(row, view, { userId: 'user-a', used });
 
-  it('all: δείχνει ό,τι δεν είναι archived', () => {
-    expect(matchesLibraryFilter(mine, 'all', me)).toBe(true);
-    expect(matchesLibraryFilter(builtin, 'all', me)).toBe(true);
-    expect(matchesLibraryFilter(archived, 'all', me)).toBe(false);
+  it('all: ό,τι δεν είναι αρχειοθετημένο', () => {
+    expect([see(mine, 'all'), see(builtin, 'all'), see(archived, 'all')]).toEqual([true, true, false]);
   });
 
-  it('mine: μόνο δικά σου, όχι builtin ούτε archived', () => {
-    expect(matchesLibraryFilter(mine, 'mine', me)).toBe(true);
-    expect(matchesLibraryFilter(builtin, 'mine', me)).toBe(false);
-    expect(matchesLibraryFilter(archived, 'mine', me)).toBe(false);
+  it('mine: μόνο τα δικά σου', () => {
+    expect([see(mine, 'mine'), see(builtin, 'mine'), see(archived, 'mine')]).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
-  it('archived: μόνο ό,τι είναι archived', () => {
-    expect(matchesLibraryFilter(archived, 'archived', me)).toBe(true);
-    expect(matchesLibraryFilter(mine, 'archived', me)).toBe(false);
+  it('used/unused: κατά χρήση, ποτέ αρχειοθετημένα', () => {
+    expect([see(mine, 'used', true), see(mine, 'used', false)]).toEqual([true, false]);
+    expect([see(mine, 'unused', true), see(mine, 'unused', false)]).toEqual([false, true]);
+    expect([see(archived, 'used', true), see(archived, 'unused', false)]).toEqual([false, false]);
+  });
+
+  it('archived: μόνο αυτά', () => {
+    expect([see(mine, 'archived'), see(archived, 'archived')]).toEqual([false, true]);
   });
 });
 
@@ -141,54 +166,5 @@ describe('groupLikelyDuplicates', () => {
       makeExercise({ id: 'b', name: 'Back Squat' }),
     ];
     expect(groupLikelyDuplicates(rows)).toEqual([]);
-  });
-});
-
-describe('matchesExerciseFilters', () => {
-  const me = 'user-a';
-  const setCounts: Record<string, number> = { used: 5, unused: 0 };
-  const setCountOf = (id: string) => setCounts[id] ?? 0;
-  const base = { source: 'all' as const, category: null, usage: 'any' as const, setCountOf };
-
-  it('φιλτράρει κατά χρήση (used/unused)', () => {
-    const used = makeExercise({ id: 'used', user_id: me, name: 'U', category: 'push' });
-    const unused = makeExercise({ id: 'unused', user_id: me, name: 'X', category: 'push' });
-    expect(matchesExerciseFilters(used, { ...base, usage: 'used' }, me)).toBe(true);
-    expect(matchesExerciseFilters(unused, { ...base, usage: 'used' }, me)).toBe(false);
-    expect(matchesExerciseFilters(unused, { ...base, usage: 'unused' }, me)).toBe(true);
-    expect(matchesExerciseFilters(used, { ...base, usage: 'unused' }, me)).toBe(false);
-  });
-
-  it('φιλτράρει κατά κατηγορία', () => {
-    const push = makeExercise({ id: 'p', name: 'P', category: 'push' });
-    expect(matchesExerciseFilters(push, { ...base, category: 'push' }, me)).toBe(true);
-    expect(matchesExerciseFilters(push, { ...base, category: 'legs' }, me)).toBe(false);
-  });
-});
-
-describe('sortExercises', () => {
-  const summaryOf = (id: string) =>
-    ({
-      a: { lastTrainedAt: '2026-03-01', setCount: 2 },
-      b: { lastTrainedAt: '2026-05-01', setCount: 9 },
-      c: { lastTrainedAt: null, setCount: 0 },
-    })[id];
-
-  const items = [
-    { id: 'a', name: 'Bravo' },
-    { id: 'b', name: 'Alpha' },
-    { id: 'c', name: 'Charlie' },
-  ];
-
-  it('name: αλφαβητικά', () => {
-    expect(sortExercises(items, 'name', summaryOf).map((x) => x.id)).toEqual(['b', 'a', 'c']);
-  });
-
-  it('recent: πιο πρόσφατο πρώτο', () => {
-    expect(sortExercises(items, 'recent', summaryOf).map((x) => x.id)).toEqual(['b', 'a', 'c']);
-  });
-
-  it('frequency: περισσότερα σετ πρώτα', () => {
-    expect(sortExercises(items, 'frequency', summaryOf).map((x) => x.id)).toEqual(['b', 'a', 'c']);
   });
 });

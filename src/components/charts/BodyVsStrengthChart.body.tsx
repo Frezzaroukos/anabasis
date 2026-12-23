@@ -14,23 +14,23 @@ import type { WeightUnit } from '@/lib/db/types';
 import {
   CHART_GOLD,
   CHART_GRID,
+  CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
   CHART_TICK,
   TOOLTIP_STYLE,
 } from './chartTheme';
-import { localNoon, tickFormatterFor, tickIntervalFor, type ChartRangeKey } from './timeRange';
+import { dateAxis } from './timeRange';
+import { formatDay } from '@/lib/format';
 
 /** Lazy recharts σώμα: δύο γραμμές σε κοινό δείκτη (πρώτη τιμή = 100). */
 export default function BodyVsStrengthChartBody({
   data,
   unit,
-  range,
   summary,
 }: {
   data: BodyVsStrengthPoint[];
   unit: WeightUnit;
-  range: ChartRangeKey;
   summary: string;
 }) {
   const { t } = useTranslation();
@@ -39,14 +39,7 @@ export default function BodyVsStrengthChartBody({
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-          <XAxis
-            dataKey="date"
-            tickFormatter={tickFormatterFor(range)}
-            interval={tickIntervalFor(range, data.length)}
-            tick={CHART_TICK}
-            axisLine={false}
-            tickLine={false}
-          />
+          <XAxis {...dateAxis(data)} />
           <YAxis
             domain={['dataMin - 2', 'dataMax + 2']}
             tick={CHART_TICK}
@@ -58,7 +51,7 @@ export default function BodyVsStrengthChartBody({
           <ReferenceLine y={100} stroke={CHART_GRID} strokeDasharray="4 4" />
           <Tooltip
             contentStyle={TOOLTIP_STYLE}
-            labelFormatter={(d: string) => localNoon(d).toLocaleDateString()}
+            labelFormatter={(d: string) => formatDay(d)}
             formatter={(_v: number, name: string, item) => {
               const p = (item as { payload?: BodyVsStrengthPoint } | undefined)?.payload;
               if (name === 'strengthIdx') {
@@ -68,6 +61,7 @@ export default function BodyVsStrengthChartBody({
             }}
           />
           <Line
+            {...CHART_MOTION}
             type="monotone"
             dataKey="strengthIdx"
             name="strengthIdx"
@@ -77,6 +71,7 @@ export default function BodyVsStrengthChartBody({
             connectNulls
           />
           <Line
+            {...CHART_MOTION}
             type="monotone"
             dataKey="bodyIdx"
             name="bodyIdx"

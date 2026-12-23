@@ -61,7 +61,7 @@ export function QuickWeightSheet({ open, onClose }: { open: boolean; onClose: ()
   return (
     <BottomSheet open={open} onClose={onClose} title={t('dashboard.logWeightTitle')}>
       <div className="space-y-3 px-4 pb-4">
-        <p id={labelId} className="text-xs uppercase tracking-wide text-muted-foreground">
+        <p id={labelId} className="text-sm font-medium">
           {t('body.weight')} ({unit})
         </p>
         <WeightStepper value={value} unit={unit} labelledBy={labelId} onChange={setValue} />
@@ -69,7 +69,7 @@ export function QuickWeightSheet({ open, onClose }: { open: boolean; onClose: ()
           <p className="text-xs text-muted-foreground">{t('body.prefilledFromLast')}</p>
         )}
         <div className="flex items-center gap-2">
-          <Button className="h-11" disabled={parseDisplayWeight(value) == null} onClick={() => void save()}>
+          <Button disabled={parseDisplayWeight(value) == null} onClick={() => void save()}>
             {t('body.save')}
           </Button>
           {saved && (

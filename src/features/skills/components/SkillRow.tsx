@@ -22,7 +22,6 @@ interface SkillRowProps {
  */
 export function SkillRow({ skill, mastered, total, done, onToggleArchive }: SkillRowProps) {
   const { t } = useTranslation();
-  const isBuiltin = skill.user_id === null;
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   return (
@@ -34,17 +33,20 @@ export function SkillRow({ skill, mastered, total, done, onToggleArchive }: Skil
         >
           <SkillMark code={skill.short_code} name={skill.name} />
           <div className="min-w-0 flex-1">
-            <p className="flex min-w-0 items-center gap-2 text-sm font-medium">
-              <span className="truncate">{skill.name}</span>
-              {mastered && <Trophy className="h-3.5 w-3.5 shrink-0 text-gold-strong" aria-hidden />}
-              <CategoryBadge category={skill.category} />
-              {!isBuiltin && (
-                <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide text-primary">
-                  {t('skills.custom')}
-                </span>
+            <p className="break-words text-sm font-medium">
+              {skill.name}
+              {mastered && (
+                <Trophy
+                  className="ml-1.5 inline h-3.5 w-3.5 align-[-0.15em] text-gold-strong"
+                  aria-hidden
+                />
               )}
             </p>
-            <p className="line-clamp-2 text-xs text-muted-foreground">{skill.ultimate_goal}</p>
+            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+              <CategoryBadge category={skill.category} className="mr-1.5 py-0" />
+              {skill.user_id !== null && `${t('skills.custom')} · `}
+              {skill.ultimate_goal}
+            </p>
           </div>
           {/* Η πρόοδος δεξιά, σε σταθερή στήλη — σκανάρεις τη λίστα κάθετα και
               βλέπεις πού είσαι σε κάθε skill χωρίς να διαβάζεις. */}

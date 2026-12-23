@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { errorText } from './errorText';
 import { FormError } from './fields';
+import { formatDay } from '@/lib/format';
 
 const OS = [
   ['iPhone', /iPhone/],
@@ -35,7 +36,7 @@ function deviceName(userAgent: string | null): string | null {
 
 /** Πού είναι ανοιχτός ο λογαριασμός. Η τρέχουσα συσκευή έχει το κανονικό «Αποσύνδεση». */
 export function DevicesCard() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [sessions, setSessions] = useState<AuthSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,9 +87,7 @@ export function DevicesCard() {
                   {session.current
                     ? t('account.thisDevice')
                     : t('account.lastUsed', {
-                        date: new Date(
-                          session.last_used_at ?? session.created_at,
-                        ).toLocaleDateString(i18n.resolvedLanguage),
+                        date: formatDay(session.last_used_at ?? session.created_at),
                       })}
                 </p>
               </div>

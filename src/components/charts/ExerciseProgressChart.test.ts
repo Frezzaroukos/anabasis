@@ -21,7 +21,7 @@ describe('prTypeFor', () => {
 });
 
 import { METRIC_OPTIONS, resolveMetrics } from './ExerciseProgressChart';
-import { localNoon } from './timeRange';
+import { localNoon } from '@/lib/format';
 
 describe('resolveMetrics', () => {
   const all = ['topWeight', 'e1rm', 'reps', 'volume', 'hold'] as const;

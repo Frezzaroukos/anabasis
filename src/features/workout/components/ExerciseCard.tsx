@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Check, Compass, Copy, HelpCircle, Plus, TrendingDown, Weight, X, Zap } from 'lucide-react';
+import { Check, Compass, Copy, Plus, Trash2, TrendingDown, Weight, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { hapticTick } from '@/lib/touch';
 import { queries } from '@/lib/db';
@@ -11,16 +11,18 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { formatWeight } from '@/lib/units';
 import { buildLastPerformance, suggestNextForExercise } from '@/lib/domain/coach';
 import { formatMove } from '@/features/coach/format';
+import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import type { Exercise, ProgramExercise, SetEntry, SetType } from '@/lib/db/types';
 import { categoryDotClass } from '@/features/exercises/utils';
 import { resolveSetGroup, suggestDropWeightKg, type SetChain } from '../utils';
 import { isRestTimerEnabled, startRest } from '../restTimer';
-import { parseQuickSets } from '../quickLog';
+import type { QuickSet } from '../quickLog';
 import type { SetIntensity } from './AddSetInline';
 import { SetRow } from './SetRow';
 import { AddSetInline } from './AddSetInline';
+import { LoadToggle } from './LoadToggle';
+import { QuickSetsForm } from './QuickSetsForm';
 import { RungCelebration } from './RungCelebration';
 
 interface ExerciseCardProps {
@@ -40,6 +42,8 @@ interface ExerciseCardProps {
   onNeedBodyweight?: () => void;
   /** Επιτρέπει αφαίρεση άδειας άσκησης (0 σετ) από την τρέχουσα προπόνηση. */
   onRemove?: () => void;
+  /** Το σετ γράφτηκε σε λάθος άσκηση. */
+  onMoveSet?: (setId: string) => void;
 }
 
 /** Δόνηση επιβεβαίωσης: απλό σετ / νέο ρεκόρ (ms). */
@@ -59,6 +63,7 @@ export function ExerciseCard({
   startCollapsed = false,
   onNeedBodyweight,
   onRemove,
+  onMoveSet,
 }: ExerciseCardProps) {
   const { t } = useTranslation();
   const settings = useAppSettings();
@@ -66,10 +71,7 @@ export function ExerciseCard({
   const [adding, setAdding] = useState(sets.length === 0 && !startCollapsed);
   const [setType, setSetType] = useState<SetType>('normal');
   const [quickMode, setQuickMode] = useState(false);
-  const [quickText, setQuickText] = useState('');
-  const [quickBusy, setQuickBusy] = useState(false);
   const [repeatBusy, setRepeatBusy] = useState(false);
-  const [showQuickHelp, setShowQuickHelp] = useState(false);
   // Πόσα ρεκόρ έσπασε το πιο πρόσφατο σετ — για τη γιορτή (χρυσό pulse).
   const [prCount, setPrCount] = useState(0);
   // Drop set: προ-συμπλήρωση ~80% του προηγούμενου βάρους. Το formKey ξαναστήνει
@@ -263,33 +265,36 @@ export function ExerciseCard({
     }
   };
 
-  /**
-   * Γρήγορη καταγραφή ολόκληρης άσκησης σε μία γραμμή («30kg 5+4+3(drop set 10kg 7)»,
-   * «80kg 1 + 90kg 1 + 100kg 1», «18kg 4xmax», «26kg 2,5+1»).
-   */
-  const onQuickSubmit = async () => {
-    if (quickBusy) return;
-    const parsed = parseQuickSets(quickText, weighted, unit);
-    if (parsed.length === 0) return;
-    setQuickBusy(true);
-    try {
-      const res = await addQuickSets({
-        workoutId,
-        exercise,
-        parsed,
-        weighted,
-        bodyweightKg,
-      });
-      logged(res.newPRs.length);
-      setQuickText('');
-      setQuickMode(false);
-      setAdding(false);
-    } finally {
-      setQuickBusy(false);
-    }
+  const onQuickSubmit = async (parsed: QuickSet[]) => {
+    const res = await addQuickSets({ workoutId, exercise, parsed, weighted, bodyweightKg });
+    logged(res.newPRs.length);
+    setQuickMode(false);
+    setAdding(false);
   };
 
-  const quickPreview = parseQuickSets(quickText, weighted, unit);
+  const canRemove = onRemove != null && visibleSets.length === 0;
+  const actions: MenuAction[] = [
+    { label: t('workout.quickLog'), Icon: Zap, onSelect: () => setQuickMode(true) },
+    ...(latestSet && !isHold
+      ? [
+          {
+            label: t('workout.addDropSet'),
+            Icon: TrendingDown,
+            onSelect: () => void onStartDropSet(),
+          },
+        ]
+      : []),
+    ...(canRemove
+      ? [
+          {
+            label: t('workout.removeExercise'),
+            Icon: Trash2,
+            onSelect: onRemove,
+            destructive: true,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <article
@@ -298,82 +303,47 @@ export function ExerciseCard({
         adding || quickMode ? 'bg-elevated' : 'bg-card',
       )}
     >
-      <header className="flex items-center justify-between gap-2 px-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn('h-2 w-2 shrink-0 rounded-full', categoryDotClass(exercise.category))}
-            aria-hidden
-          />
-          <span className="min-w-0 truncate text-sm font-medium">{exercise.name}</span>
-          {target?.group_key && (
+      <header className="flex items-start gap-2 py-1 pl-3 pr-1">
+        <div className="min-w-0 flex-1 py-2.5">
+          <h3 className="flex items-baseline gap-2 text-sm font-medium leading-snug">
             <span
-              className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-primary"
-              title={t('workout.programGroup', { key: target.group_key })}
-            >
-              {target.group_key}
-            </span>
-          )}
-          {targetLabel && (
-            <span className="shrink-0 rounded-full bg-elevated px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-              {targetLabel}
-            </span>
-          )}
-          {coachHint && <CoachProgressionHint hint={coachHint} />}
-          {prCount > 0 && (
-            <span
-              className="flex shrink-0 items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold text-gold-strong"
-              role="status"
-              aria-live="polite"
-            >
-              🏆 {prCount > 1 ? `${prCount} ${t('workout.prs')}` : t('workout.pr')}
-            </span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {supportsToggle && (
-            <div
-              role="tablist"
-              className="flex shrink-0 rounded-md bg-elevated p-0.5 text-xs font-medium"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!weighted}
-                onClick={() => onWeightedChange(false)}
-                className={cn(
-                  'rounded px-2 py-0.5 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring tap:hit-area tap:px-2.5 tap:py-1',
-                  !weighted ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {t('workout.bodyweight')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={weighted}
-                onClick={() => onWeightedChange(true)}
-                className={cn(
-                  'rounded px-2 py-0.5 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring tap:hit-area tap:px-2.5 tap:py-1',
-                  weighted ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {t('workout.weighted')}
-              </button>
+              className={cn(
+                'h-2 w-2 shrink-0 -translate-y-px rounded-full',
+                categoryDotClass(exercise.category),
+              )}
+              aria-hidden
+            />
+            <span className="min-w-0 break-words">{exercise.name}</span>
+          </h3>
+          {(target?.group_key || targetLabel || coachHint || prCount > 0) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-4">
+              {target?.group_key && (
+                <span
+                  className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-semibold uppercase text-primary"
+                  title={t('workout.programGroup', { key: target.group_key })}
+                >
+                  {target.group_key}
+                </span>
+              )}
+              {targetLabel && (
+                <span className="rounded-full bg-elevated px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                  {targetLabel}
+                </span>
+              )}
+              {coachHint && <CoachProgressionHint hint={coachHint} />}
+              {prCount > 0 && (
+                <span
+                  className="flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold text-gold-strong"
+                  role="status"
+                  aria-live="polite"
+                >
+                  🏆 {prCount > 1 ? `${prCount} ${t('workout.prs')}` : t('workout.pr')}
+                </span>
+              )}
             </div>
           )}
-          {onRemove && visibleSets.length === 0 && (
-            <button
-              type="button"
-              onClick={onRemove}
-              aria-label={t('workout.removeExercise')}
-              title={t('workout.removeExercise')}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground tap:min-h-11 tap:min-w-11"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
         </div>
+        <ActionMenu name={exercise.name} actions={actions} className="mt-0.5" />
       </header>
 
       <RungCelebration active={prCount > 0} className="absolute -right-1 -top-1 z-10 h-11 w-11" />
@@ -404,94 +374,26 @@ export function ExerciseCard({
               weighted={weighted}
               holdMode={isHold}
               onDuplicated={logged}
+              onMoveToExercise={onMoveSet ? () => onMoveSet(s.id) : undefined}
             />
           ))}
         </div>
       )}
 
       <div className="border-t border-border/40 p-2">
-        {quickMode ? (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Input
-                autoFocus
-                value={quickText}
-                onChange={(e) => setQuickText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && quickPreview.length > 0) void onQuickSubmit();
-                  if (e.key === 'Escape') setQuickMode(false);
-                }}
-                placeholder={
-                  isHold
-                    ? t('workout.quickPlaceholderHold')
-                    : weighted
-                      ? t('workout.quickPlaceholder')
-                      : t('workout.quickPlaceholderBw')
-                }
-                className="h-9 font-mono tabular-nums tap:h-11"
-                aria-label={t('workout.quickLog')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowQuickHelp(!showQuickHelp)}
-                className="flex shrink-0 items-center justify-center text-muted-foreground hover:text-primary tap:min-h-11 tap:min-w-11"
-                aria-label={t('workout.quickLog')}
-              >
-                <HelpCircle className="h-5 w-5" />
-              </button>
-              <Button
-                size="sm"
-                className="h-9 shrink-0"
-                disabled={quickPreview.length === 0 || quickBusy}
-                onClick={() => void onQuickSubmit()}
-              >
-                <Check className="h-4 w-4" />
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-9 shrink-0"
-                onClick={() => setQuickMode(false)}
-              >
-                {t('common.cancel')}
-              </Button>
-            </div>
-            {showQuickHelp && (
-              <div className="space-y-0.5 rounded-md bg-muted/40 px-2 py-1.5 text-xs text-muted-foreground">
-                <p>{t('workout.quickLogFormatRich')}</p>
-              </div>
-            )}
-            {quickPreview.length > 0 && (
-              <p className="rounded-md bg-background/60 px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground">
-                {quickPreview
-                  .map((s) => {
-                    const repsLabel =
-                      s.reps == null
-                        ? s.setType === 'failure'
-                          ? 'fail'
-                          : 'max'
-                        : isHold
-                          ? `${s.reps}s`
-                          : `${s.reps}`;
-                    const base =
-                      s.weightKg != null
-                        ? `${formatWeight(s.weightKg, unit, { withUnit: false })}×${repsLabel}`
-                        : `BW×${repsLabel}`;
-                    const tag =
-                      s.setType === 'dropset'
-                        ? ' ↓'
-                        : s.setType === 'amrap'
-                          ? ' AMRAP'
-                          : s.setType === 'failure'
-                            ? ' FAIL'
-                            : '';
-                    return `${base}${tag}`;
-                  })
-                  .join('  ·  ')}{' '}
-                <span className="text-primary">({quickPreview.length} {t('workout.sets')})</span>
-              </p>
-            )}
+        {(adding || quickMode) && supportsToggle && (
+          <div className="mb-2 flex">
+            <LoadToggle weighted={weighted} onChange={onWeightedChange} />
           </div>
+        )}
+        {quickMode ? (
+          <QuickSetsForm
+            weighted={weighted}
+            isHold={isHold}
+            unit={unit}
+            onSubmit={onQuickSubmit}
+            onCancel={() => setQuickMode(false)}
+          />
         ) : adding ? (
           <>
             <AddSetInline
@@ -516,37 +418,6 @@ export function ExerciseCard({
               setType={setType}
               onSetTypeChange={setSetType}
             />
-            <div className="mt-1 flex flex-wrap items-center justify-center gap-x-1">
-              <button
-                type="button"
-                onClick={() => setQuickMode(true)}
-                className="flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-primary active:bg-accent"
-              >
-                <Zap className="h-3 w-3 max-[399px]:hidden" aria-hidden />
-                {t('workout.quickLog')}
-              </button>
-              {latestSet && !isHold && (
-                <button
-                  type="button"
-                  disabled={repeatBusy}
-                  onClick={() => void onRepeatLast()}
-                  className="flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-primary active:bg-accent"
-                >
-                  <Copy className="h-3 w-3 max-[399px]:hidden" aria-hidden />
-                  {t('workout.repeatLastSet')}
-                </button>
-              )}
-              {latestSet && !isHold && (
-                <button
-                  type="button"
-                  onClick={() => void onStartDropSet()}
-                  className="flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-primary active:bg-accent"
-                >
-                  <TrendingDown className="h-3 w-3 max-[399px]:hidden" aria-hidden />
-                  {t('workout.addDropSet')}
-                </button>
-              )}
-            </div>
           </>
         ) : (
           <div className="flex flex-wrap gap-1.5">
@@ -583,29 +454,6 @@ export function ExerciseCard({
                 {t('workout.repeatLastSet')}
               </Button>
             )}
-            {latestSet && !isHold && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void onStartDropSet()}
-                title={t('workout.addDropSet')}
-                aria-label={t('workout.addDropSet')}
-                className="tap:min-w-11"
-              >
-                <TrendingDown className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('workout.addDropSet')}</span>
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={t('workout.quickLog')}
-              title={t('workout.quickLog')}
-              onClick={() => setQuickMode(true)}
-              className="tap:min-w-11"
-            >
-              <Zap className="h-4 w-4" />
-            </Button>
           </div>
         )}
       </div>
@@ -618,8 +466,8 @@ export function ExerciseCard({
  */
 function CoachProgressionHint({ hint }: { hint: string }) {
   return (
-    <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
-      <Compass className="h-3 w-3" />
+    <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+      <Compass className="h-3 w-3 shrink-0" />
       <span className="font-medium">{hint}</span>
     </span>
   );

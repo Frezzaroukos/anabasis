@@ -178,7 +178,7 @@ export function DataSettingsPage() {
 
       <Card>
         <SectionTitle>{t('settings.yourData')}</SectionTitle>
-        <dl className="grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
+        <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-5">
           {(
             [
               ['workouts', stats.workouts],
@@ -188,8 +188,8 @@ export function DataSettingsPage() {
               ['planned', stats.scheduled],
             ] as const
           ).map(([k, v]) => (
-            <div key={k} className="rounded-md bg-elevated py-2">
-              <dt className="text-xs uppercase text-muted-foreground">{t(`settings.${k}`)}</dt>
+            <div key={k} className="rounded-md bg-elevated px-1 py-2 max-sm:last:col-span-2">
+              <dt className="text-xs text-muted-foreground first-letter:uppercase">{t(`settings.${k}`)}</dt>
               <dd className="font-mono text-sm">{v}</dd>
             </div>
           ))}

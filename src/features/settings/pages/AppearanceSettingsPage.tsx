@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/db/session';
 import { updateSettings } from '@/lib/db/queries';
 import { Card, SectionTitle } from '@/components/ui/Section';
+import { Segmented } from '@/components/ui/segmented';
 import {
   ACCENTS,
   getStoredAccent,
@@ -18,6 +19,18 @@ import {
 import { SettingsHeader } from '../components/SettingsList';
 import { DashboardLayoutSettings } from '../components/DashboardLayoutSettings';
 
+const THEMES = [
+  ['light', Sun],
+  ['dark', Moon],
+  ['auto', Monitor],
+] as const;
+
+type Language = 'en' | 'el';
+const LANGUAGES = [
+  { value: 'en', label: 'English' },
+  { value: 'el', label: 'Ελληνικά' },
+] as const;
+
 /** Πώς δείχνει το app: θέμα, χρώμα, γλώσσα, τι έχει η Αρχική. */
 export function AppearanceSettingsPage() {
   const { t, i18n } = useTranslation();
@@ -25,7 +38,7 @@ export function AppearanceSettingsPage() {
   const [accent, setAccentState] = useState<string>(getStoredAccent());
   const [customHex, setCustomHex] = useState<string | null>(getStoredCustomAccent());
 
-  const onLangChange = (lang: 'en' | 'el') => {
+  const onLangChange = (lang: Language) => {
     void i18n.changeLanguage(lang);
     void db.users.update(getCurrentUserId(), {
       language: lang,
@@ -39,33 +52,20 @@ export function AppearanceSettingsPage() {
 
       <Card>
         <SectionTitle>{t('settings.theme')}</SectionTitle>
-        <div className="flex gap-2">
-          {(['dark', 'light', 'auto'] as const).map((th) => {
-            const Icon = th === 'dark' ? Moon : th === 'light' ? Sun : Monitor;
-            return (
-              <button
-                key={th}
-                onClick={() => {
-                  setTheme(th);
-                  setThemeState(th);
-                  void updateSettings({ theme: th });
-                }}
-                aria-pressed={theme === th}
-                className={`flex h-11 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm transition-colors ${
-                  theme === th ? 'bg-primary text-primary-foreground' : 'bg-elevated hover:bg-accent'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {t(`settings.theme_${th}`)}
-              </button>
-            );
-          })}
-        </div>
+        <Segmented
+          label={t('settings.theme')}
+          value={theme}
+          options={THEMES.map(([value, Icon]) => ({ value, label: t(`settings.theme_${value}`), Icon }))}
+          onChange={(next) => {
+            setTheme(next);
+            setThemeState(next);
+            void updateSettings({ theme: next });
+          }}
+          className="max-w-md"
+        />
 
         {/* Accent — το κύριο χρώμα του app. Το χρυσό των ρεκόρ μένει σταθερό. */}
-        <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          {t('settings.accent')}
-        </p>
+        <SectionTitle className="mt-6">{t('settings.accent')}</SectionTitle>
         <div className="flex flex-wrap items-center gap-2">
           {ACCENTS.map((a) => (
             <button
@@ -86,7 +86,7 @@ export function AppearanceSettingsPage() {
           {/* Custom: native color picker — ό,τι χρώμα θέλει ο χρήστης. */}
           <label
             title={t('settings.customAccent')}
-            className={`relative h-10 w-10 cursor-pointer overflow-hidden rounded-full border-2 transition-transform active:scale-90 ${
+            className={`relative h-10 w-10 cursor-pointer overflow-hidden rounded-full border-2 transition-transform active:scale-90 tap:min-h-11 tap:min-w-11 ${
               accent === 'custom' ? 'border-foreground scale-110' : 'border-transparent'
             }`}
             style={{
@@ -121,22 +121,13 @@ export function AppearanceSettingsPage() {
 
       <Card>
         <SectionTitle>{t('settings.language')}</SectionTitle>
-        <div className="flex gap-2">
-          {(['en', 'el'] as const).map((lng) => (
-            <button
-              key={lng}
-              onClick={() => onLangChange(lng)}
-              aria-pressed={i18n.resolvedLanguage === lng}
-              className={`h-11 rounded-md px-4 text-sm transition-colors ${
-                i18n.resolvedLanguage === lng
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-elevated hover:bg-accent'
-              }`}
-            >
-              {lng.toUpperCase()}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label={t('settings.language')}
+          value={i18n.resolvedLanguage as Language}
+          options={LANGUAGES}
+          onChange={onLangChange}
+          className="max-w-md"
+        />
       </Card>
 
       <DashboardLayoutSettings />

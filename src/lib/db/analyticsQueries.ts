@@ -26,6 +26,7 @@ import {
   type WeeklyFrequencyPoint,
   type WeeklyVolumePoint,
 } from './analytics';
+import { inUserLanguage } from '@/lib/activityName';
 
 /** Τοπική ημέρα `days` ημέρες πίσω (συμπεριλαμβανομένης της σημερινής). */
 function localDayDaysAgo(days: number): string {
@@ -115,7 +116,7 @@ export async function getPRTimeline(days: number): Promise<PRTimelinePoint[]> {
     db.activities.toArray(),
   ]);
   const exerciseName = new Map(exercises.map((e) => [e.id, e.name]));
-  const activityLabel = new Map(activities.map((a) => [a.key, a.label]));
+  const activityLabel = new Map(activities.map((a) => [a.key, inUserLanguage(a).label]));
 
   const events = prs
     // Tombstoned PRs (recompute μετά από edit/διαγραφή σετ) δεν είναι ρεκόρ.

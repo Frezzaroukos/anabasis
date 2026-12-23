@@ -14,13 +14,15 @@ import {
   ACTIVE_DOT,
   CHART_CURSOR,
   CHART_GRID,
+  CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
   CHART_TICK,
   ChartGradientDefs,
   TOOLTIP_STYLE,
 } from '@/components/charts/chartTheme';
-import { tickFormatterFor, tickIntervalFor, type ChartRangeKey } from '@/components/charts/timeRange';
+import { dateAxis } from '@/components/charts/timeRange';
+import { formatDay } from '@/lib/format';
 
 type ActMetric = 'distanceKm' | 'paceSecPerKm';
 
@@ -34,11 +36,9 @@ function fmtPace(sec: number): string {
 export default function ActivityProgressBody({
   withData,
   metric,
-  range,
 }: {
   withData: Array<Record<string, unknown>>;
   metric: ActMetric;
-  range: ChartRangeKey;
 }) {
   const { t } = useTranslation();
   return (
@@ -46,14 +46,7 @@ export default function ActivityProgressBody({
       <ComposedChart data={withData} margin={{ top: 4, right: 6, bottom: 0, left: -18 }}>
         <ChartGradientDefs />
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-        <XAxis
-          dataKey="date"
-          tickFormatter={tickFormatterFor(range)}
-          interval={tickIntervalFor(range, withData.length)}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <XAxis {...dateAxis(withData)} />
         <YAxis
           domain={['dataMin', 'dataMax']}
           reversed={metric === 'paceSecPerKm'}
@@ -67,7 +60,7 @@ export default function ActivityProgressBody({
         <Tooltip
           cursor={CHART_CURSOR}
           contentStyle={TOOLTIP_STYLE}
-          labelFormatter={(d: string) => new Date(d).toLocaleDateString()}
+          labelFormatter={(d: string) => formatDay(d)}
           formatter={(v: number) => [
             metric === 'paceSecPerKm' ? `${fmtPace(v)}/km` : `${v} km`,
             t(metric === 'paceSecPerKm' ? 'progress.pace' : 'progress.distance'),
@@ -78,6 +71,7 @@ export default function ActivityProgressBody({
             ο άξονας διαβάζεται φυσιολογικά. */}
         {metric === 'paceSecPerKm' ? (
           <Line
+            {...CHART_MOTION}
             type="monotone"
             dataKey={metric}
             stroke={CHART_STROKE}
@@ -88,6 +82,7 @@ export default function ActivityProgressBody({
           />
         ) : (
           <Area
+            {...CHART_MOTION}
             type="monotone"
             dataKey={metric}
             stroke={CHART_STROKE}

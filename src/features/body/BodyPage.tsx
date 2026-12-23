@@ -9,7 +9,7 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { formatLength, formatWeight, lengthUnitFor, parseWeightToKg, toDisplayWeight } from '@/lib/units';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Field, Input, Select } from '@/components/ui/input';
 import { useCountUp } from '@/hooks/useCountUp';
 import { ChartSkeleton } from '@/components/charts/ChartSkeleton';
 import { cn } from '@/lib/utils';
@@ -23,6 +23,8 @@ import {
   measurementSeries,
   type MeasurementField,
 } from './bodyMeasurements';
+import { formatDay } from '@/lib/format';
+import { formatNumber } from '@/lib/number';
 
 const BodyTrendChart = lazy(() => import('./BodyTrendChart'));
 
@@ -33,7 +35,7 @@ const TREND_DAYS = 365;
  * ημερομηνίας και λίστα πρόσφατων καταχωρίσεων για γρήγορη διόρθωση/διαγραφή.
  */
 export function BodyPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
   const days = TREND_DAYS;
@@ -158,7 +160,7 @@ export function BodyPage() {
         {latest != null && (
           <div className="text-right">
             <p className="font-mono text-lg font-semibold leading-none tabular-nums">
-              {formatWeight(latest, unit)}
+              {formatWeight(latest, unit, { granularity: 'body' })}
             </p>
             <p className="text-xs uppercase tracking-wide text-muted-foreground">
               {t('body.current')}
@@ -188,7 +190,7 @@ export function BodyPage() {
                 >
                   <span className="min-w-0 flex-1 truncate">{row.name}</span>
                   <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                    {formatWeight(row.loadKg, unit)}
+                    {formatWeight(row.loadKg, unit, { granularity: 'computed' })}
                   </span>
                 </Link>
               </li>
@@ -204,16 +206,16 @@ export function BodyPage() {
             {selectedDate === today
               ? t('body.logToday')
               : t('body.logForDate', {
-                  date: new Date(`${selectedDate}T12:00:00`).toLocaleDateString(i18n.resolvedLanguage),
+                  date: formatDay(selectedDate),
                 })}
           </p>
-          <input
+          <Input
             type="date"
             value={selectedDate}
             max={today}
             aria-label={t('body.date')}
             onChange={(e) => setSelectedDate(e.target.value || today)}
-            className="h-11 rounded-md border border-input bg-background px-2.5 font-mono text-xs tabular-nums text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:h-9"
+            className="w-40"
           />
         </div>
         {weightPoints.length === 0 && (
@@ -223,7 +225,7 @@ export function BodyPage() {
           <div>
             <span
               id={weightLabelId}
-              className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground"
+              className="mb-1.5 block text-sm font-medium"
             >
               {t('body.weight')} ({unit})
             </span>
@@ -247,19 +249,15 @@ export function BodyPage() {
                 [t('body.steps'), steps, setSteps, ''],
               ] as const
             ).map(([label, val, set, u]) => (
-              <label key={label} className="block">
-                <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-                  {label}
-                  {u ? ` (${u})` : ''}
-                </span>
+              <Field key={label} label={u ? `${label} (${u})` : label}>
                 <Input
                   type="number"
                   inputMode="decimal"
                   value={val}
                   onChange={(e) => set(e.target.value)}
-                  className="h-11 font-mono tabular-nums"
+                  className="font-mono tabular-nums"
                 />
-              </label>
+              </Field>
             ))}
           </div>
         </div>
@@ -311,9 +309,7 @@ export function BodyPage() {
                   onClick={() => setSelectedDate(entry.date)}
                   className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 text-left tap:min-h-11"
                 >
-                  <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                    {entry.date}
-                  </span>
+                  <span className="text-xs text-muted-foreground">{formatDay(entry.date)}</span>
                   {entry.weight_kg != null && (
                     <span className="font-mono font-medium tabular-nums">
                       {formatWeight(entry.weight_kg, unit, { granularity: 'body' })}
@@ -326,7 +322,7 @@ export function BodyPage() {
                   )}
                   {entry.steps != null && (
                     <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      {entry.steps.toLocaleString()} {t('body.steps').toLowerCase()}
+                      {formatNumber(entry.steps)} {t('body.steps').toLowerCase()}
                     </span>
                   )}
                   <span className="w-full">
@@ -382,7 +378,6 @@ export function BodyPage() {
               <BodyTrendChart
                 variant="weight"
                 data={weightTrend as unknown as Array<Record<string, unknown>>}
-                days={days}
                 unit={unit}
               />
             </Suspense>
@@ -407,7 +402,6 @@ export function BodyPage() {
               <BodyTrendChart
                 variant="bodyFat"
                 data={trend as unknown as Array<Record<string, unknown>>}
-                days={days}
                 unit={unit}
               />
             </Suspense>
@@ -422,7 +416,7 @@ export function BodyPage() {
             <h2 className="text-sm font-medium">{t('body.stepsTrend')}</h2>
             {stepAvg != null && (
               <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                {t('body.stepsAvg')} {stepAvg.toLocaleString()}
+                {t('body.stepsAvg')} {formatNumber(stepAvg)}
               </span>
             )}
           </div>
@@ -431,7 +425,6 @@ export function BodyPage() {
               <BodyTrendChart
                 variant="steps"
                 data={trend as unknown as Array<Record<string, unknown>>}
-                days={days}
                 unit={unit}
               />
             </Suspense>
@@ -444,18 +437,18 @@ export function BodyPage() {
         <section className="rounded-xl bg-card p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-medium">{t('body.measurements')}</h2>
-            <select
+            <Select
               value={chartMetric}
               onChange={(e) => setChartMetric(e.target.value as MeasurementField)}
               aria-label={t('body.selectMeasurement')}
-              className="h-9 max-w-full rounded-md border border-input bg-background px-2 text-xs text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-auto max-w-full"
             >
               {MEASUREMENT_FIELDS.map((f) => (
                 <option key={f.key} value={f.key}>
                   {t(f.labelKey)}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="mb-2 flex items-baseline justify-between gap-2">
             <p className="font-display text-2xl font-semibold leading-none tabular-nums">
@@ -490,7 +483,6 @@ export function BodyPage() {
                 <BodyTrendChart
                   variant="measurement"
                   data={measurementData}
-                  days={days}
                   unit={unit}
                   measurement={{
                     dataKey: chartMetric,
@@ -510,7 +502,7 @@ export function BodyPage() {
         description={
           deleteDate
             ? t('body.deleteEntryDesc', {
-                date: new Date(`${deleteDate}T12:00:00`).toLocaleDateString(i18n.resolvedLanguage),
+                date: formatDay(deleteDate),
               })
             : undefined
         }

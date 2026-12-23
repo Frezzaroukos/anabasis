@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, Mail } from 'lucide-react';
-import { BackLink } from '@/components/BackLink';
 import { Card } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 const CONTACT = 'contact@axonos.dev';
@@ -61,13 +61,9 @@ export function FeedbackPage() {
     }
   };
 
-  const inputBase =
-    'w-full rounded-md border border-transparent bg-elevated px-3 py-2 text-base sm:text-sm text-foreground transition-colors hover:border-border/70 focus-visible:border-ring/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
-
   return (
     <div className="space-y-6">
       <header className="space-y-2">
-        <BackLink to="/settings">{t('feedback.back')}</BackLink>
         <h1 className="font-display text-2xl font-semibold tracking-tight">{t('feedback.title')}</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">{t('feedback.intro')}</p>
       </header>
@@ -104,7 +100,7 @@ export function FeedbackPage() {
           <label htmlFor="feedback-message" className="block text-sm font-medium">
             {t('feedback.messageLabel')}
           </label>
-          <textarea
+          <Textarea
             id="feedback-message"
             rows={5}
             value={message}
@@ -113,7 +109,6 @@ export function FeedbackPage() {
               if (error) setError(false);
             }}
             placeholder={t('feedback.messagePlaceholder')}
-            className={cn(inputBase, 'resize-y leading-relaxed')}
             aria-invalid={error}
             aria-describedby={error ? 'feedback-error' : undefined}
           />

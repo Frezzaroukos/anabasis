@@ -77,10 +77,9 @@ describe('BodyPage — με βάρος/λίπος/βήματα καταγεγρ�
     fireEvent.click(screen.getAllByLabelText('Edit entry')[2]!);
 
     await waitFor(() => {
-      // Τα πρώτα 3 spinbuttons είναι βάρος/λίπος/βήματα· τα υπόλοιπα είναι περιφέρειες.
-      const values = (screen.getAllByRole('spinbutton') as HTMLInputElement[])
-        .slice(0, 3)
-        .map((i) => i.value);
+      const values = ['Weight (kg)', 'Body fat (%)', 'Steps'].map(
+        (label) => screen.getByRole<HTMLInputElement>('textbox', { name: label }).value,
+      );
       expect(values).toEqual(['79', '18', '8000']);
     });
     expect(screen.getByText(/Log for/)).toBeTruthy();
@@ -145,13 +144,12 @@ describe('BodyPage — περιφέρειες (Wave 4)', () => {
     render(wrap(<BodyPage />));
 
     await waitFor(() => {
-      const weight = screen.getAllByRole('spinbutton')[0] as HTMLInputElement;
-      expect(weight.value).toBe('80.4');
+      expect(screen.getByLabelText<HTMLInputElement>('Weight (kg)').value).toBe('80.4');
     });
     expect(screen.getByText(/Last entry/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Increase weight' }));
-    expect((screen.getAllByRole('spinbutton')[0] as HTMLInputElement).value).toBe('80.5');
+    expect(screen.getByLabelText<HTMLInputElement>('Weight (kg)').value).toBe('80.5');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {

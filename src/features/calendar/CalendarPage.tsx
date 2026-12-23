@@ -20,6 +20,7 @@ import {
 import type { DayActivities } from '@/lib/db/queries';
 import { formatHMS } from '@/hooks/useSessionTimer';
 import { useAppSettings } from '@/hooks/useAppSettings';
+import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { formatWeight } from '@/lib/units';
 import { Input } from '@/components/ui/input';
 import { BottomSheet } from '@/components/ui/sheet';
@@ -37,6 +38,7 @@ import {
 } from './components/ScheduledSessionSheet';
 import { DayWorkoutRow } from './components/DayWorkoutRow';
 import { DOT_SIZE_CLASS, dotSizeOf, parseDayKey, weekAdherenceTint } from './calendarMath';
+import { formatDay } from '@/lib/format';
 
 /**
  * Τα χρώματα/σύμβολα ΔΕΝ είναι πια hardcoded — έρχονται από τον πίνακα
@@ -118,23 +120,6 @@ export function CalendarPage() {
     undefined,
   );
 
-  /**
-   * Το BottomSheet cleanup (`useBackToClose`) καλεί `history.back()` ασύγχρονα.
-   * Περιμένουμε το `popstate` πριν ανοίξουμε δεύτερο sheet ή πλοηγηθούμε σε
-   * άλλο route (ίδιο fix με BottomTabNav — αλλιώς το `history.back()` ακυρώνει
-   * το νέο route/sheet).
-   */
-  const runAfterSheetClose = (action: () => void) => {
-    let done = false;
-    const go = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener('popstate', go);
-      action();
-    };
-    window.addEventListener('popstate', go, { once: true });
-    window.setTimeout(go, 300);
-  };
   // Προσθήκη προπόνησης στην επιλεγμένη μέρα (σήμερα = live, παλιά = backdated).
   const onPickProgramDay = async (dayId: string) => {
     if (!selected || starting) return;
@@ -150,7 +135,7 @@ export function CalendarPage() {
         return;
       }
       setAddOpen(false);
-      runAfterSheetClose(() => navigate('/workout/active'));
+      afterOverlayCloses(() => navigate('/workout/active'));
     } finally {
       setStarting(false);
     }
@@ -170,7 +155,7 @@ export function CalendarPage() {
         return;
       }
       setAddOpen(false);
-      runAfterSheetClose(() => navigate('/workout/active'));
+      afterOverlayCloses(() => navigate('/workout/active'));
     } finally {
       setStarting(false);
     }
@@ -202,7 +187,7 @@ export function CalendarPage() {
       }
       setAddOpen(false);
       setAdHocLabel('');
-      runAfterSheetClose(() => navigate('/workout/active'));
+      afterOverlayCloses(() => navigate('/workout/active'));
     } finally {
       setStarting(false);
     }
@@ -245,7 +230,7 @@ export function CalendarPage() {
       }
       setAddOpen(false);
       setAdHocLabel('');
-      runAfterSheetClose(() =>
+      afterOverlayCloses(() =>
         navigate('/workout/active', { state: { seedExercises: names } }),
       );
     } finally {
@@ -276,7 +261,7 @@ export function CalendarPage() {
       }
       setScheduleOpen(false);
       setEditingSession(null);
-      runAfterSheetClose(() => navigate('/workout/active'));
+      afterOverlayCloses(() => navigate('/workout/active'));
       return true;
     } finally {
       setStarting(false);
@@ -298,7 +283,7 @@ export function CalendarPage() {
   const onCreateProgram = async () => {
     const p = await createProgram(t('programs.namePlaceholder'));
     setAddOpen(false);
-    runAfterSheetClose(() => navigate(`/programs/${p.id}`));
+    afterOverlayCloses(() => navigate(`/programs/${p.id}`));
   };
   const dotOf = (kind: string) =>
     activities.find((a) => a.key === kind)?.dot_class ?? FALLBACK_DOT;
@@ -521,7 +506,7 @@ export function CalendarPage() {
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-primary">
             <span>
               {t('calendar.todayMarked', {
-                date: parseDayKey(today).toLocaleDateString(i18n.resolvedLanguage),
+                date: formatDay(today, 'weekday'),
               })}
             </span>
             {!isCurrentMonthView && (
@@ -605,7 +590,7 @@ export function CalendarPage() {
           <button
             onClick={goToday}
             aria-label={t('calendar.todayMarked', {
-              date: parseDayKey(today).toLocaleDateString(i18n.resolvedLanguage),
+              date: formatDay(today, 'weekday'),
             })}
             className="h-11 border-x border-border/70 px-4 text-xs font-medium ring-offset-background transition-all duration-150 hover:bg-accent active:scale-95 focus-visible:z-10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
@@ -785,7 +770,7 @@ export function CalendarPage() {
         {/* Ήταν 11px uppercase muted — η ίδια «eyebrow» βαθμίδα με τις ετικέτες
             των καρτών, ενώ εδώ είναι ο τίτλος του περιεχομένου. */}
         <div className="mb-3 flex items-center gap-2">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-medium capitalize">
+          <h2 className="min-w-0 flex-1 text-sm font-medium capitalize">
             {selected
               ? parseDayKey(selected).toLocaleDateString(i18n.resolvedLanguage, {
                   weekday: 'long',
@@ -802,14 +787,14 @@ export function CalendarPage() {
         </div>
         {selected && (
           <div className="mb-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {t('calendar.planned')}
               </h3>
               <button
                 type="button"
                 onClick={() => openScheduleSheet(null)}
-                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary ring-offset-background transition-colors hover:bg-primary/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="-mr-2 inline-flex h-11 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary ring-offset-background transition-colors hover:bg-primary/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden />
                 {t('calendar.scheduleSession')}
@@ -1090,7 +1075,7 @@ export function CalendarPage() {
             type="button"
             disabled={!selected || selected > today}
             onClick={() => {
-              runAfterSheetClose(() => setPasteOpen(true));
+              afterOverlayCloses(() => setPasteOpen(true));
               closeAddSheet();
             }}
             className="flex w-full items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 text-left transition-colors hover:bg-primary/10 active:scale-[0.99] disabled:opacity-40"
@@ -1112,7 +1097,7 @@ export function CalendarPage() {
         open={pasteOpen}
         onClose={() => setPasteOpen(false)}
         initialDate={selected ?? today}
-        onSaved={(res) => runAfterSheetClose(() => navigate(`/history/${res.workoutId}`))}
+        onSaved={(res) => afterOverlayCloses(() => navigate(`/history/${res.workoutId}`))}
       />
 
       {scheduleOpen && (

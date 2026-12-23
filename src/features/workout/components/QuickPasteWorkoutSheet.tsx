@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check, ClipboardPaste } from 'lucide-react';
 import { BottomSheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { useExercises } from '@/hooks/useExercises';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { localDay } from '@/lib/db/queries';
@@ -220,8 +220,6 @@ export function QuickPasteWorkoutSheet({
         });
       }
 
-      // Καλούμε πρώτα onSaved ώστε αν ο caller ακούει popstate για navigation,
-      // να προλάβει το history.back() που πυροδοτεί το resetAndClose().
       // Θυμήσου τις διορθώσεις του χρήστη για το επόμενο paste.
       for (const line of selectedLines) {
         const chosen = overrides[line.id];
@@ -277,13 +275,13 @@ export function QuickPasteWorkoutSheet({
             className="h-5 w-5 shrink-0 accent-primary"
             aria-label={line.rawName}
           />
-          <select
+          <Select
             value={selectedValue}
             onChange={(e) =>
               setOverrides((cur) => ({ ...cur, [line.id]: e.target.value }))
             }
             aria-label={t('workout.pasteNotesMatchExercise')}
-            className="h-9 min-w-0 flex-1 truncate rounded-md border border-border bg-elevated px-2 text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex-1 font-medium"
           >
             {(line.matchedExerciseId === null || !findByName(exercises, line.writtenName)) && (
               <option value={CREATE_SENTINEL}>
@@ -295,7 +293,7 @@ export function QuickPasteWorkoutSheet({
                 {ex.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="flex flex-wrap gap-1.5 pl-7">
@@ -330,17 +328,17 @@ export function QuickPasteWorkoutSheet({
               >
                 {line.isHold ? reps : `${load} × ${reps}`}
                 {isDrop && (
-                  <span className="font-sans text-[10px] font-semibold uppercase text-amber-500">
+                  <span className="font-sans text-xs font-semibold uppercase text-amber-500">
                     drop
                   </span>
                 )}
                 {isAmrap && (
-                  <span className="font-sans text-[10px] font-semibold uppercase text-primary">
+                  <span className="font-sans text-xs font-semibold uppercase text-primary">
                     amrap
                   </span>
                 )}
                 {isFail && (
-                  <span className="font-sans text-[10px] font-semibold uppercase text-destructive">
+                  <span className="font-sans text-xs font-semibold uppercase text-destructive">
                     fail
                   </span>
                 )}
@@ -349,19 +347,15 @@ export function QuickPasteWorkoutSheet({
           })}
         </div>
 
-        <label className="flex flex-col gap-1 pl-7">
-          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-            {t('workout.pasteNotesEditSets')}
-          </span>
+        <Field label={t('workout.pasteNotesEditSets')} className="pl-7">
           <Input
             value={line.setsText}
             onChange={(e) =>
               setSetsEdits((cur) => ({ ...cur, [line.id]: e.target.value }))
             }
-            aria-label={t('workout.pasteNotesEditSets')}
-            className="h-9 font-mono text-sm tabular-nums"
+            className="font-mono tabular-nums"
           />
-        </label>
+        </Field>
 
         {line.unreadable ? (
           <p className="flex items-center gap-1.5 pl-7 text-xs text-destructive" role="alert">
@@ -402,11 +396,8 @@ export function QuickPasteWorkoutSheet({
         {!workoutId && !isMultiSession && (
           <div className="space-y-2">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                  {t('history.workoutDate')}
-                </span>
-                <input
+              <Field label={t('history.workoutDate')}>
+                <Input
                   type="date"
                   value={date}
                   max={today}
@@ -414,33 +405,28 @@ export function QuickPasteWorkoutSheet({
                     setDateTouched(true);
                     setDate(e.target.value || today);
                   }}
-                  className="h-10 w-full rounded-md bg-elevated px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                  {t('workout.pasteNotesWorkoutName')}
-                </span>
+              </Field>
+              <Field label={t('workout.pasteNotesWorkoutName')}>
                 <Input
                   value={nameOf(parsedSessions[0], workoutName)}
                   onChange={(e) => setWorkoutName(e.target.value)}
                   placeholder={t('workout.typePlaceholder')}
-                  className="h-10 text-sm"
                 />
-              </label>
+              </Field>
             </div>
             {parsedSessions.length === 1 && renderDateWarnings(parsedSessions[0]!)}
           </div>
         )}
 
-        <textarea
+        <Textarea
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={t('workout.pasteNotesPlaceholder')}
           rows={6}
           aria-label={t('workout.pasteNotes')}
-          className="min-h-[9rem] w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 font-mono text-base leading-relaxed focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+          className="min-h-[9rem] font-mono"
         />
 
         {parsedLines.length === 0 ? (
@@ -457,11 +443,8 @@ export function QuickPasteWorkoutSheet({
               >
                 <div className="space-y-2 border-b border-border/60 bg-elevated/60 p-3">
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                        {session.dateHeader?.rawHeader ?? t('history.workoutDate')}
-                      </span>
-                      <input
+                    <Field label={t('history.workoutDate')} hint={session.dateHeader?.rawHeader}>
+                      <Input
                         type="date"
                         value={session.date}
                         max={today}
@@ -471,14 +454,9 @@ export function QuickPasteWorkoutSheet({
                             [session.id]: e.target.value || session.date,
                           }))
                         }
-                        aria-label={t('history.workoutDate')}
-                        className="h-9 w-full rounded-md border border-border bg-background px-2.5 font-mono text-sm tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                        {t('workout.pasteNotesWorkoutName')}
-                      </span>
+                    </Field>
+                    <Field label={t('workout.pasteNotesWorkoutName')}>
                       <Input
                         value={nameOf(session, sessionNames[session.id])}
                         onChange={(e) =>
@@ -488,9 +466,8 @@ export function QuickPasteWorkoutSheet({
                           }))
                         }
                         placeholder={t('workout.typePlaceholder')}
-                        className="h-9 text-sm"
                       />
-                    </label>
+                    </Field>
                   </div>
                   {renderDateWarnings(session)}
                 </div>

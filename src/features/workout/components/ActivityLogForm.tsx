@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Input } from '@/components/ui/input';
+import { Field, FieldGroup, Input, Textarea } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { queries } from '@/lib/db';
 import { setWorkoutDuration, updateWorkoutDistance } from '@/lib/db/queries';
@@ -137,46 +137,38 @@ export function ActivityLogForm({ workout }: ActivityLogFormProps) {
   return (
     <div className="space-y-5">
       {showDistance && (
-        <div className="space-y-1">
-          <label className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('workout.distanceKm')}
-          </label>
+        <Field
+          label={t('workout.distanceKm')}
+          error={distanceError && t('activities.distanceInvalid')}
+          hint={
+            pace && (
+              <>
+                {t('workout.pace')}: <span className="font-mono tabular-nums">{pace}</span>
+              </>
+            )
+          }
+        >
           <Input
-            inputMode="decimal"
             type="number"
-            step="0.01"
-            min="0"
             value={distance}
             onChange={(e) => {
               setDistance(e.target.value);
               setDistanceError(false);
             }}
             onBlur={onDistanceBlur}
-            className="h-11 font-mono text-base tabular-nums"
-            aria-label={t('workout.distanceKm')}
-            aria-invalid={distanceError}
+            className="font-mono tabular-nums"
           />
-          {distanceError && (
-            <p role="alert" className="text-xs text-destructive">
-              {t('activities.distanceInvalid')}
-            </p>
-          )}
-          {pace && (
-            <p className="text-xs text-muted-foreground">
-              {t('workout.pace')}: <span className="font-mono tabular-nums">{pace}</span>
-            </p>
-          )}
-        </div>
+        </Field>
       )}
 
       {/* Χειροκίνητη διάρκεια: το timer είναι η προεπιλογή· εδώ γράφεις τον
           πραγματικό χρόνο («25», «25:30», «1:05:00») όταν ξέχασες να το πατήσεις. */}
-      <div className="space-y-1">
-        <label className="text-xs uppercase tracking-wide text-muted-foreground">
-          {t('workout.duration')}
-        </label>
+      <Field
+        label={t('workout.duration')}
+        hint={t('activities.durationHint')}
+        error={durationError && t('activities.durationInvalid')}
+      >
         <Input
-          inputMode="text"
           value={duration}
           onChange={(e) => {
             setDuration(e.target.value);
@@ -184,33 +176,21 @@ export function ActivityLogForm({ workout }: ActivityLogFormProps) {
           }}
           onBlur={onDurationBlur}
           placeholder={t('activities.durationPlaceholder')}
-          aria-label={t('workout.duration')}
-          aria-invalid={durationError}
-          className="h-11 font-mono text-base tabular-nums"
+          className="font-mono tabular-nums"
         />
-        {durationError ? (
-          <p role="alert" className="text-xs text-destructive">
-            {t('activities.durationInvalid')}
-          </p>
-        ) : (
-          <p className="text-xs text-muted-foreground">{t('activities.durationHint')}</p>
-        )}
-      </div>
+      </Field>
 
-      <div className="space-y-1">
-        <label className="text-xs uppercase tracking-wide text-muted-foreground">
-          {t('workout.feel')}
-        </label>
-        <div className="flex gap-2" role="radiogroup" aria-label={t('workout.feel')}>
+      <FieldGroup label={t('workout.feel')}>
+        <div className="flex gap-2">
           {FEELS.map((f) => (
             <button
               key={f}
               type="button"
-              role="radio"
-              aria-checked={workout.feel === f}
+              // Δεύτερο πάτημα το καθαρίζει, άρα είναι διακόπτης και όχι radio.
+              aria-pressed={workout.feel === f}
               onClick={() => onFeelSelect(f)}
               className={cn(
-                'h-10 flex-1 rounded-md text-sm font-mono font-medium tabular-nums transition-colors active:scale-[0.97]',
+                'h-11 flex-1 rounded-md font-mono text-sm font-medium tabular-nums transition-colors active:scale-[0.97]',
                 'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                 workout.feel === f
                   ? 'bg-primary text-primary-foreground'
@@ -221,21 +201,17 @@ export function ActivityLogForm({ workout }: ActivityLogFormProps) {
             </button>
           ))}
         </div>
-      </div>
+      </FieldGroup>
 
-      <div className="space-y-1">
-        <label className="text-xs uppercase tracking-wide text-muted-foreground">
-          {t('workout.notes')}
-        </label>
-        <textarea
+      <Field label={t('workout.notes')}>
+        <Textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           onBlur={onNotesBlur}
           rows={4}
-          className="w-full rounded-md bg-elevated px-3 py-2 text-sm text-foreground transition-colors placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           placeholder={t('workout.notesPlaceholder')}
         />
-      </div>
+      </Field>
     </div>
   );
 }

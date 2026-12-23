@@ -1,30 +1,20 @@
-import { describe, expect, it, vi, beforeAll } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
-import { StepFormSheet } from './StepFormSheet';
 import type { SkillStep } from '@/lib/db/types';
-
-// added_weight_kg (v13) ακόμα δεν υπάρχει στο πραγματικό src/i18n/en.json —
-// ίδιο μοτίβο με το ExercisesPage.test.tsx: τοπικό override μόνο για το test.
-const SKILLS_EN = {
-  ...en.skills,
-  addedWeight: 'Added weight (kg)',
-  addedWeightPlaceholder: 'kg (optional)',
-};
+import { StepFormSheet } from './StepFormSheet';
 
 beforeAll(async () => {
   if (!i18next.isInitialized) {
     await i18next.init({
       lng: 'en',
-      resources: { en: { translation: { ...en, skills: SKILLS_EN } } },
+      resources: { en: { translation: en } },
       interpolation: { escapeValue: false },
     });
   }
 });
-
-const wrap = (ui: React.ReactNode) => <I18nextProvider i18n={i18next}>{ui}</I18nextProvider>;
 
 const STEP: SkillStep = {
   id: 'step-1',
@@ -32,7 +22,7 @@ const STEP: SkillStep = {
   step_number: 1,
   name: 'Tuck Front Lever',
   description: '',
-  target_type: 'hold',
+  target_type: 'negatives',
   target_value: 10,
   target_unit: 'sec',
   added_weight_kg: 7,
@@ -42,45 +32,94 @@ const STEP: SkillStep = {
   updated_at: '2026-01-01T00:00:00.000Z',
 };
 
-describe('StepFormSheet — added_weight_kg (v13 difficulty enrichment)', () => {
-  it('προγεμίζει το πεδίο βάρους σε edit mode', () => {
-    render(
-      wrap(
-        <StepFormSheet open onClose={() => {}} onSubmit={() => {}} initial={STEP} />,
+function openForm(initial?: SkillStep) {
+  const onSubmit = vi.fn();
+  render(
+    <I18nextProvider i18n={i18next}>
+      <StepFormSheet open onClose={() => {}} onSubmit={onSubmit} initial={initial} />
+    </I18nextProvider>,
+  );
+  return onSubmit;
+}
+
+const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+const type = (label: string, value: string) =>
+  fireEvent.change(field(label), { target: { value } });
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+describe('StepFormSheet', () => {
+  it('φτιάχνει βήμα με στόχο και πρόσθετο βάρος', async () => {
+    const onSubmit = openForm();
+    type('Step name', 'Weighted pull-up');
+    type('Target', '5');
+    type('Unit', 'reps');
+    type('Added weight (kg)', '12,5');
+    save();
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Weighted pull-up',
+          target_value: 5,
+          target_unit: 'reps',
+          target_type: 'reps',
+          added_weight_kg: 12.5,
+        }),
       ),
     );
-    const input = screen.getByLabelText('Added weight (kg)') as HTMLInputElement;
-    expect(input.value).toBe('7');
   });
 
-  it('submit-άρει added_weight_kg μαζί με το βήμα (round-trip)', async () => {
-    const onSubmit = vi.fn();
-    render(wrap(<StepFormSheet open onClose={() => {}} onSubmit={onSubmit} />));
-
-    fireEvent.change(screen.getByLabelText('Step name'), {
-      target: { value: 'Full Front Lever' },
-    });
-    fireEvent.change(screen.getByLabelText('Added weight (kg)'), {
-      target: { value: '5' },
-    });
-    fireEvent.click(screen.getByText('Save'));
-
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Full Front Lever', added_weight_kg: 5 }),
+  it('όσο δεν αγγίζεις το βάρος, μένει ακριβώς όπως ήταν αποθηκευμένο', async () => {
+    const onSubmit = openForm({ ...STEP, added_weight_kg: 11.339 });
+    type('Step name', 'Tuck');
+    save();
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ added_weight_kg: 11.339 })),
     );
   });
 
-  it('χωρίς τιμή → added_weight_kg: null (bodyweight, όχι undefined)', async () => {
-    const onSubmit = vi.fn();
-    render(wrap(<StepFormSheet open onClose={() => {}} onSubmit={onSubmit} />));
+  it('δεν φτιάχνει βήμα χωρίς όνομα ή στόχο', () => {
+    const onSubmit = openForm();
+    type('Step name', 'Tuck');
+    save();
+    type('Target', '0');
+    save();
+    type('Step name', ' ');
+    type('Target', '10');
+    save();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 
-    fireEvent.change(screen.getByLabelText('Step name'), {
-      target: { value: 'Bodyweight step' },
-    });
-    fireEvent.click(screen.getByText('Save'));
-
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ added_weight_kg: null }),
+  it('η διόρθωση κρατά ό,τι δεν άγγιξες', async () => {
+    const onSubmit = openForm(STEP);
+    expect(field('Added weight (kg)').value).toBe('7');
+    type('Target', '15');
+    save();
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Tuck Front Lever',
+          target_type: 'negatives',
+          target_value: 15,
+          added_weight_kg: 7,
+        }),
+      ),
     );
+  });
+
+  it('το κενό βάρος σημαίνει μόνο με το σώμα', async () => {
+    const onSubmit = openForm(STEP);
+    type('Added weight (kg)', '');
+    save();
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ added_weight_kg: null })),
+    );
+  });
+
+  it('η μονάδα δείχνει όλες τις προτάσεις πριν γράψεις', () => {
+    openForm(STEP);
+    fireEvent.focus(field('Unit'));
+    fireEvent.click(screen.getByRole('button', { name: 'reps' }));
+    expect(field('Unit').value).toBe('reps');
   });
 });

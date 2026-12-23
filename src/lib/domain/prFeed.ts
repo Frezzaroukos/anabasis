@@ -1,4 +1,4 @@
-import type { PersonalRecord } from '../db/types';
+import { BUILTIN_PR_TYPES, type PersonalRecord } from '../db/types';
 import { loadKey } from './pr';
 import { realPRs } from './prBaseline';
 
@@ -41,6 +41,29 @@ function isBetter(a: FeedRow, b: FeedRow): boolean {
   return a.achieved_at > b.achieved_at; // ισοπαλία → το πιο πρόσφατο
 }
 
+/** Σε τι αναφέρεται ένα ρεκόρ: άσκηση ή δραστηριότητα. */
+const subjectOf = (r: Pick<FeedRow, 'exercise_id' | 'activity_kind'>) =>
+  r.exercise_id ?? `act:${r.activity_kind ?? ''}`;
+
+/** ΕΝΑ ανά (άσκηση|δραστηριότητα, τύπο): το καλύτερο. */
+function bestPerType<T extends FeedRow>(rows: ReadonlyArray<T>): T[] {
+  const best = new Map<string, T>();
+  for (const r of rows) {
+    const key = `${subjectOf(r)}|${r.type}`;
+    const current = best.get(key);
+    if (current == null || isBetter(r, current)) best.set(key, r);
+  }
+  // Το reps-ισοδύναμο είναι δεύτερη ματιά στο ίδιο σετ: όταν το σετ φαίνεται
+  // ήδη με άλλο ρεκόρ (π.χ. max_reps), μη δείξεις το ίδιο επίτευγμα δύο φορές.
+  const picked = [...best.values()];
+  const setsShown = new Set(
+    picked.filter((r) => r.type !== 'rep_equivalent' && r.set_id != null).map((r) => r.set_id),
+  );
+  return picked.filter(
+    (r) => r.type !== 'rep_equivalent' || r.set_id == null || !setsShown.has(r.set_id),
+  );
+}
+
 export interface RecentPRFeedOptions {
   days?: number;
   limit?: number;
@@ -54,22 +77,35 @@ export function recentPRFeed<T extends FeedRow>(
   const since = new Date(now.getTime() - (opts.days ?? RECENT_PR_DAYS) * 86_400_000).toISOString();
   // realPRs πάνω σε ΟΛΑ τα rows: το baseline κρίνεται από το πλήρες ιστορικό.
   const recent = realPRs(rows).filter((r) => r.achieved_at >= since);
-
-  const best = new Map<string, T>();
-  for (const r of recent) {
-    const key = `${r.exercise_id ?? `act:${r.activity_kind ?? ''}`}|${r.type}`;
-    const current = best.get(key);
-    if (current == null || isBetter(r, current)) best.set(key, r);
-  }
-
-  // Το reps-ισοδύναμο είναι δεύτερη ματιά στο ίδιο σετ: όταν το σετ φαίνεται
-  // ήδη με άλλο ρεκόρ (π.χ. max_reps), μη δείξεις το ίδιο επίτευγμα δύο φορές.
-  const picked = [...best.values()];
-  const setsShown = new Set(
-    picked.filter((r) => r.type !== 'rep_equivalent' && r.set_id != null).map((r) => r.set_id),
-  );
-  const out = picked
-    .filter((r) => r.type !== 'rep_equivalent' || r.set_id == null || !setsShown.has(r.set_id))
-    .sort((a, b) => b.achieved_at.localeCompare(a.achieved_at));
+  const out = bestPerType(recent).sort((a, b) => b.achieved_at.localeCompare(a.achieved_at));
   return opts.limit != null ? out.slice(0, opts.limit) : out;
+}
+
+export interface RecordGroup<T> {
+  exerciseId: string | null;
+  records: T[];
+}
+
+/**
+ * Τα ρεκόρ μιας προπόνησης ανά άσκηση, με τη σειρά που έγιναν οι ασκήσεις. Ένα
+ * καλό σετ σπάει τέσσερα-πέντε ρεκόρ μαζί· σε σκέτη λίστα η ίδια άσκηση γέμιζε
+ * πέντε γραμμές.
+ */
+export function recordsByExercise<T extends FeedRow>(
+  rows: ReadonlyArray<T>,
+  exerciseOrder: readonly string[],
+): RecordGroup<T>[] {
+  const typeOrder = BUILTIN_PR_TYPES as readonly string[];
+  const groups = new Map<string, RecordGroup<T>>();
+  for (const r of bestPerType(rows.filter((row) => row.value > 0))) {
+    const subject = subjectOf(r);
+    const group = groups.get(subject) ?? { exerciseId: r.exercise_id, records: [] };
+    group.records.push(r);
+    groups.set(subject, group);
+  }
+  for (const { records } of groups.values()) {
+    records.sort((a, b) => typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type));
+  }
+  const place = (g: RecordGroup<T>) => (g.exerciseId ? exerciseOrder.indexOf(g.exerciseId) : -1);
+  return [...groups.values()].sort((a, b) => place(a) - place(b));
 }

@@ -4,15 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuid } from 'uuid';
 import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpDown,
   Link2,
   Pencil,
   Play,
   Plus,
   Trash2,
+  Unlink,
 } from 'lucide-react';
 import {
   addProgramExercise,
@@ -35,14 +35,16 @@ import {
   startWorkoutFromProgramDay,
   updateProgramExercise,
 } from '@/lib/db/queries';
-import type { Exercise } from '@/lib/db/types';
+import type { Exercise, ProgramExercise } from '@/lib/db/types';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
+import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
 import { ExercisePickerSheet } from './components/ExercisePickerSheet';
 import { ProgramExerciseRow } from './components/ProgramExerciseRow';
 import { flattenGroupOrder, groupProgramExercises, type ProgramGroup } from './utils';
-import { cn } from '@/lib/utils';
+import { cn, moveItem } from '@/lib/utils';
 import { LoadingState } from '@/components/ui/loading-state';
 
 /**
@@ -54,10 +56,9 @@ import { LoadingState } from '@/components/ui/loading-state';
  * ημερών» τη μετατρέπει σε δομημένη (πρώτη μέρα + μεταφορά των υπαρχόντων
  * γραμμών σε αυτή). Η ενεργή καρτέλα μέρας ορίζει πού πάνε οι νέες ασκήσεις.
  *
- * Reorder & grouping: οι γραμμές αναδιατάσσονται σε επίπεδο ΟΜΑΔΑΣ (μονή
- * άσκηση ή ολόκληρη αλυσίδα superset/dropset) με πάνω/κάτω, ώστε η σειρά να
- * παραμένει πάντα συνεπής με τις αλυσίδες. Το «σύνδεση με προηγούμενο»
- * ενώνει την τρέχουσα ομάδα με την ακριβώς προηγούμενη σε μία αλυσίδα.
+ * Η σειρά αλλάζει σε επίπεδο ΟΜΑΔΑΣ (μονή άσκηση ή ολόκληρη αλυσίδα
+ * superset/dropset), ώστε να μη σπάει ποτέ μια αλυσίδα. Το «Superset με
+ * προηγούμενη» ενώνει την ομάδα με την ακριβώς προηγούμενή της.
  */
 export function ProgramDetailPage() {
   const { t } = useTranslation();
@@ -91,6 +92,7 @@ export function ProgramDetailPage() {
   const [deleteDayId, setDeleteDayId] = useState<string | null>(null);
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState('');
+  const [reordering, setReordering] = useState(false);
 
   // Όταν φορτώνουν/αλλάζουν οι μέρες, κράτα την ενεργή έγκυρη — προεπιλογή στην
   // πρώτη μέρα αν υπάρχουν μέρες, αλλιώς σιωπηρή μέρα (null = flat πρόγραμμα).
@@ -125,18 +127,6 @@ export function ProgramDetailPage() {
     await reorderProgramExercises(flattenGroupOrder(nextGroups));
   };
 
-  const moveGroup = async (index: number, dir: -1 | 1) => {
-    const target = index + dir;
-    if (target < 0 || target >= groups.length) return;
-    const a = groups[index];
-    const b = groups[target];
-    if (!a || !b) return;
-    const next = [...groups];
-    next[index] = b;
-    next[target] = a;
-    await persistOrder(next);
-  };
-
   const linkWithPrevious = async (index: number) => {
     if (index <= 0) return;
     const prev = groups[index - 1];
@@ -154,23 +144,55 @@ export function ProgramDetailPage() {
     await persistOrder([...groups.slice(0, index - 1), merged, ...groups.slice(index + 1)]);
   };
 
+  /** Μια αλυσίδα με μία μόνο άσκηση δεν είναι πια αλυσίδα. */
+  const dissolveIfAlone = async (group: ProgramGroup, leavingId: string) => {
+    const remaining = group.items.filter((i) => i.id !== leavingId);
+    if (remaining.length === 1) {
+      await updateProgramExercise(remaining[0]!.id, { group_key: null });
+    }
+  };
+
   const unlinkItem = async (group: ProgramGroup, itemId: string) => {
     await updateProgramExercise(itemId, { group_key: null });
-    const remaining = group.items.filter((i) => i.id !== itemId);
-    const last = remaining.length === 1 ? remaining[0] : null;
-    if (last) {
-      await updateProgramExercise(last.id, { group_key: null });
-    }
+    await dissolveIfAlone(group, itemId);
   };
 
   const deleteItem = async (group: ProgramGroup, itemId: string) => {
     await removeProgramExercise(itemId);
-    const remaining = group.items.filter((i) => i.id !== itemId);
-    const last = remaining.length === 1 ? remaining[0] : null;
-    if (last) {
-      await updateProgramExercise(last.id, { group_key: null });
-    }
+    await dissolveIfAlone(group, itemId);
   };
+
+  const nameOf = (item: ProgramExercise) => exerciseById.get(item.exercise_id)?.name ?? '';
+
+  const actionsFor = (group: ProgramGroup, index: number, item: ProgramExercise): MenuAction[] => [
+    ...(index > 0
+      ? [
+          {
+            label: t('programs.supersetWithPrevious'),
+            Icon: Link2,
+            onSelect: () => void linkWithPrevious(index),
+          },
+        ]
+      : []),
+    ...(group.kind !== 'single'
+      ? [
+          {
+            label: t('programs.unlink'),
+            Icon: Unlink,
+            onSelect: () => void unlinkItem(group, item.id),
+          },
+        ]
+      : []),
+    ...(groups.length > 1
+      ? [{ label: t('common.reorder'), Icon: ArrowUpDown, onSelect: () => setReordering(true) }]
+      : []),
+    {
+      label: t('programs.removeExercise'),
+      Icon: Trash2,
+      onSelect: () => void deleteItem(group, item.id),
+      destructive: true,
+    },
+  ];
 
   // Στοχεύει την ενεργή μέρα (ή null = flat πρόγραμμα, όπως πριν το v12).
   const onPickMany = async (picked: Exercise[]) => {
@@ -237,22 +259,12 @@ export function ProgramDetailPage() {
     setRenamingDayId(null);
   };
 
-  const moveDay = async (dir: -1 | 1) => {
-    const index = days.findIndex((d) => d.id === activeDayId);
-    if (index < 0) return;
-    const target = index + dir;
-    if (target < 0 || target >= days.length) return;
-    const a = days[index];
-    const b = days[target];
-    if (!a || !b) return;
-    const next = [...days];
-    next[index] = b;
-    next[target] = a;
-    await reorderProgramDays(
+  const dayIndex = days.findIndex((d) => d.id === activeDayId);
+  const moveDay = (delta: -1 | 1) =>
+    void reorderProgramDays(
       program.id,
-      next.map((d) => d.id),
+      moveItem(days, dayIndex, delta).map((d) => d.id),
     );
-  };
 
   const onDeleteDay = async (id: string) => {
     await deleteProgramDay(id);
@@ -319,7 +331,7 @@ export function ProgramDetailPage() {
             κουτί»: χωρίς περιγραφή δείχνεται μόνο το «+ προσθήκη». */}
         {editingDesc ? (
           <div className="flex flex-col gap-2">
-            <textarea
+            <Textarea
               autoFocus
               value={descDraft}
               onChange={(e) => setDescDraft(e.target.value)}
@@ -329,7 +341,6 @@ export function ProgramDetailPage() {
               rows={2}
               placeholder={t('programs.descriptionPlaceholder')}
               aria-label={t('programs.descriptionLabel')}
-              className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
             <div className="flex gap-2">
               <Button
@@ -482,48 +493,47 @@ export function ProgramDetailPage() {
                 </div>
               ) : (
                 <>
-                  <h2 className="font-display text-lg font-semibold tracking-tight">
+                  <h2 className="min-w-0 break-words font-display text-lg font-semibold tracking-tight">
                     {activeDay.name}
                   </h2>
-                  <div className="-my-2 -mr-2 flex items-center">
-                    <button
-                      type="button"
-                      onClick={() => void moveDay(-1)}
-                      disabled={days.findIndex((d) => d.id === activeDayId) === 0}
-                      aria-label={t('programs.moveDayLeft')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-30"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveDay(1)}
-                      disabled={days.findIndex((d) => d.id === activeDayId) === days.length - 1}
-                      aria-label={t('programs.moveDayRight')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-30"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenamingDayId(activeDay.id);
-                        setRenameDayDraft(activeDay.name);
-                      }}
-                      aria-label={t('programs.renameDay')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteDayId(activeDay.id)}
-                      aria-label={t('programs.deleteDay')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-destructive hover:text-destructive-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+                  <ActionMenu
+                    name={activeDay.name}
+                    className="-my-2 -mr-2"
+                    actions={[
+                      {
+                        label: t('programs.renameDay'),
+                        Icon: Pencil,
+                        onSelect: () => {
+                          setRenamingDayId(activeDay.id);
+                          setRenameDayDraft(activeDay.name);
+                        },
+                      },
+                      ...(dayIndex > 0
+                        ? [
+                            {
+                              label: t('programs.moveDayLeft'),
+                              Icon: ArrowLeft,
+                              onSelect: () => moveDay(-1),
+                            },
+                          ]
+                        : []),
+                      ...(dayIndex < days.length - 1
+                        ? [
+                            {
+                              label: t('programs.moveDayRight'),
+                              Icon: ArrowRight,
+                              onSelect: () => moveDay(1),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: t('programs.deleteDay'),
+                        Icon: Trash2,
+                        onSelect: () => setDeleteDayId(activeDay.id),
+                        destructive: true,
+                      },
+                    ]}
+                  />
                 </>
               )}
             </div>
@@ -593,79 +603,62 @@ export function ProgramDetailPage() {
         </div>
       ) : (
         <>
-          {exercises.length >= 2 && groups.every((g) => g.kind === 'single') && (
-            <div className="rounded-md border border-border/60 bg-secondary/30 px-4 py-2 text-sm text-muted-foreground">
-              {t('programs.supersetHint')}
-            </div>
-          )}
-          <ul className="stagger space-y-3">
-            {groups.map((group, index) => (
-            <li key={group.key}>
-              <div
-                className={cn(
-                  'overflow-hidden rounded-xl',
-                  group.kind !== 'single' ? 'bg-primary/5' : 'bg-card',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-border/40 py-0.5 pl-4 pr-1">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                    {group.kind !== 'single' &&
-                      t(group.kind === 'dropset' ? 'setType.dropset' : 'setType.superset')}
-                  </span>
-                  {/* Clearly visible affordances with labels. */}
-                  <div className="flex items-center">
-                    {index > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => void linkWithPrevious(index)}
-                        aria-label={t('programs.supersetWithPrevious')}
-                        title={t('programs.supersetWithPrevious')}
-                        className="flex h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">{t('programs.supersetWithPrevious')}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void moveGroup(index, -1)}
-                      disabled={index === 0}
-                      aria-label={t('programs.moveUp')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-30"
-                    >
-                      <ChevronUp className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveGroup(index, 1)}
-                      disabled={index === groups.length - 1}
-                      aria-label={t('programs.moveDown')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-30"
-                    >
-                      <ChevronDown className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-                <div className="divide-y divide-border/60">
-                  {group.items.map((item) => {
-                    const exercise = exerciseById.get(item.exercise_id);
-                    if (!exercise) return null;
-                    return (
-                      <ProgramExerciseRow
-                        key={item.id}
-                        item={item}
-                        exercise={exercise}
-                        showUnlink={group.kind !== 'single'}
-                        onUnlink={() => void unlinkItem(group, item.id)}
-                        onDelete={() => void deleteItem(group, item.id)}
+          {reordering && groups.length > 1 ? (
+            <>
+              <ReorderBar onDone={() => setReordering(false)} />
+              <ul className="divide-y divide-border/60 rounded-xl bg-card">
+                {groups.map((group, index) => {
+                  const name = group.items.map(nameOf).join(' + ');
+                  return (
+                    <li key={group.key} className="flex items-center gap-2 py-1 pl-4 pr-1">
+                      <span className="min-w-0 flex-1 break-words text-sm font-medium">{name}</span>
+                      <MoveButtons
+                        name={name}
+                        index={index}
+                        count={groups.length}
+                        onMove={(delta) => void persistOrder(moveItem(groups, index, delta))}
                       />
-                    );
-                  })}
-                </div>
-              </div>
-            </li>
-          ))}
-          </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : (
+            <ul className="stagger space-y-3">
+              {groups.map((group, index) => (
+                <li
+                  key={group.key}
+                  className={cn(
+                    'overflow-hidden rounded-xl',
+                    group.kind === 'single' ? 'bg-card' : 'bg-primary/5',
+                  )}
+                >
+                  {group.kind !== 'single' && (
+                    <p className="border-b border-border/40 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-primary">
+                      {t(group.kind === 'dropset' ? 'setType.dropset' : 'setType.superset')}
+                    </p>
+                  )}
+                  <div className="divide-y divide-border/60">
+                    {group.items.map((item) => {
+                      const exercise = exerciseById.get(item.exercise_id);
+                      if (!exercise) return null;
+                      return (
+                        <ProgramExerciseRow
+                          key={item.id}
+                          item={item}
+                          exercise={exercise}
+                          actions={actionsFor(group, index, item)}
+                        />
+                      );
+                    })}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {exercises.length >= 2 && groups.every((g) => g.kind === 'single') && (
+            <p className="text-sm text-muted-foreground">{t('programs.supersetHint')}</p>
+          )}
         </>
       )}
 

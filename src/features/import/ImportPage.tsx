@@ -12,6 +12,7 @@ import {
 import type { BadRow, ImportedWorkout } from '@/lib/importers/types';
 import { importBodyMetrics } from '@/lib/db/queries';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 /**
@@ -200,7 +201,7 @@ export function ImportPage() {
           </div>
         )}
 
-        <textarea
+        <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={
@@ -209,7 +210,7 @@ export function ImportPage() {
               : t('import.csvPlaceholder')
           }
           rows={8}
-          className="min-h-[10rem] w-full resize-y rounded-md border border-border bg-background px-3 py-2.5 font-mono text-base leading-relaxed md:text-sm"
+          className="min-h-[10rem] font-mono"
         />
 
         {!isDaily && (

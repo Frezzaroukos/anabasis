@@ -2,7 +2,17 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Copy, Pencil, Play, Plus, Trash2, History, ListChecks, LayoutTemplate, ChevronUp, ChevronDown } from 'lucide-react';
+import {
+  ArrowUpDown,
+  Copy,
+  History,
+  LayoutTemplate,
+  ListChecks,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import {
   createProgram,
   duplicateProgram,
@@ -20,9 +30,12 @@ import { getNextProgramDay } from '@/lib/db/schedule';
 import { PROGRAM_TEMPLATES } from '@/lib/programTemplates';
 import { db } from '@/lib/db';
 import type { ActivityKind, ProgramDay } from '@/lib/db/types';
+import { ActionMenu } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { MoveButtons, ReorderBar } from '@/components/ui/reorder';
+import { moveItem } from '@/lib/utils';
 import { ActivityChip } from '@/components/ActivityChip';
 
 /**
@@ -69,8 +82,9 @@ export function ProgramsPage() {
   const [error, setError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
 
   const onPickTemplate = async (templateId: string) => {
     if (busy) return;
@@ -164,17 +178,8 @@ export function ProgramsPage() {
     setRenamingId(null);
   };
 
-  const moveProgram = async (index: number, dir: -1 | 1) => {
-    const target = index + dir;
-    if (target < 0 || target >= programs.length) return;
-    const next = [...programs];
-    const a = next[index];
-    const b = next[target];
-    if (!a || !b) return;
-    next[index] = b;
-    next[target] = a;
-    await reorderPrograms(next.map((p) => p.id));
-  };
+  const moveProgram = (index: number, delta: -1 | 1) =>
+    void reorderPrograms(moveItem(programs, index, delta).map((p) => p.id));
 
   return (
     <div className="space-y-6">
@@ -347,130 +352,123 @@ export function ProgramsPage() {
           </div>
         </div>
       ) : (
-        <ul className="stagger space-y-2">
-          {programs.map((p, index) => (
-            <li key={p.id} className="rounded-xl bg-card py-2 pl-4 pr-2">
-              {renamingId === p.id ? (
-                <div className="flex gap-2 py-1 pr-2">
-                  <Input
-                    autoFocus
-                    value={renameDraft}
-                    onChange={(e) => setRenameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void onConfirmRename(p.id);
-                      if (e.key === 'Escape') setRenamingId(null);
-                    }}
-                  />
-                  <Button onClick={() => void onConfirmRename(p.id)}>
-                    {t('common.save')}
-                  </Button>
-                  <Button variant="ghost" onClick={() => setRenamingId(null)}>
-                    {t('common.cancel')}
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1">
-                  {/* Αναδιάταξη — στενή κάθετη στήλη στα αριστερά, ώστε να μη
-                      στοιβάζονται κι άλλα κουμπιά στη δεξιά ομάδα ενεργειών
-                      (edit/duplicate/delete/start) που ήδη γεμίζει στα 320px. */}
-                  <div className="flex shrink-0 flex-col">
-                    <button
-                      type="button"
-                      onClick={() => void moveProgram(index, -1)}
-                      disabled={index === 0}
-                      aria-label={t('programs.moveUp')}
-                      className="flex h-8 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-25"
-                    >
-                      <ChevronUp className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void moveProgram(index, 1)}
-                      disabled={index === programs.length - 1}
-                      aria-label={t('programs.moveDown')}
-                      className="flex h-8 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-25"
-                    >
-                      <ChevronDown className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                  <Link
-                    to={`/programs/${p.id}`}
-                    className="min-w-0 flex-1 rounded-md ring-offset-background transition-all duration-150 hover:opacity-80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <p className="truncate font-display text-sm font-semibold">{p.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {activities.find((a) => a.key === p.activity_kind)?.label ?? p.activity_kind}
-                      {' · '}
-                      {(programDays.get(p.id)?.length ?? 0) > 0 ? (
-                        <span className="font-mono">
-                          {t('programs.dayCount', { count: programDays.get(p.id)!.length })}
+        <>
+          {reordering && <ReorderBar onDone={() => setReordering(false)} />}
+          <ul className="stagger space-y-2">
+            {programs.map((p, index) => {
+              const days = programDays.get(p.id) ?? [];
+              return (
+                <li key={p.id} className="rounded-xl bg-card py-3 pl-4 pr-2">
+                  {renamingId === p.id ? (
+                    <div className="flex flex-wrap gap-2 pr-2">
+                      <Input
+                        autoFocus
+                        aria-label={t('programs.nameLabel')}
+                        className="basis-full sm:flex-1 sm:basis-0"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void onConfirmRename(p.id);
+                          if (e.key === 'Escape') setRenamingId(null);
+                        }}
+                      />
+                      <Button onClick={() => void onConfirmRename(p.id)}>{t('common.save')}</Button>
+                      <Button variant="ghost" onClick={() => setRenamingId(null)}>
+                        {t('common.cancel')}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+                      <Link
+                        to={`/programs/${p.id}`}
+                        className="min-w-0 flex-1 rounded-md ring-offset-background transition-all duration-150 hover:opacity-80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <p className="break-words font-display text-base font-semibold leading-snug">
+                          {p.name}
+                        </p>
+                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                          {activities.find((a) => a.key === p.activity_kind)?.label ??
+                            p.activity_kind}
                           {' · '}
-                          {programDays
-                            .get(p.id)!
-                            .map((d) => d.name)
-                            .join(', ')}
-                        </span>
+                          {days.length > 0
+                            ? `${t('programs.dayCount', { count: days.length })} · ${days.map((d) => d.name).join(', ')}`
+                            : `${exerciseCounts.get(p.id) ?? 0} ${t('workout.exercises').toLowerCase()}`}
+                        </p>
+                      </Link>
+                      {reordering ? (
+                        <MoveButtons
+                          name={p.name}
+                          index={index}
+                          count={programs.length}
+                          onMove={(delta) => moveProgram(index, delta)}
+                        />
                       ) : (
-                        <span className="font-mono">
-                          {exerciseCounts.get(p.id) ?? 0} {t('workout.exercises').toLowerCase()}
-                        </span>
+                        <>
+                          <ActionMenu
+                            name={p.name}
+                            className="sm:order-last"
+                            actions={[
+                              {
+                                label: t('programs.renameProgram'),
+                                Icon: Pencil,
+                                onSelect: () => {
+                                  setRenamingId(p.id);
+                                  setRenameDraft(p.name);
+                                },
+                              },
+                              {
+                                label: t('programs.duplicate'),
+                                Icon: Copy,
+                                onSelect: () => void onDuplicate(p.id),
+                              },
+                              ...(programs.length > 1
+                                ? [
+                                    {
+                                      label: t('common.reorder'),
+                                      Icon: ArrowUpDown,
+                                      onSelect: () => setReordering(true),
+                                    },
+                                  ]
+                                : []),
+                              {
+                                label: t('common.delete'),
+                                Icon: Trash2,
+                                onSelect: () => setToDelete(p),
+                                destructive: true,
+                              },
+                            ]}
+                          />
+                          <Button
+                            className="mr-2 basis-full sm:mr-0 sm:basis-auto"
+                            aria-label={`${t('programs.start')}: ${p.name}`}
+                            onClick={() => void onStart(p.id)}
+                          >
+                            <Play className="h-4 w-4" />
+                            {t('programs.start')}
+                          </Button>
+                        </>
                       )}
-                    </p>
-                  </Link>
-                  <div className="flex shrink-0 items-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenamingId(p.id);
-                        setRenameDraft(p.name);
-                      }}
-                      aria-label={t('common.edit')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onDuplicate(p.id)}
-                      aria-label={t('programs.duplicate')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteId(p.id)}
-                      aria-label={t('common.delete')}
-                      className="flex h-11 w-10 items-center justify-center rounded-md text-muted-foreground ring-offset-background transition-all duration-150 hover:bg-destructive hover:text-destructive-foreground active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                    <Button className="ml-1" onClick={() => void onStart(p.id)}>
-                      <Play className="h-4 w-4" />
-                      {t('programs.start')}
-                    </Button>
-                  </div>
-                  </div>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       <ConfirmDialog
-        open={deleteId != null}
-        title={t('programs.deleteConfirmTitle')}
+        open={toDelete != null}
+        title={t('common.deleteNamed', { name: toDelete?.name })}
         description={t('programs.deleteConfirmDesc')}
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}
         destructive
         onConfirm={() => {
-          if (deleteId) void softDeleteProgram(deleteId);
-          setDeleteId(null);
+          if (toDelete) void softDeleteProgram(toDelete.id);
+          setToDelete(null);
         }}
-        onCancel={() => setDeleteId(null)}
+        onCancel={() => setToDelete(null)}
       />
     </div>
   );

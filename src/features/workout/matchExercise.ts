@@ -130,7 +130,7 @@ const ALIASES: AliasSource[] = [
     targets: ['dumbbell bench press', 'bench press'],
   },
   {
-    patterns: [/\bbench(?: press)?\b/, /\bbp\b/, /\bπαγκοσ/],
+    patterns: [/\bbench(?: press)?\b/, /\bbp\b/, /\bπαγκοσ/, /\bπιεσεισ (?:σε |στον )?παγκο/],
     not: 'decline|dips?|rows?|floor|board|spoto|reverse grip|jumps?|leg|hip|curls?|fly|flies|flyes|pull',
     targets: ['bench press'],
   },

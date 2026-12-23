@@ -38,8 +38,7 @@ export function SettingsPage() {
 
   // Το rest timer αφαιρέθηκε (820c2d5) — το «Προπόνηση» summary δείχνει πλέον
   // μόνο τη μονάδα βάρους.
-  const unit = settings?.weight_unit;
-  const trainingValue = unit ? t(`common.${unit}`) : '';
+  const trainingValue = t(`common.${settings?.weight_unit ?? 'kg'}`);
 
   return (
     <div className="space-y-6">

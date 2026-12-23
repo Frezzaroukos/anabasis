@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
+import { chooseAction } from '@/test/menu';
 import { ExerciseCard } from './ExerciseCard';
 import { db } from '@/lib/db';
 import { setCurrentUserId } from '@/lib/db/session';
@@ -118,7 +119,7 @@ describe('ExerciseCard — set-by-set logging stays calm', () => {
 });
 
 describe('ExerciseCard — entry friction', () => {
-  const renderCard = (workoutId: string, sets: Parameters<typeof ExerciseCard>[0]['sets'] = []) =>
+  const renderCard = (workoutId: string, sets: Parameters<typeof ExerciseCard>[0]['sets'] = [], onRemove?: () => void) =>
     render(
       wrap(
         <ToastProvider>
@@ -131,6 +132,7 @@ describe('ExerciseCard — entry friction', () => {
           onWeightedChange={vi.fn()}
           chain={null}
           onChainChange={vi.fn()}
+          onRemove={onRemove}
         />
         </ToastProvider>,
       ),
@@ -171,10 +173,25 @@ describe('ExerciseCard — entry friction', () => {
     await addSet({ workout_id: workout.id, exercise_id: squat.id, weight_kg: 100, bodyweight_kg: null, reps: 8, hold_seconds: null });
     const sets = await db.sets.where('workout_id').equals(workout.id).toArray();
     renderCard(workout.id, sets);
-    fireEvent.click(screen.getByRole('button', { name: en.workout.addDropSet }));
+    await chooseAction(squat.name, en.workout.addDropSet);
     await waitFor(() => {
       expect((screen.getByLabelText('Weight (kg)') as HTMLInputElement).value).toBe('80');
     });
+  });
+
+  it('το «⋯» αφαιρεί μόνο άσκηση χωρίς σετ', async () => {
+    const workout = await startWorkout('strength');
+    const onRemove = vi.fn();
+    const { unmount } = renderCard(workout.id, [], onRemove);
+    await chooseAction(squat.name, en.workout.removeExercise);
+    await waitFor(() => expect(onRemove).toHaveBeenCalledTimes(1));
+    unmount();
+
+    await addSet({ workout_id: workout.id, exercise_id: squat.id, weight_kg: 60, bodyweight_kg: null, reps: 5, hold_seconds: null });
+    renderCard(workout.id, await db.sets.where('workout_id').equals(workout.id).toArray(), onRemove);
+    fireEvent.click(screen.getByRole('button', { name: `Actions for ${squat.name}` }));
+    expect(await screen.findByRole('button', { name: en.workout.quickLog })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: en.workout.removeExercise })).toBeNull();
   });
 
   const putSettings = async (auto: boolean, enabled: boolean | null = true) => {

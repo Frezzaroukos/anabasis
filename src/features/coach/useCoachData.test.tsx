@@ -65,3 +65,18 @@ describe('useCoachData — deload risk ordering', () => {
     expect(risk.level).toBe('normal');
   });
 });
+
+describe('useCoachData — ποιες ασκήσεις θεωρούνται ενεργές', () => {
+  it('μια παλιά προπόνηση που γράφτηκε σήμερα δεν προκαλεί πρόταση', async () => {
+    setCurrentUserId('coach-backfill');
+    await seedSet(100, daysAgo(60), null);
+    const { result, unmount } = renderHook(() => useCoachData(true));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.hintByExercise.has(squat.id)).toBe(false);
+    unmount();
+
+    await seedSet(80, daysAgo(3), null);
+    const { result: recent } = renderHook(() => useCoachData(true));
+    await waitFor(() => expect(recent.current.hintByExercise.has(squat.id)).toBe(true));
+  });
+});

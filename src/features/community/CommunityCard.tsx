@@ -5,6 +5,7 @@ import { useSocial } from '@/features/achievements/useSocial';
 import { SectionTitle } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/number';
 
 function rowName(row: { display_name?: string | null; username?: string | null }, anon: string): string {
   if (row.display_name) return row.display_name;
@@ -50,7 +51,7 @@ export function CommunityCard() {
               <li key={row.username ?? `rank-${i}`} className="flex items-center gap-2.5 py-2">
                 <span
                   className={cn(
-                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[10px] tabular-nums',
+                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs tabular-nums',
                     i === 0
                       ? 'bg-[hsl(var(--gold)/0.14)] text-[hsl(var(--gold-strong))]'
                       : 'bg-elevated text-muted-foreground',
@@ -67,7 +68,7 @@ export function CommunityCard() {
                   )}
                 </span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {row.xp.toLocaleString()} XP
+                  {formatNumber(row.xp)} XP
                 </span>
               </li>
             ))}

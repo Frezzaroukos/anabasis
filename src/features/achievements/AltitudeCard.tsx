@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { getGamificationInput } from '@/lib/db/queries';
 import { levelProgress, hasActivity } from '@/lib/gamification';
 import { SectionTitle } from '@/components/ui/Section';
+import { formatNumber } from '@/lib/number';
 
 const RING_R = 26;
 const RING_CIRC = 2 * Math.PI * RING_R;
@@ -52,7 +53,7 @@ export function AltitudeCard() {
         <div className="min-w-0">
           <p className="font-display text-lg font-semibold leading-tight">{t(prog.tier.nameKey)}</p>
           <p className="text-xs text-muted-foreground tabular-nums">
-            {t('gami.toNext', { xp: (prog.xpForNextLevel - prog.xp).toLocaleString() })}
+            {t('gami.toNext', { xp: formatNumber(prog.xpForNextLevel - prog.xp) })}
           </p>
         </div>
       </div>

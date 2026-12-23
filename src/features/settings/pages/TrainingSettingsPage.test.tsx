@@ -47,8 +47,8 @@ describe('TrainingSettingsPage — rest timer', () => {
 
   it('turns auto-start off and back on (owner can opt out of the auto rest bar)', async () => {
     renderPage();
-    const auto = await screen.findByRole('button', { name: en.settings.restAutoStart });
-    await waitFor(() => expect(auto.getAttribute('aria-pressed')).toBe('true'));
+    const auto = await screen.findByRole('switch', { name: en.settings.restAutoStart });
+    await waitFor(() => expect(auto.getAttribute('aria-checked')).toBe('true'));
     fireEvent.click(auto);
     await waitFor(async () => expect((await settings()).auto_start_rest_timer).toBe(false));
     fireEvent.click(auto);
@@ -57,7 +57,7 @@ describe('TrainingSettingsPage — rest timer', () => {
 
   it('toggles the end-of-rest alert', async () => {
     renderPage();
-    const notify = await screen.findByRole('button', { name: en.settings.restNotify });
+    const notify = await screen.findByRole('switch', { name: en.settings.restNotify });
     fireEvent.click(notify);
     await waitFor(async () => expect((await settings()).notify_rest_timer).toBe(false));
   });
@@ -65,10 +65,10 @@ describe('TrainingSettingsPage — rest timer', () => {
   it('ο κύριος διακόπτης είναι ΚΛΕΙΣΤΟΣ για παλιούς χρήστες και κρύβει τις υπο-ρυθμίσεις', async () => {
     await db.app_settings.update('s1', { rest_timer_enabled: undefined });
     renderPage();
-    const master = await screen.findByRole('button', { name: en.settings.restTimerEnabled });
-    expect(master.getAttribute('aria-pressed')).toBe('false');
+    const master = await screen.findByRole('switch', { name: en.settings.restTimerEnabled });
+    expect(master.getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByRole('button', { name: '1:30' })).toBeNull();
-    expect(screen.queryByRole('button', { name: en.settings.restAutoStart })).toBeNull();
+    expect(screen.queryByRole('switch', { name: en.settings.restAutoStart })).toBeNull();
     fireEvent.click(master);
     await waitFor(async () => expect((await settings()).rest_timer_enabled).toBe(true));
     await screen.findByRole('button', { name: '1:30' });

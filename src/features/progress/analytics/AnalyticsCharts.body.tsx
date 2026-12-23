@@ -16,6 +16,7 @@ import {
   ACTIVE_DOT,
   CHART_GOLD,
   CHART_GRID,
+  CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
   CHART_TICK,
@@ -25,7 +26,9 @@ import {
 } from '@/components/charts/chartTheme';
 import { categoryColor } from './categoryColors';
 import { compactNumber } from '@/components/charts/format';
-import { tickFormatterFor, tickIntervalFor, type ChartRangeKey } from '@/components/charts/timeRange';
+import { dateAxis } from '@/components/charts/timeRange';
+import { formatDay } from '@/lib/format';
+import { formatNumber } from '@/lib/number';
 import type { PRTimelinePoint } from '@/lib/db/analytics';
 
 /**
@@ -51,14 +54,6 @@ export interface CategoryDatum {
   volume: number;
 }
 
-/** Σταθερή τοπική ημερομηνία για tooltip — όχι UTC shift από `new Date(iso)`. */
-function localDateLabel(date: string): string {
-  return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-  });
-}
-
 function ChartFrame({
   summary,
   children,
@@ -78,12 +73,10 @@ function ChartFrame({
 export function WeeklyVolumeChart({
   data,
   unit,
-  range,
   summary,
 }: {
   data: WeeklyVolumeDatum[];
   unit: WeightUnit;
-  range: ChartRangeKey;
   summary: string;
 }) {
   const { t } = useTranslation();
@@ -91,14 +84,7 @@ export function WeeklyVolumeChart({
     <ChartFrame summary={summary}>
       <BarChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-        <XAxis
-          dataKey="weekStart"
-          tickFormatter={tickFormatterFor(range)}
-          interval={tickIntervalFor(range, data.length)}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <XAxis {...dateAxis(data, 'weekStart')} />
         <YAxis
           tick={CHART_TICK}
           axisLine={false}
@@ -109,13 +95,13 @@ export function WeeklyVolumeChart({
         <Tooltip
           cursor={{ fill: 'hsl(var(--muted) / 0.35)' }}
           contentStyle={TOOLTIP_STYLE}
-          labelFormatter={(d: string) => t('progress.analytics.weekOf', { date: localDateLabel(d) })}
+          labelFormatter={(d: string) => t('progress.analytics.weekOf', { date: formatDay(d) })}
           formatter={(v: number) => [
-            `${Math.round(v).toLocaleString()} ${unit}`,
+            `${formatNumber(Math.round(v))} ${unit}`,
             t('progress.analytics.volume'),
           ]}
         />
-        <Bar dataKey="volume" fill={CHART_STROKE} radius={[3, 3, 0, 0]} maxBarSize={28} />
+        <Bar {...CHART_MOTION} dataKey="volume" fill={CHART_STROKE} radius={[3, 3, 0, 0]} maxBarSize={28} />
       </BarChart>
     </ChartFrame>
   );
@@ -123,11 +109,9 @@ export function WeeklyVolumeChart({
 
 export function FrequencyChart({
   data,
-  range,
   summary,
 }: {
   data: FrequencyDatum[];
-  range: ChartRangeKey;
   summary: string;
 }) {
   const { t } = useTranslation();
@@ -135,14 +119,7 @@ export function FrequencyChart({
     <ChartFrame summary={summary}>
       <BarChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-        <XAxis
-          dataKey="weekStart"
-          tickFormatter={tickFormatterFor(range)}
-          interval={tickIntervalFor(range, data.length)}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <XAxis {...dateAxis(data, 'weekStart')} />
         <YAxis
           allowDecimals={false}
           tick={CHART_TICK}
@@ -153,10 +130,10 @@ export function FrequencyChart({
         <Tooltip
           cursor={{ fill: 'hsl(var(--muted) / 0.35)' }}
           contentStyle={TOOLTIP_STYLE}
-          labelFormatter={(d: string) => t('progress.analytics.weekOf', { date: localDateLabel(d) })}
+          labelFormatter={(d: string) => t('progress.analytics.weekOf', { date: formatDay(d) })}
           formatter={(v: number) => [`${v}`, t('progress.analytics.sessions')]}
         />
-        <Bar dataKey="sessions" fill={CHART_STROKE} radius={[3, 3, 0, 0]} maxBarSize={28} />
+        <Bar {...CHART_MOTION} dataKey="sessions" fill={CHART_STROKE} radius={[3, 3, 0, 0]} maxBarSize={28} />
       </BarChart>
     </ChartFrame>
   );
@@ -200,13 +177,13 @@ export function CategoryChart({
               ?.volume;
             return [
               `${v} ${t('progress.analytics.sets')}${
-                volume != null ? ` · ${volume.toLocaleString()} ${unit}` : ''
+                volume != null ? ` · ${formatNumber(volume)} ${unit}` : ''
               }`,
               t('progress.analytics.categories'),
             ];
           }}
         />
-        <Bar dataKey="sets" fill={CHART_STROKE} radius={[0, 3, 3, 0]} maxBarSize={18} />
+        <Bar {...CHART_MOTION} dataKey="sets" fill={CHART_STROKE} radius={[0, 3, 3, 0]} maxBarSize={18} />
       </BarChart>
     </ChartFrame>
   );
@@ -214,11 +191,9 @@ export function CategoryChart({
 
 export function PRTimelineChart({
   data,
-  range,
   summary,
 }: {
   data: PRTimelinePoint[];
-  range: ChartRangeKey;
   summary: string;
 }) {
   const { t } = useTranslation();
@@ -227,14 +202,7 @@ export function PRTimelineChart({
       <AreaChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: 0 }}>
         <ChartGradientDefs />
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-        <XAxis
-          dataKey="date"
-          tickFormatter={tickFormatterFor(range)}
-          interval={tickIntervalFor(range, data.length)}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <XAxis {...dateAxis(data)} />
         <YAxis
           allowDecimals={false}
           tick={CHART_TICK}
@@ -244,7 +212,7 @@ export function PRTimelineChart({
         />
         <Tooltip
           contentStyle={{ ...TOOLTIP_STYLE, maxWidth: 280 }}
-          labelFormatter={(d: string) => localDateLabel(d)}
+          labelFormatter={(d: string) => formatDay(d)}
           formatter={(v: number, _name, item) => {
             const events = (
               item as
@@ -259,6 +227,7 @@ export function PRTimelineChart({
           }}
         />
         <Area
+          {...CHART_MOTION}
           type="stepAfter"
           dataKey="cumulative"
           stroke={CHART_GOLD}
@@ -287,14 +256,12 @@ export function WeeklyCategoryChart({
   data,
   categories,
   labels,
-  range,
   summary,
 }: {
   data: WeeklyCategoryDatum[];
   /** κατηγορίες που εμφανίζονται, με σταθερή σειρά στοίβας */
   categories: string[];
   labels: Record<string, string>;
-  range: ChartRangeKey;
   summary: string;
 }) {
   const { t } = useTranslation();
@@ -302,23 +269,17 @@ export function WeeklyCategoryChart({
     <ChartFrame summary={summary}>
       <BarChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-        <XAxis
-          dataKey="weekStart"
-          tickFormatter={tickFormatterFor(range)}
-          interval={tickIntervalFor(range, data.length)}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <XAxis {...dateAxis(data, 'weekStart')} />
         <YAxis allowDecimals={false} tick={CHART_TICK} axisLine={false} tickLine={false} width={28} />
         <Tooltip
           cursor={{ fill: 'hsl(var(--muted) / 0.35)' }}
           contentStyle={TOOLTIP_STYLE}
-          labelFormatter={(d: string) => t('progress.analytics.weekOf', { date: localDateLabel(d) })}
+          labelFormatter={(d: string) => t('progress.analytics.weekOf', { date: formatDay(d) })}
           formatter={(v: number, name: string) => [`${v}`, labels[name] ?? name]}
         />
         {categories.map((c, i) => (
           <Bar
+            {...CHART_MOTION}
             key={c}
             dataKey={c}
             stackId="sets"
@@ -335,11 +296,9 @@ export function WeeklyCategoryChart({
 /** Σωρευτικά βήματα skills — ίδιο step-area με το PR timeline, άλλο tooltip. */
 export function SkillStepsChart({
   data,
-  range,
   summary,
 }: {
   data: PRTimelinePoint[];
-  range: ChartRangeKey;
   summary: string;
 }) {
   const { t } = useTranslation();
@@ -348,18 +307,11 @@ export function SkillStepsChart({
       <AreaChart data={data} margin={{ top: 4, right: 6, bottom: 0, left: 0 }}>
         <ChartGradientDefs />
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-        <XAxis
-          dataKey="date"
-          tickFormatter={tickFormatterFor(range)}
-          interval={tickIntervalFor(range, data.length)}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <XAxis {...dateAxis(data)} />
         <YAxis allowDecimals={false} tick={CHART_TICK} axisLine={false} tickLine={false} width={28} />
         <Tooltip
           contentStyle={{ ...TOOLTIP_STYLE, maxWidth: 280 }}
-          labelFormatter={(d: string) => localDateLabel(d)}
+          labelFormatter={(d: string) => formatDay(d)}
           formatter={(v: number, _name, item) => {
             const events = (
               item as { payload?: { events?: Array<{ name: string; type: string }> } } | undefined
@@ -369,6 +321,7 @@ export function SkillStepsChart({
           }}
         />
         <Area
+          {...CHART_MOTION}
           type="stepAfter"
           dataKey="cumulative"
           stroke={CHART_STROKE}

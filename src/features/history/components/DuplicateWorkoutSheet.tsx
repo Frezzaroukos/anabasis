@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { BottomSheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
+import { Field, Input } from '@/components/ui/input';
 import { duplicateWorkoutToDate, localDay } from '@/lib/db/queries';
 
 /**
@@ -40,7 +42,7 @@ export function DuplicateWorkoutSheet({
       }
       onCopied(newId);
       onClose();
-      navigate(`/history/${newId}`, { replace: true });
+      afterOverlayCloses(() => navigate(`/history/${newId}`, { replace: true }));
     } finally {
       setBusy(false);
     }
@@ -50,11 +52,8 @@ export function DuplicateWorkoutSheet({
     <BottomSheet open={open} onClose={onClose} title={t('history.duplicateTitle')}>
       <div className="space-y-4 px-4 pb-6">
         <p className="text-sm text-muted-foreground">{t('history.duplicateDesc')}</p>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t('history.workoutDate')}
-          </span>
-          <input
+        <Field label={t('history.workoutDate')}>
+          <Input
             type="date"
             value={date}
             max={localDay()}
@@ -62,9 +61,8 @@ export function DuplicateWorkoutSheet({
               setError(false);
               setDate(e.target.value || date);
             }}
-            className="h-11 w-full rounded-md bg-elevated px-3 font-mono text-sm tabular-nums transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
-        </label>
+        </Field>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {t('history.duplicateExists')}

@@ -1,11 +1,8 @@
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import {
-  getActivityPRs,
-  getActivityProgress,
-  listActivities,
-} from '@/lib/db/queries';
+import { listLoggedCardio } from '@/lib/db/loggedActivities';
+import { getActivityPRs, getActivityProgress } from '@/lib/db/queries';
 import { cn } from '@/lib/utils';
 import { ChartSkeleton } from '@/components/charts/ChartSkeleton';
 import { TimeRangeSelector } from '@/components/charts/TimeRangeSelector';
@@ -36,12 +33,7 @@ export function ActivityProgress() {
   const [metric, setMetric] = useState<ActMetric>('distanceKm');
   const [range, setRange] = useState<ChartRangeKey>('3M');
 
-  // Μόνο δραστηριότητες που ΔΕΝ καταγράφουν σετ — οι υπόλοιπες είναι στο tab ασκήσεων.
-  const activities = useLiveQuery(
-    () => listActivities().then((all) => all.filter((a) => !a.uses_sets)),
-    [],
-    [],
-  );
+  const activities = useLiveQuery(() => listLoggedCardio(), [], []);
   const rangeDays = CHART_RANGE_DAYS[range];
   const points = useLiveQuery(
     () => (activityKey ? getActivityProgress(activityKey, rangeDays) : Promise.resolve([])),
@@ -152,7 +144,6 @@ export function ActivityProgress() {
                   <ActivityProgressBody
                     withData={withData as unknown as Array<Record<string, unknown>>}
                     metric={metric}
-                    range={range}
                   />
                 </Suspense>
               </div>

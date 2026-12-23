@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
 
 interface TagInputProps {
   value: string[];
@@ -10,11 +10,10 @@ interface TagInputProps {
   label: string;
 }
 
-/**
- * Ελεύθερα tags (εξοπλισμός): πληκτρολογείς + Enter, καμία προκαθορισμένη
- * λίστα. Ίδια φιλοσοφία με το CategoryCombobox — ο χρήστης ορίζει τι υπάρχει.
- */
+/** Ελεύθερες ετικέτες (εξοπλισμός): γράφεις και πατάς Enter, άγγιγμα τις αφαιρεί. */
 export function TagInput({ value, onChange, placeholder, label }: TagInputProps) {
+  const { t } = useTranslation();
+  const id = useId();
   const [draft, setDraft] = useState('');
 
   const commit = () => {
@@ -23,34 +22,32 @@ export function TagInput({ value, onChange, placeholder, label }: TagInputProps)
     setDraft('');
   };
 
-  const remove = (tag: string) => onChange(value.filter((t) => t !== tag));
+  const remove = (tag: string) => onChange(value.filter((other) => other !== tag));
 
   return (
-    <div>
-      <label className="mb-1.5 block text-sm font-medium">{label}</label>
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-medium">
+        {label}
+      </label>
       {value.length > 0 && (
-        <ul className="mb-2 flex flex-wrap gap-1.5">
+        <ul className="flex flex-wrap gap-1.5">
           {value.map((tag) => (
-            <li
-              key={tag}
-              className="flex items-center gap-1 rounded-full bg-elevated py-1 pl-2.5 pr-1.5 text-xs"
-            >
-              {tag}
+            <li key={tag}>
               <button
                 type="button"
                 onClick={() => remove(tag)}
-                aria-label={`${tag} ×`}
-                className={cn(
-                  'rounded-full p-0.5 text-muted-foreground ring-offset-background transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                )}
+                aria-label={t('common.remove', { name: tag })}
+                className="flex min-h-8 items-center gap-1.5 rounded-full bg-elevated pl-3 pr-2 text-sm transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring tap:min-h-11"
               >
-                <X className="h-3 w-3" />
+                {tag}
+                <X className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
               </button>
             </li>
           ))}
         </ul>
       )}
       <Input
+        id={id}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
@@ -63,7 +60,6 @@ export function TagInput({ value, onChange, placeholder, label }: TagInputProps)
         }}
         onBlur={commit}
         placeholder={placeholder}
-        aria-label={label}
       />
     </div>
   );

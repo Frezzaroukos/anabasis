@@ -59,10 +59,17 @@ describe('WeeklyVolumeCard — rolling 7-day wording', () => {
 
     await waitFor(() => expect(screen.getByText('Last 7 days')).toBeTruthy());
     const text = container.textContent ?? '';
-    expect(text).toContain('previous 7 days: 1k kg');
-    expect(text).toContain('2k kg · last 7 days');
+    expect(text).toContain('previous 7 days: 1000 kg');
+    expect(text).toContain('2000 kg · last 7 days');
     expect(text).toContain('+100%');
     expect(text).not.toContain('this week');
     expect(text).not.toContain('vs last week');
+  });
+
+  it('μικρός όγκος φαίνεται ολόκληρος, όχι «0k»', async () => {
+    await seedVolume(undefined, 42); // 42 × 10 = 420 kg
+    const { container } = render(wrap(<WeeklyVolumeCard />));
+    await waitFor(() => expect(container.textContent).toContain('420'));
+    expect(container.textContent).not.toContain('0k');
   });
 });

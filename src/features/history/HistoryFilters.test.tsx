@@ -67,8 +67,16 @@ describe('HistoryPage — φίλτρα & ομαδοποίηση', () => {
     await waitFor(() => expect(screen.queryByText('Push A')).toBeNull());
     expect(screen.getByText('Legs')).toBeTruthy();
 
+    // Και με το όνομα οποιασδήποτε άσκησης της προπόνησης.
+    fireEvent.change(search, { target: { value: 'bench' } });
+    await waitFor(() => expect(screen.queryByText('Legs')).toBeNull());
+    expect(screen.getByText('Push A')).toBeTruthy();
+
     fireEvent.change(search, { target: { value: 'zzzz' } });
     await waitFor(() => expect(screen.getByText('No workouts match these filters.')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('Push A')).toBeTruthy();
+    expect(screen.getByText('Legs')).toBeTruthy();
   });
 
   it('φιλτράρει ανά άσκηση', async () => {
@@ -76,10 +84,26 @@ describe('HistoryPage — φίλτρα & ομαδοποίηση', () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Push A')).toBeTruthy());
 
-    const sel = screen.getByLabelText('By exercise') as HTMLSelectElement;
+    const sel = screen.getByLabelText<HTMLSelectElement>('Exercise');
+    // Μόνο ό,τι έχει καταγραφεί, όχι ολόκληρη η βιβλιοθήκη.
+    expect([...sel.options].map((o) => o.text)).toEqual(['All exercises', 'Back Squat', 'Bench Press']);
     fireEvent.change(sel, { target: { value: bench.id } });
     await waitFor(() => expect(screen.queryByText('Legs')).toBeNull());
     expect(screen.getByText('Push A')).toBeTruthy();
+  });
+
+  it('τα φίλτρα είναι κλειστά στην αρχή και το κουμπί λέει πόσα ισχύουν', async () => {
+    await seed();
+    renderPage();
+    await screen.findByText('Push A');
+    const toggle = screen.getByRole('button', { name: 'Filters' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('radio', { name: 'Week' })).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('radio', { name: 'Week' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-11' } });
+    expect(await screen.findByRole('button', { name: 'Filters 1' })).toBeTruthy();
   });
 
   it('φιλτράρει ανά εύρος ημερομηνιών', async () => {
@@ -102,10 +126,30 @@ describe('HistoryPage — φίλτρα & ομαδοποίηση', () => {
     // Default: μήνας → υπάρχει group header «November 2026».
     expect(screen.getAllByText(/November 2026/).length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Week' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Week' }));
     await waitFor(() => {
       // Σε weekly grouping το «November 2026» (month label) φεύγει.
       expect(screen.queryByText(/November 2026/)).toBeNull();
     });
+  });
+
+  it('μια βραδινή προπόνηση μένει στη δική της μέρα, όπου κι αν βρίσκεται ο χρήστης', async () => {
+    // 00:30 τοπική ώρα της 1ης: σε UTC, για την Ελλάδα, είναι ακόμα ο προηγούμενος μήνας.
+    const started = new Date(2026, 10, 1, 0, 30);
+    const w = await startWorkout('strength', '2026-11-01', null, null, 'After midnight');
+    await addSet({ workout_id: w.id, exercise_id: bench.id, weight_kg: 80, bodyweight_kg: null, reps: 5, hold_seconds: null });
+    await endWorkout(w.id);
+    await db.workouts.update(w.id, { started_at: started.toISOString() });
+
+    renderPage();
+    await screen.findByText('After midnight');
+    expect(screen.getByRole('heading', { name: 'November 2026' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'October 2026' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01' } });
+    expect(await screen.findByText('After midnight')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-10-31' } });
+    await waitFor(() => expect(screen.queryByText('After midnight')).toBeNull());
   });
 });

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ClipboardPaste, Link2, Plus, Save, Timer, Trash2, Weight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { db, queries } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/db/session';
@@ -35,6 +35,7 @@ import { summarizeWorkout } from '../summary';
 import { BottomSheet } from '@/components/ui/sheet';
 import { ActivityLogForm } from './ActivityLogForm';
 import { useAppSettings } from '@/hooks/useAppSettings';
+import { afterOverlayCloses } from '@/hooks/useOverlay';
 import { formatWeight, parseWeightToKg, toDisplayWeight } from '@/lib/units';
 
 
@@ -109,7 +110,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
   // Η οθόνη δεν πρέπει να κλειδώνει ανάμεσα σε σετ — όσο υπάρχει ενεργό workout.
   useWakeLock(true);
   // Ανοιχτό πληκτρολόγιο: η λίστα παίρνει από κάτω χώρο ίσο με αυτό, ώστε το
-  // «Προσθήκη set» της τελευταίας άσκησης να μπορεί να ανέβει πάνω από τα πλήκτρα.
+  // «Προσθήκη σετ» της τελευταίας άσκησης να μπορεί να ανέβει πάνω από τα πλήκτρα.
   const keyboardInsetPx = useKeyboardInset();
 
   // Pending = exercises added in this session that haven't received a set yet.
@@ -119,6 +120,8 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
   const [weightedById, setWeightedById] = useState<Record<string, boolean>>({});
   const [chain, setChain] = useState<SetChain | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  /** Το σετ που περιμένει να διαλέξεις σε ποια άσκηση ανήκει. */
+  const [movingSet, setMovingSet] = useState<string | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [plateOpen, setPlateOpen] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -328,7 +331,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
     clearStopwatch(workout.id);
     clearPendingIds(workout.id);
     stopRest();
-    navigate(`/history/${workout.id}`, { replace: true });
+    afterOverlayCloses(() => navigate(`/history/${workout.id}`, { replace: true }));
   };
 
   const discard = async () => {
@@ -338,7 +341,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
     clearStopwatch(workout.id);
     clearPendingIds(workout.id);
     stopRest();
-    navigate('/calendar', { replace: true });
+    afterOverlayCloses(() => navigate('/calendar', { replace: true }));
   };
 
   return (
@@ -390,7 +393,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
         style={keyboardInsetPx > 0 ? { paddingBottom: `calc(${keyboardInsetPx}px + 1.5rem)` } : undefined}
       >
         <div className="mb-4 space-y-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               value={workoutType}
               onChange={(e) => {
@@ -399,9 +402,9 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
               }}
               onBlur={onWorkoutTypeBlur}
               placeholder={t('workout.typePlaceholder')}
-              className="h-9 flex-1 text-sm tap:h-11"
+              className="min-w-40 flex-1"
             />
-            <input
+            <Input
               type="date"
               value={workoutDay}
               max={today}
@@ -411,7 +414,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
                   void setWorkoutDate(workout.id, e.target.value);
                 }
               }}
-              className="h-11 shrink-0 rounded-md border border-input bg-background px-2 font-mono text-xs tabular-nums text-muted-foreground transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:h-9"
+              className="w-40 grow sm:grow-0"
             />
           </div>
           {isSetLogged && (
@@ -424,7 +427,6 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
               onBlur={onWorkoutNotesBlur}
               placeholder={t('workout.notesPlaceholder')}
               aria-label={t('workout.notes')}
-              className="h-8 text-xs text-muted-foreground tap:h-11"
             />
           )}
         </div>
@@ -490,6 +492,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
                       }
                       onNeedBodyweight={() => setBodyweightOpen(true)}
                       onRemove={() => onRemoveEmptyExercise(id)}
+                      onMoveSet={setMovingSet}
                     />
                   );
                 })}
@@ -553,6 +556,17 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
       )}
 
       {isSetLogged && (
+        <AddExerciseSheet
+          open={movingSet != null}
+          onClose={() => setMovingSet(null)}
+          title={t('workout.moveSetTitle')}
+          onPick={(exercise) => {
+            if (movingSet) void queries.moveSetToExercise(movingSet, exercise.id);
+          }}
+        />
+      )}
+
+      {isSetLogged && (
         <QuickPasteWorkoutSheet
           open={pasteOpen}
           onClose={() => setPasteOpen(false)}
@@ -577,18 +591,15 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t('workout.bodyweightHint')}
           </p>
-          <label className="block">
-            <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              {t('body.weight')} ({unit})
-            </span>
+          <Field label={`${t('body.weight')} (${unit})`}>
             <Input
               type="number"
               inputMode="decimal"
               value={bodyweightInput}
               onChange={(e) => setBodyweightInput(e.target.value)}
-              className="h-11 font-mono tabular-nums"
+              className="font-mono tabular-nums"
             />
-          </label>
+          </Field>
           <Button className="w-full" onClick={onSaveBodyweight}>
             {t('common.save')}
           </Button>
@@ -606,7 +617,7 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
                 {[
                   t('workout.summary.exercises', { count: summary.exercises }),
                   t('workout.summary.sets', { count: summary.sets }),
-                  formatWeight(summary.volumeKg, unit, { granularity: 'body' }),
+                  formatWeight(summary.volumeKg, unit, { granularity: 'computed' }),
                 ].join(' · ')}
                 {summary.prs > 0 && (
                   <span className="ml-2 text-gold-strong">🏆 {t('workout.summary.prs', { count: summary.prs })}</span>
@@ -627,7 +638,6 @@ export function ActiveWorkoutView({ workout }: ActiveWorkoutViewProps) {
         }
         confirmLabel={isEmpty ? t('workout.saveEmpty') : t('workout.saveWorkout')}
         cancelLabel={t('common.cancel')}
-        destructive={!isEmpty}
         onConfirm={() => void finish()}
         onCancel={() => setConfirmEnd(false)}
       />

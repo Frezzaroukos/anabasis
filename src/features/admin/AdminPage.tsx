@@ -12,12 +12,14 @@ import {
   type AdminUser,
 } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, Select } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Card } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
 import { WithdrawalsPanel } from './WithdrawalsPanel';
 import { filterUsers, formatBytes, formatUptime, type AdminFilter } from './utils';
+import { formatDay, formatMoment } from '@/lib/format';
+import { formatNumber } from '@/lib/number';
 
 /** Server error code → i18n key (server/API-CONTRACT.md). */
 const ERROR_KEY_BY_CODE: Record<string, string> = {
@@ -39,7 +41,7 @@ type LoadState = 'loading' | 'ready' | 'error';
  * θα κοιτάς όταν σου γράψει κάποιος ότι δεν μπορεί να μπει.
  */
 export function AdminPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const account = useAccount();
 
   const [state, setState] = useState<LoadState>('loading');
@@ -196,12 +198,12 @@ export function AdminPage() {
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('admin.accessCodeHint')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <Select
               aria-label={t('admin.grantDays')}
               value={compDays}
               onChange={(e) => setCompDays(e.target.value)}
               disabled={compBusy}
-              className="h-9 rounded-md border border-border/70 bg-elevated px-2 text-xs text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              className="w-28"
             >
               <option value="7">7d</option>
               <option value="30">30d</option>
@@ -209,7 +211,7 @@ export function AdminPage() {
               <option value="90">90d</option>
               <option value="365">365d</option>
               <option value="forever">{t('admin.forever')}</option>
-            </select>
+            </Select>
             <Button size="sm" loading={compBusy} onClick={() => void onCreateCompCode()}>
               <Crown className="h-4 w-4" aria-hidden />
               {t('admin.createCode')}
@@ -326,7 +328,6 @@ export function AdminPage() {
                 isSelf={u.id === account.id}
                 busy={busyId === u.id}
                 planBusy={busyPlanId === u.id}
-                locale={i18n.resolvedLanguage}
                 tempPassword={tempPassword?.id === u.id ? tempPassword.password : null}
                 copied={copied}
                 onCopy={onCopy}
@@ -386,7 +387,7 @@ type ReportsFilter = 'open' | 'reviewed' | 'all';
  * ένα αργό/σπασμένο reports endpoint να μη ρίχνει όλη τη σελίδα.
  */
 function ReportsPanel() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [filter, setFilter] = useState<ReportsFilter>('open');
   const [state, setState] = useState<LoadState>('loading');
   const [reports, setReports] = useState<AdminReport[]>([]);
@@ -423,10 +424,6 @@ function ReportsPanel() {
       setBusyId(null);
     }
   };
-
-  const locale = i18n.resolvedLanguage;
-  const dateTime = (iso: string) =>
-    new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
     <section className="space-y-3">
@@ -512,11 +509,11 @@ function ReportsPanel() {
               </span>
               {r.reviewed_at && (
                 <span className="text-xs text-muted-foreground">
-                  {t('admin.reportsReviewed')}: {dateTime(r.reviewed_at)}
+                  {t('admin.reportsReviewed')}: {formatMoment(r.reviewed_at)}
                 </span>
               )}
               <span className="ml-auto text-xs text-muted-foreground">
-                {dateTime(r.created_at)}
+                {formatMoment(r.created_at)}
               </span>
             </div>
 
@@ -557,9 +554,8 @@ function ReportsPanel() {
 }
 
 function StatsPanel({ state, stats }: { state: LoadState; stats: AdminStats | null }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage;
-  const num = (n: number) => n.toLocaleString(locale);
+  const { t } = useTranslation();
+  const num = formatNumber;
 
   if (state === 'loading' && !stats) {
     return (
@@ -630,7 +626,6 @@ function UserCard({
   isSelf,
   busy,
   planBusy,
-  locale,
   tempPassword,
   copied,
   onCopy,
@@ -644,7 +639,6 @@ function UserCard({
   isSelf: boolean;
   busy: boolean;
   planBusy: boolean;
-  locale: string | undefined;
   tempPassword: string | null;
   copied: boolean;
   onCopy: () => void;
@@ -657,10 +651,6 @@ function UserCard({
   const { t } = useTranslation();
   const [showRows, setShowRows] = useState(false);
   const [grantDays, setGrantDays] = useState('60');
-
-  const date = (iso: string) => new Date(iso).toLocaleDateString(locale, { dateStyle: 'medium' });
-  const dateTime = (iso: string) =>
-    new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
     <Card className={cn(user.disabled && 'opacity-70')}>
@@ -694,13 +684,13 @@ function UserCard({
       </div>
 
       <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Field label={t('admin.colCreated')} value={date(user.created_at)} />
+        <Field label={t('admin.colCreated')} value={formatDay(user.created_at)} />
         {/* Ποτέ συγχρονισμένος ≠ συγχρονισμένος τώρα — «—», όχι σημερινή ημερομηνία. */}
         <Field
           label={t('admin.colLastSync')}
-          value={user.last_sync_at ? dateTime(user.last_sync_at) : null}
+          value={user.last_sync_at ? formatMoment(user.last_sync_at) : null}
         />
-        <Field label={t('admin.colRows')} value={user.row_count.toLocaleString(locale)} />
+        <Field label={t('admin.colRows')} value={formatNumber(user.row_count)} />
         <Field label={t('admin.colSessions')} value={String(user.sessions)} />
         <Field
           label={t('admin.colProvider')}
@@ -712,7 +702,7 @@ function UserCard({
             user.plan_active
               ? t('admin.planProUntil', {
                   date: user.plan_expires_at
-                    ? new Date(user.plan_expires_at).toLocaleDateString(locale)
+                    ? formatDay(user.plan_expires_at)
                     : t('admin.planNoExpiry'),
                 })
               : t('admin.planFree')
@@ -742,12 +732,12 @@ function UserCard({
           </Button>
         ) : (
           <span className="inline-flex items-center gap-1">
-            <select
+            <Select
               aria-label={t('admin.grantDays')}
               value={grantDays}
               onChange={(e) => setGrantDays(e.target.value)}
               disabled={busy || planBusy}
-              className="h-9 rounded-md border border-border/70 bg-elevated px-2 text-xs text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              className="w-28"
             >
               <option value="7">7d</option>
               <option value="30">30d</option>
@@ -755,7 +745,7 @@ function UserCard({
               <option value="90">90d</option>
               <option value="365">365d</option>
               <option value="forever">{t('admin.forever')}</option>
-            </select>
+            </Select>
             <Button
               variant="outline"
               disabled={busy || planBusy}
@@ -800,7 +790,7 @@ function UserCard({
         </div>
       )}
 
-      {showRows && <RowBreakdown userId={user.id} locale={locale} />}
+      {showRows && <RowBreakdown userId={user.id} />}
     </Card>
   );
 }
@@ -819,7 +809,7 @@ function Field({ label, value }: { label: string; value: string | null }) {
  * Ανάλυση sync_rows ανά πίνακα — lazy: φορτώνει μόνο όταν ο admin την ανοίξει,
  * ώστε μια λίστα με δεκάδες χρήστες να μη χτυπά ένα request ανά κάρτα.
  */
-function RowBreakdown({ userId, locale }: { userId: string; locale: string | undefined }) {
+function RowBreakdown({ userId }: { userId: string }) {
   const { t } = useTranslation();
   const [state, setState] = useState<LoadState>('loading');
   const [rows, setRows] = useState<AdminTableBreakdown[]>([]);
@@ -871,10 +861,10 @@ function RowBreakdown({ userId, locale }: { userId: string; locale: string | und
             <tr key={r.tbl} className="border-t border-border/40">
               <td className="px-3 py-1.5 font-mono">{r.tbl}</td>
               <td className="px-3 py-1.5 text-right font-mono tabular-nums">
-                {r.row_count.toLocaleString(locale)}
+                {formatNumber(r.row_count)}
               </td>
               <td className="px-3 py-1.5 text-right font-mono tabular-nums text-muted-foreground">
-                {r.deleted_count.toLocaleString(locale)}
+                {formatNumber(r.deleted_count)}
               </td>
             </tr>
           ))}

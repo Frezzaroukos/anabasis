@@ -43,30 +43,6 @@ export function groupLikelyDuplicates<T extends { id: string; name: string }>(
     .map(([, arr]) => arr);
 }
 
-export interface ExerciseCategoryGroup {
-  category: string;
-  items: Exercise[];
-}
-
-/**
- * Ομαδοποιεί τις ασκήσεις ανά κατηγορία, με τη σειρά των `categories`
- * (ήδη αλφαβητικά από `listExerciseCategories`). Άδειες κατηγορίες κόβονται.
- */
-export function groupExercisesByCategory(
-  exercises: Exercise[],
-  categories: string[],
-): ExerciseCategoryGroup[] {
-  const buckets = new Map<string, Exercise[]>();
-  for (const ex of exercises) {
-    const arr = buckets.get(ex.category) ?? [];
-    arr.push(ex);
-    buckets.set(ex.category, arr);
-  }
-  return categories
-    .map((category) => ({ category, items: buckets.get(category) ?? [] }))
-    .filter((g) => g.items.length > 0);
-}
-
 /* ─────────── Οργανωτικό merge: exercises + skills στην ίδια βιβλιοθήκη ─────────── */
 
 /**
@@ -88,105 +64,61 @@ export type LibraryItem =
   | { kind: 'exercise'; exercise: Exercise }
   | { kind: 'skill'; skill: Skill };
 
-export interface LibraryCategoryGroup {
-  category: string;
+export const libraryCategory = (item: LibraryItem): string =>
+  item.kind === 'exercise' ? item.exercise.category : normalizeSkillCategory(item.skill.category);
+
+/** Τι δείχνει η βιβλιοθήκη· ισχύει ίδιο για ασκήσεις και skills. */
+export const LIBRARY_VIEWS = ['all', 'mine', 'used', 'unused', 'archived'] as const;
+export type LibraryView = (typeof LIBRARY_VIEWS)[number];
+
+export function inLibraryView(
+  row: { user_id: string | null; is_archived: boolean },
+  view: LibraryView,
+  { userId, used }: { userId: string; used: boolean },
+): boolean {
+  if (view === 'archived' || row.is_archived) return view === 'archived' && row.is_archived;
+  if (view === 'mine') return row.user_id === userId;
+  if (view === 'used') return used;
+  if (view === 'unused') return !used;
+  return true;
+}
+
+/** Αλφαβητικά, πρόσφατα εκτελεσμένη, περισσότερα σετ. */
+export const LIBRARY_SORTS = ['name', 'recent', 'frequency'] as const;
+export type LibrarySort = (typeof LIBRARY_SORTS)[number];
+
+export interface LibraryGroup {
+  /** `null` = μία ενιαία λίστα, χωρίς επικεφαλίδα. */
+  category: string | null;
   items: LibraryItem[];
 }
 
-/** all/mine/archived — ίδιο φίλτρο για exercises ΚΑΙ skills (ίδιο σχήμα user_id/is_archived). */
-export type LibraryFilter = 'all' | 'mine' | 'archived';
-
-/** Φίλτρα βιβλιοθήκης ασκήσεων: πηγή (όλα/δικά μου/αρχειοθετημένα) + χρήση + κατηγορία. */
-export type UsageFilter = 'any' | 'used' | 'unused';
-
-export interface ExerciseListFilters {
-  source: LibraryFilter;
-  category: string | null;
-  usage: UsageFilter;
-  /** Πόσα live σετ έχει η άσκηση (από getExerciseSummaries). */
-  setCountOf: (id: string) => number;
-}
-
-export function matchesExerciseFilters(
-  ex: { id: string; user_id: string | null; is_archived: boolean; category: string },
-  f: ExerciseListFilters,
-  currentUserId: string,
-): boolean {
-  if (!matchesLibraryFilter(ex, f.source, currentUserId)) return false;
-  if (f.category != null && ex.category !== f.category) return false;
-  if (f.usage !== 'any') {
-    const used = f.setCountOf(ex.id) > 0;
-    if (f.usage === 'used' && !used) return false;
-    if (f.usage === 'unused' && used) return false;
-  }
-  return true;
-}
-
-/** Ταξινόμηση βιβλιοθήκης: αλφαβητικά, πρόσφατα εκτελεσμένη, πιο συχνά/πολλά σετ. */
-export type LibrarySort = 'name' | 'recent' | 'frequency';
-
-export function sortExercises<T extends { id: string; name: string }>(
-  items: T[],
+/**
+ * Αλφαβητικά η βιβλιοθήκη χωρίζεται ανά κατηγορία. Με σειρά χρήσης γίνεται μία
+ * λίστα: το «πιο πρόσφατο πρώτο» δεν έχει νόημα μοιρασμένο σε πέντε ενότητες.
+ * Τα skills δεν έχουν σετ, άρα εκεί μένουν στο τέλος.
+ */
+export function arrangeLibrary(
+  items: LibraryItem[],
   sort: LibrarySort,
   summaryOf: (id: string) => { lastTrainedAt: string | null; setCount: number } | undefined,
-): T[] {
-  const copy = [...items];
-  if (sort === 'name') return copy.sort((a, b) => a.name.localeCompare(b.name));
-  if (sort === 'recent') {
-    return copy.sort((a, b) => {
-      const la = summaryOf(a.id)?.lastTrainedAt ?? '';
-      const lb = summaryOf(b.id)?.lastTrainedAt ?? '';
-      if (la !== lb) return lb.localeCompare(la); // πιο πρόσφατο πρώτο
-      return a.name.localeCompare(b.name);
-    });
-  }
-  // frequency: περισσότερα σετ πρώτα, tie → όνομα
-  return copy.sort((a, b) => {
-    const ca = summaryOf(a.id)?.setCount ?? 0;
-    const cb = summaryOf(b.id)?.setCount ?? 0;
-    if (cb !== ca) return cb - ca;
-    return a.name.localeCompare(b.name);
-  });
-}
+): LibraryGroup[] {
+  const nameOf = (item: LibraryItem) =>
+    item.kind === 'exercise' ? item.exercise.name : item.skill.name;
+  const weight = (item: LibraryItem): number => {
+    const summary = item.kind === 'exercise' ? summaryOf(item.exercise.id) : undefined;
+    if (!summary || sort === 'name') return 0;
+    return sort === 'recent' ? Date.parse(summary.lastTrainedAt ?? '') || 0 : summary.setCount;
+  };
+  const sorted = [...items].sort(
+    (a, b) => weight(b) - weight(a) || nameOf(a).localeCompare(nameOf(b)),
+  );
+  if (sort !== 'name') return sorted.length > 0 ? [{ category: null, items: sorted }] : [];
 
-export function matchesLibraryFilter(
-  row: { user_id: string | null; is_archived: boolean },
-  filter: LibraryFilter,
-  currentUserId: string,
-): boolean {
-  if (filter === 'archived') return row.is_archived;
-  if (row.is_archived) return false;
-  if (filter === 'mine') return row.user_id === currentUserId;
-  return true;
-}
-
-/**
- * Ενοποιημένη βιβλιοθήκη: exercises + skills στα ΙΔΙΑ category sections, με το
- * skill να ξεχωρίζει οπτικά (SkillMark + rung stack) αντί για ξεχωριστό «marker»
- * badge — λιγότερο θόρυβος, ίδιο αποτέλεσμα αναγνωρισιμότητας.
- */
-export function groupLibraryByCategory(
-  exercises: Exercise[],
-  skills: Skill[],
-  categories: string[],
-): LibraryCategoryGroup[] {
-  const buckets = new Map<string, LibraryItem[]>();
-  for (const exercise of exercises) {
-    const arr = buckets.get(exercise.category) ?? [];
-    arr.push({ kind: 'exercise', exercise });
-    buckets.set(exercise.category, arr);
+  const groups = new Map<string, LibraryItem[]>();
+  for (const item of sorted) {
+    const category = libraryCategory(item);
+    groups.set(category, [...(groups.get(category) ?? []), item]);
   }
-  for (const skill of skills) {
-    const category = normalizeSkillCategory(skill.category);
-    const arr = buckets.get(category) ?? [];
-    arr.push({ kind: 'skill', skill });
-    buckets.set(category, arr);
-  }
-  const nameOf = (item: LibraryItem) => (item.kind === 'exercise' ? item.exercise.name : item.skill.name);
-  return categories
-    .map((category) => ({
-      category,
-      items: (buckets.get(category) ?? []).sort((a, b) => nameOf(a).localeCompare(nameOf(b))),
-    }))
-    .filter((g) => g.items.length > 0);
+  return [...groups.keys()].sort().map((category) => ({ category, items: groups.get(category)! }));
 }

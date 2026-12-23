@@ -17,6 +17,7 @@ import {
   CHART_CURSOR,
   CHART_GOLD,
   CHART_GRID,
+  CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
   CHART_TICK,
@@ -24,7 +25,8 @@ import {
   REFERENCE_LINE_DASH,
   TOOLTIP_STYLE,
 } from './chartTheme';
-import { localNoon, tickFormatterFor, tickIntervalFor, type ChartRangeKey } from './timeRange';
+import { dateAxis } from './timeRange';
+import { formatDay } from '@/lib/format';
 
 /**
  * Lazy recharts σώμα του ExerciseProgressChart. Τα tabs/«best» ticker/έλεγχος
@@ -34,7 +36,6 @@ import { localNoon, tickFormatterFor, tickIntervalFor, type ChartRangeKey } from
 export default function ExerciseProgressChartBody({
   withData,
   dataKey,
-  range,
   unit,
   unitless,
   suffix,
@@ -43,7 +44,6 @@ export default function ExerciseProgressChartBody({
 }: {
   withData: Array<Record<string, unknown>>;
   dataKey: string;
-  range: ChartRangeKey;
   unit: WeightUnit;
   unitless: boolean;
   suffix?: string;
@@ -57,14 +57,7 @@ export default function ExerciseProgressChartBody({
       <AreaChart data={withData} margin={{ top: 4, right: 6, bottom: 0, left: -18 }}>
         <ChartGradientDefs />
         <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-        <XAxis
-          dataKey="date"
-          tickFormatter={tickFormatterFor(range)}
-          interval={tickIntervalFor(range, withData.length)}
-          tick={CHART_TICK}
-          axisLine={false}
-          tickLine={false}
-        />
+        <XAxis {...dateAxis(withData)} />
         <YAxis
           domain={['dataMin - 2', 'dataMax + 2']}
           tick={CHART_TICK}
@@ -74,7 +67,7 @@ export default function ExerciseProgressChartBody({
         <Tooltip
           cursor={CHART_CURSOR}
           contentStyle={TOOLTIP_STYLE}
-          labelFormatter={(d: string) => localNoon(d).toLocaleDateString()}
+          labelFormatter={(d: string) => formatDay(d)}
           formatter={(v: number, _n, item) => {
             const estimated =
               !unitless && (item as { payload?: { bwEstimated?: boolean } } | undefined)?.payload?.bwEstimated;
@@ -93,6 +86,7 @@ export default function ExerciseProgressChartBody({
           </ReferenceLine>
         )}
         <Area
+          {...CHART_MOTION}
           type="monotone"
           dataKey={dataKey}
           stroke={CHART_STROKE}

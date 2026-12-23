@@ -199,7 +199,7 @@ export function DashboardPage() {
                     {animatedHeroValue}
                   </span>
                   <span className="font-display text-base font-semibold text-muted-foreground">
-                    {t(HERO_UNIT_KEY[heroTier])}
+                    {t(HERO_UNIT_KEY[heroTier], { count: heroValue })}
                   </span>
                 </div>
               )}

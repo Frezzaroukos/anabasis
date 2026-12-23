@@ -165,7 +165,9 @@ export function ExercisePickerSheet({
             disabled={selected.length === 0}
             onClick={confirmMulti}
           >
-            {t('programs.addN', { count: selected.length })}
+            {selected.length === 0
+              ? t('programs.addNone')
+              : t('programs.addN', { count: selected.length })}
           </Button>
         </div>
       )}

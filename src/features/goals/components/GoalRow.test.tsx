@@ -93,7 +93,9 @@ const renderRow = (progress: GoalProgress) =>
           exerciseName={() => null}
           skillName={() => null}
           trackerName={() => null}
+          reordering={false}
           onMove={() => {}}
+          onReorder={() => {}}
           onEdit={() => {}}
           onArchive={() => {}}
           onDelete={() => {}}

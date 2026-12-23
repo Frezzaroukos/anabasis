@@ -35,7 +35,7 @@ export function BodyVsStrengthChart({
       buildBodyVsStrength(
         points
           .filter((p) => p.e1rm != null)
-          .map((p) => ({ date: p.date, value: toDisplayWeight(p.e1rm as number, unit) })),
+          .map((p) => ({ date: p.date, value: toDisplayWeight(p.e1rm as number, unit, 'computed') })),
         bodySeries.map((p) => ({ date: p.date, value: toDisplayWeight(p.value, unit, 'body') })),
       ),
     [points, bodySeries, unit],
@@ -48,7 +48,7 @@ export function BodyVsStrengthChart({
       hint={t('progress.bodyVsStrength.hint')}
       height="h-48"
       footer={
-        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <li className="flex items-center gap-1">
             <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
             {t('progress.bodyVsStrength.strength')}
@@ -63,7 +63,6 @@ export function BodyVsStrengthChart({
       <Body
         data={data}
         unit={unit}
-        range={range}
         summary={`${t('progress.bodyVsStrength.title')}: ${data.filter((d) => d.strength != null).length}`}
       />
     </ChartCard>

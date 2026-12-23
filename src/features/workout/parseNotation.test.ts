@@ -81,6 +81,7 @@ describe('notes: which exercise', () => {
     ['Βυθίσεις 3x10', `Dips: ${thrice('×10')}`],
     ['Καθίσματα 80kg 3x5', `Back Squat: ${thrice('80×5')}`],
     ['Πάγκος 60kg 3x8', `Bench Press: ${thrice('60×8')}`],
+    ['Πιέσεις πάγκου 60kg 3x8', `Bench Press: ${thrice('60×8')}`],
     ['Προβολές 20kg 3x10', `Lunges: ${thrice('20×10')}`],
     ['Σανίδα 3x60 δευτ', `Plank: ${thrice('60s')}`],
     ['Κατακόρυφος 3x30s', `Handstand: ${thrice('30s')}`],

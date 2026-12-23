@@ -15,24 +15,14 @@ import {
   getSkillStepStats,
   getStepCompletions,
 } from '@/lib/db/queries';
-
-// added_weight_kg (v13) UI ακόμα δεν υπάρχει στο πραγματικό src/i18n/en.json —
-// ίδιο μοτίβο με το ExercisesPage.test.tsx: τοπικό override μόνο για το test.
-const SKILLS_EN = {
-  ...en.skills,
-  addedWeight: 'Added weight (kg)',
-  addedWeightPlaceholder: 'kg (optional)',
-  progressOverTime: 'Progress over time',
-};
+import { chooseAction } from '@/test/menu';
 
 beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({
-      lng: 'en',
-      resources: { en: { translation: { ...en, skills: SKILLS_EN } } },
-      interpolation: { escapeValue: false },
-    });
-  }
+  await i18next.init({
+    lng: 'en',
+    resources: { en: { translation: en } },
+    interpolation: { escapeValue: false },
+  });
   await db.skills.bulkPut(SEED_SKILLS);
   await db.skill_steps.bulkPut(SEED_SKILL_STEPS);
 });
@@ -109,19 +99,37 @@ describe('achieveStep — added_weight_kg (v13 difficulty enrichment)', () => {
   });
 });
 
-describe('SkillDetailPage — καταγραφή βάρους από το UI', () => {
-  it('το πεδίο βάρους στο τρέχον βήμα καταγράφεται με το «Mark achieved»', async () => {
-    const skill = SEED_SKILLS.find((s) => s.name === 'Muscle Up')!;
-    renderAt(skill.id);
-    await waitFor(() => expect(screen.getByText('Muscle Up')).toBeTruthy());
+describe('SkillDetailPage — επίτευξη βήματος', () => {
+  const muscleUp = SEED_SKILLS.find((s) => s.name === 'Muscle Up')!;
+  const steps = SEED_SKILL_STEPS.filter((s) => s.skill_id === muscleUp.id).sort(
+    (a, b) => a.step_number - b.step_number,
+  );
 
-    const valueInput = screen.getByLabelText('Achieved') as HTMLInputElement;
-    const weightInput = screen.getByLabelText('Added weight (kg)') as HTMLInputElement;
-    fireEvent.change(valueInput, { target: { value: '5' } });
-    fireEvent.change(weightInput, { target: { value: '5' } });
-    fireEvent.click(screen.getByText('Mark achieved'));
+  it('γράφει την επίδοση και το πρόσθετο βάρος που έβαλες', async () => {
+    renderAt(muscleUp.id);
+    fireEvent.change(await screen.findByLabelText(/^Your result/), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Added weight (kg)'), { target: { value: '2,5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark achieved' }));
 
-    await waitFor(() => expect(screen.getByText(/\+ 5kg/)).toBeTruthy());
+    await screen.findByText(/\+ 2.5 kg/);
+    const done = (await getStepCompletions([steps[0]!.id])).get(steps[0]!.id);
+    expect(done).toMatchObject({ achieved_value: 7, added_weight_kg: 2.5 });
+  });
+
+  it('με άδεια πεδία γράφει τον στόχο, και στο επόμενο βήμα μετά από αποθήκευση', async () => {
+    renderAt(muscleUp.id);
+    await waitFor(() =>
+      expect(screen.getByText(/^Current step:/).textContent).toContain(steps[1]!.name),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Mark achieved' }));
+
+    await waitFor(async () => {
+      const done = (await getStepCompletions([steps[1]!.id])).get(steps[1]!.id);
+      expect(done).toMatchObject({
+        achieved_value: steps[1]!.target_value,
+        added_weight_kg: null,
+      });
+    });
   });
 });
 
@@ -171,10 +179,8 @@ describe('SkillDetailPage — ορατή πρόοδος, undo και αναδι�
   it('αναδιατάσσει βήματα πάνω/κάτω και ξαναδένει τα prerequisites', async () => {
     const { skill, steps } = await customSkill('E2E Reorder Skill', ['A', 'B', 'C']);
     renderAt(skill.id);
-    await waitFor(() => expect(screen.getByText('E2E Reorder Skill')).toBeTruthy());
-
-    const moveDown = screen.getAllByRole('button', { name: 'Move step down' });
-    fireEvent.click(moveDown[0]!);
+    await chooseAction('A', 'Change order');
+    fireEvent.click(await screen.findByRole('button', { name: 'Move A down' }));
 
     await waitFor(async () => {
       const rows = (await db.skill_steps.where('skill_id').equals(skill.id).toArray()).sort(
@@ -188,7 +194,7 @@ describe('SkillDetailPage — ορατή πρόοδος, undo και αναδι�
 });
 
 describe('SkillDetailPage — προβολή added_weight_kg στη σκάλα', () => {
-  it('δείχνει το βάρος-στόχο ενός βήματος (π.χ. «Full X + 5kg»)', async () => {
+  it('δείχνει το βάρος-στόχο ενός βήματος (π.χ. «Full X + 5 kg»)', async () => {
     const skill = SEED_SKILLS.find((s) => s.name === 'V-Sit')!;
     const steps = SEED_SKILL_STEPS.filter((s) => s.skill_id === skill.id).sort(
       (a, b) => a.step_number - b.step_number,
@@ -197,6 +203,6 @@ describe('SkillDetailPage — προβολή added_weight_kg στη σκάλα',
 
     renderAt(skill.id);
     await waitFor(() => expect(screen.getByText('V-Sit')).toBeTruthy());
-    expect(screen.getAllByText(/\+ 3kg/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/\+ 3 kg/).length).toBeGreaterThan(0);
   });
 });

@@ -6,6 +6,7 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { toDisplayWeight } from '@/lib/units';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/number';
 
 /**
  * Όγκος αυτής της εβδομάδας σε σχέση με την προηγούμενη.
@@ -30,8 +31,7 @@ export function WeeklyVolumeCard() {
   const delta = thisWeekKg - lastWeekKg;
   const deltaPct = lastWeekKg > 0 ? Math.round((delta / lastWeekKg) * 100) : null;
 
-  const thisWeek = toDisplayWeight(thisWeekKg, unit, 'plate');
-  const lastWeek = toDisplayWeight(lastWeekKg, unit, 'plate');
+  const total = (kg: number) => formatNumber(Math.round(toDisplayWeight(kg, unit, 'computed')));
 
   return (
     <div className="rounded-xl bg-card p-4">
@@ -64,23 +64,22 @@ export function WeeklyVolumeCard() {
       <div className="mt-2 flex items-center justify-between gap-4">
         <div>
           <p className="font-mono text-3xl leading-none">
-            {Math.round(thisWeek / 1000)}
-            <span className="text-lg text-muted-foreground">k</span>{' '}
+            {total(thisWeekKg)}{' '}
             <span className="font-sans text-xs text-muted-foreground">
               {unit} · {t('dashboard.thisWeek')}
             </span>
           </p>
           <p className="mt-1.5 text-xs text-muted-foreground">
-            {t('dashboard.vsLastWeek')}: {Math.round(lastWeek / 1000)}k {unit}
+            {t('dashboard.vsLastWeek')}: {total(lastWeekKg)} {unit}
           </p>
         </div>
-        {lastWeek > 0 && (
+        {lastWeekKg > 0 && (
           <ProgressRing
-            value={Math.min(thisWeek, lastWeek)}
-            max={lastWeek}
+            value={Math.min(thisWeekKg, lastWeekKg)}
+            max={lastWeekKg}
             size={76}
             thickness={7}
-            label={`${Math.round((thisWeek / lastWeek) * 100)}%`}
+            label={`${Math.round((thisWeekKg / lastWeekKg) * 100)}%`}
             sub={t('dashboard.ofLastWeek')}
           />
         )}

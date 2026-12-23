@@ -239,12 +239,31 @@ describe('CalendarPage — προγραμματισμένες προπονήσε
     fireEvent.change(await screen.findByPlaceholderText(en.calendar.sessionTitlePlaceholder), {
       target: { value: 'Weekly UI' },
     });
-    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(en.calendar.repeatWeeks), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: en.common.save }));
 
     await waitFor(async () => expect(await db.scheduled_sessions.count()).toBe(3));
     const dates = (await db.scheduled_sessions.toArray()).map((s) => s.date).sort();
     expect(dates).toEqual(weeklyDates(today, 3).sort());
+  });
+
+  it('το πεδίο με τις εβδομάδες αδειάζει, δέχεται νέο αριθμό και μένει στα όρια', async () => {
+    render(wrap(<CalendarPage />));
+    fireEvent.click(await screen.findByText(en.calendar.scheduleSession));
+    const weeks = (await screen.findByLabelText(en.calendar.repeatWeeks)) as HTMLInputElement;
+
+    fireEvent.change(weeks, { target: { value: '' } });
+    expect(weeks.value).toBe('');
+    fireEvent.change(weeks, { target: { value: '3' } });
+    expect(weeks.value).toBe('3');
+    expect(screen.getByText('Creates 3 sessions, one every 7 days.')).toBeTruthy();
+
+    fireEvent.change(weeks, { target: { value: '999' } });
+    fireEvent.blur(weeks);
+    expect(weeks.value).toBe('52');
+    fireEvent.change(weeks, { target: { value: '' } });
+    fireEvent.blur(weeks);
+    expect(weeks.value).toBe('1');
   });
 
   it('«Ξεκίνα» δημιουργεί workout, το συνδέει και πλοηγεί στο active', async () => {

@@ -39,8 +39,7 @@ export function useHistoryNav(): HistoryNav {
 
   useEffect(() => {
     const idx = readIdx();
-    // null = εγγραφή που δεν έβαλε ο router (π.χ. το overlay entry του
-    // useBackToClose). Κράτα ό,τι ξέραμε αντί να μηδενίσεις τα κουμπιά.
+    // null = εγγραφή που δεν έβαλε ο router: κράτα ό,τι ξέραμε.
     if (idx == null) return;
     maxIdx.current = navigationType === 'PUSH' ? idx : Math.max(maxIdx.current, idx);
     setPos({ idx, max: maxIdx.current });

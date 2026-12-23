@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeAll } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import { chooseAction } from '@/test/menu';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
@@ -8,26 +9,12 @@ import { ExerciseDetailPage } from './ExerciseDetailPage';
 import { setCurrentUserId } from '@/lib/db/session';
 import { addSet, createExercise, endWorkout, startWorkout } from '@/lib/db/queries';
 
-// exercises.detail.* (v13 chart page) ακόμα δεν υπάρχει στο πραγματικό
-// src/i18n/en.json — ίδιο μοτίβο με τα υπόλοιπα tests αυτού του lane.
-const EXERCISES_EN = {
-  ...en.exercises,
-  editTitle: 'Edit exercise',
-  detail: {
-    reps: 'Reps',
-    lastPerformed: 'Last performed',
-    noHistory: 'No sets logged yet for this exercise.',
-  },
-};
-
 beforeAll(async () => {
-  if (!i18next.isInitialized) {
-    await i18next.init({
-      lng: 'en',
-      resources: { en: { translation: { ...en, exercises: EXERCISES_EN } } },
-      interpolation: { escapeValue: false },
-    });
-  }
+  await i18next.init({
+    lng: 'en',
+    resources: { en: { translation: en } },
+    interpolation: { escapeValue: false },
+  });
   setCurrentUserId('exercise-detail-test-profile');
 });
 
@@ -88,16 +75,14 @@ describe('ExerciseDetailPage', () => {
     renderAt(ex.id);
 
     await waitFor(() => expect(screen.getByText('Fresh Never Logged')).toBeTruthy());
-    expect(screen.getByText('No sets logged yet for this exercise.')).toBeTruthy();
+    expect(screen.getByText(en.exercises.detail.noHistory)).toBeTruthy();
   });
 
-  it('το pencil ανοίγει το edit sheet', async () => {
+  it('η επεξεργασία είναι στο μενού της άσκησης', async () => {
     const ex = await createExercise({ name: 'Editable From Detail', category: 'push' });
     renderAt(ex.id);
 
-    await waitFor(() => expect(screen.getByText('Editable From Detail')).toBeTruthy());
-    fireEvent.click(screen.getByLabelText('Edit exercise'));
-
-    await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
+    await chooseAction('Editable From Detail', 'Edit exercise');
+    await waitFor(() => expect(screen.getByDisplayValue('Editable From Detail')).toBeTruthy());
   });
 });

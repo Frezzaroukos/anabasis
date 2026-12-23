@@ -6,8 +6,7 @@ import {
   parseLengthToCm,
   toDisplayLength,
 } from '@/lib/units';
-import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
+import { Field, Input } from '@/components/ui/input';
 import type { WeightUnit } from '@/lib/db/types';
 import {
   MEASUREMENT_FIELDS,
@@ -80,34 +79,23 @@ export function MeasurementsForm({ values, weightUnit, onChange }: MeasurementsF
         const raw = text[key];
         const v = num(raw);
         const invalid = raw.trim() !== '' && (v == null || !isValidMeasurementInput(v, unit));
-        const errId = `meas-${key}-err`;
         return (
-          <label key={key} className="block">
-            <span className="mb-1 block text-xs uppercase tracking-wide text-muted-foreground">
-              {t(labelKey)} ({unit})
-            </span>
+          <Field
+            key={key}
+            label={`${t(labelKey)} (${unit})`}
+            error={invalid && t('body.invalidMeasurement')}
+          >
             <Input
               type="number"
-              inputMode="decimal"
-              min="0"
-              step="0.1"
               value={raw}
-              aria-label={`${t(labelKey)} (${unit})`}
-              aria-invalid={invalid}
-              aria-describedby={invalid ? errId : undefined}
               onChange={(e) => {
                 dirty.current.add(key);
                 setText((cur) => ({ ...cur, [key]: e.target.value }));
                 commit(key, e.target.value);
               }}
-              className={cn('h-9 font-mono tabular-nums')}
+              className="font-mono tabular-nums"
             />
-            {invalid && (
-              <span id={errId} role="alert" className="mt-0.5 block text-[11px] text-destructive">
-                {t('body.invalidMeasurement')}
-              </span>
-            )}
-          </label>
+          </Field>
         );
       })}
     </div>

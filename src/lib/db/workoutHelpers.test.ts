@@ -25,7 +25,7 @@ describe('getExerciseSummaries', () => {
     const squat = SEED_EXERCISES.find((e) => e.name === 'Back Squat')!;
     setCurrentUserId('summary-a');
     const mineWorkout = await startWorkout('strength');
-    const mine = await addSet({
+    await addSet({
       workout_id: mineWorkout.id,
       exercise_id: squat.id,
       weight_kg: 100,
@@ -50,7 +50,7 @@ describe('getExerciseSummaries', () => {
 
     setCurrentUserId('summary-a');
     const summary = await getExerciseSummaries();
-    expect(summary.get(squat.id)?.lastTrainedAt).toBe(mine.created_at);
+    expect(summary.get(squat.id)?.lastTrainedAt).toBe(mineWorkout.started_at);
   });
 });
 

@@ -81,7 +81,7 @@ describe('HomeQuickActions — βάρος', () => {
     render(wrap(<HomeQuickActions />));
     fireEvent.click(screen.getByRole('button', { name: 'Weight' }));
 
-    const input = (await screen.findByRole('spinbutton')) as HTMLInputElement;
+    const input = await screen.findByRole<HTMLInputElement>('textbox');
     await waitFor(() => expect(input.value).toBe('81'));
     expect(screen.getByText(/Last entry/)).toBeTruthy();
 

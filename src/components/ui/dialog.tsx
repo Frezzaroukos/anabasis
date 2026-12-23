@@ -2,8 +2,9 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './button';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
-import { useBackToClose } from '@/hooks/useBackToClose';
+import { useOverlay } from '@/hooks/useOverlay';
 import { usePresence } from '@/hooks/usePresence';
+import { useTranslation } from 'react-i18next';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -26,20 +27,18 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { t } = useTranslation();
   const panelRef = React.useRef<HTMLDivElement>(null);
   const titleId = React.useId();
   const { mounted, closing } = usePresence(open);
   useFocusTrap(panelRef, open && mounted);
-  useBackToClose(open, onCancel);
+  useOverlay(open, onCancel);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onCancel]);
+  // Όσο σβήνει, κρατά ό,τι έγραφε: ο γονιός έχει ήδη ξεχάσει για ποιο πράγμα ρωτούσε.
+  const [shown, setShown] = React.useState({ title, description });
+  if (open && (shown.title !== title || shown.description !== description)) {
+    setShown({ title, description });
+  }
 
   if (!mounted) return null;
 
@@ -52,7 +51,7 @@ export function ConfirmDialog({
     >
       <button
         type="button"
-        aria-label="Close"
+        aria-label={t('common.close')}
         onClick={onCancel}
         className={`absolute inset-0 bg-black/45 ${
           closing
@@ -72,11 +71,13 @@ export function ConfirmDialog({
             : 'animate-in fade-in zoom-in-95 motion-reduce:animate-none'
         }`}
       >
-        <p id={titleId} className="text-base font-semibold">{title}</p>
-        {description != null && (
-          <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+        <p id={titleId} className="break-words text-base font-semibold">
+          {shown.title}
+        </p>
+        {shown.description != null && (
+          <p className="mt-2 text-sm text-muted-foreground">{shown.description}</p>
         )}
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onCancel}>
             {cancelLabel}
           </Button>

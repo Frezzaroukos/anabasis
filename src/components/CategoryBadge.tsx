@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
 /**
@@ -35,6 +36,7 @@ export function CategoryBadge({
   category: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const tone = CATEGORY_TONE[toneKey(category)]!;
   return (
     <span
@@ -45,7 +47,7 @@ export function CategoryBadge({
         className,
       )}
     >
-      {category}
+      {t(`workout.category.${category}`, { defaultValue: category })}
     </span>
   );
 }

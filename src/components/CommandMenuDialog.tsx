@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { afterOverlayCloses, useOverlay } from '@/hooks/useOverlay';
 import { cn } from '@/lib/utils';
 import { PRIMARY_NAV, SECONDARY_NAV } from '@/components/layout/navItems';
 import { fuzzyScore } from './commandSearch';
@@ -179,6 +180,7 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
   const [active, setActive] = useState(0);
 
   useFocusTrap(panelRef, true);
+  useOverlay(true, onClose);
 
   const entries = useMemo(
     () =>
@@ -227,25 +229,10 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
       ?.scrollIntoView?.({ block: 'nearest' });
   }, [activeIndex, listId]);
 
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
-
   const run = useCallback(
     (entry: CommandEntry) => {
       onClose();
-      navigate(entry.to);
+      afterOverlayCloses(() => navigate(entry.to));
     },
     [navigate, onClose],
   );
@@ -312,7 +299,7 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
             autoComplete="off"
             spellCheck={false}
             placeholder={copy.placeholder}
-            className="h-12 min-w-0 flex-1 bg-transparent text-base text-foreground outline-hidden placeholder:text-muted-foreground sm:text-sm"
+            className="h-12 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground tap:text-base"
           />
           <button
             type="button"
@@ -343,7 +330,7 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
               >
                 <p
                   id={`${listId}-group-${group.group}`}
-                  className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+                  className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
                 >
                   {copy.groups[group.group]}
                 </p>
@@ -386,7 +373,7 @@ export function CommandMenuDialog({ copy, onClose }: { copy: CommandCopy; onClos
           )}
         </div>
 
-        <div className="hidden items-center gap-4 border-t border-border/50 px-3 py-2 text-[11px] text-muted-foreground sm:flex">
+        <div className="hidden items-center gap-4 border-t border-border/50 px-3 py-2 text-xs text-muted-foreground sm:flex">
           <span className="flex items-center gap-1">
             <kbd className="rounded border border-border/60 bg-card px-1 font-mono">↑</kbd>
             <kbd className="rounded border border-border/60 bg-card px-1 font-mono">↓</kbd>
