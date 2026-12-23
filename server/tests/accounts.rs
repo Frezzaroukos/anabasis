@@ -624,6 +624,47 @@ async fn admin_and_gift_accounts_do_not_hit_the_wall() {
     assert_eq!(body["access"]["until"], Value::Null);
 }
 
+/// Ο διαχειριστής πρέπει να βλέπει ό,τι ισχύει στ' αλήθεια για τον καθένα.
+#[tokio::test]
+async fn the_admin_list_shows_the_access_each_user_really_has() {
+    let (app, state, _stripe, _dir) = test_app_with_billing().await;
+    let (admin, _) = new_account(&app, "admin@example.com").await;
+    let (trial, _) = new_account(&app, "trial@example.com").await;
+    let (expired, expired_id) = new_account(&app, "expired@example.com").await;
+    let (month, month_id) = new_account(&app, "month@example.com").await;
+    let (forever, forever_id) = new_account(&app, "forever@example.com").await;
+    age_account(&state, &expired_id, 40).await;
+    for (id, plan) in [
+        (&month_id, json!({ "plan": "pro", "days": 30 })),
+        (&forever_id, json!({ "plan": "pro", "indefinite": true })),
+    ] {
+        let uri = format!("/api/admin/users/{id}/plan");
+        call(&app, "POST", &uri, Some(&admin), Some(plan)).await;
+    }
+
+    let (status, users) = call(&app, "GET", "/api/admin/users", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = |email: &str| {
+        users
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|user| user["email"] == email)
+            .unwrap()["access"]
+            .clone()
+    };
+    for (email, session, level) in [
+        ("admin@example.com", &admin, "admin"),
+        ("trial@example.com", &trial, "trial"),
+        ("expired@example.com", &expired, "expired"),
+        ("month@example.com", &month, "pro"),
+        ("forever@example.com", &forever, "lifetime"),
+    ] {
+        assert_eq!(listed(email)["level"], level, "{email}");
+        assert_eq!(listed(email), me(&app, session).await["access"], "{email}");
+    }
+}
+
 /// Ένα δώρο 30 ημερών πάνω σε «για πάντα» θα ήταν υποβάθμιση, και ο κωδικός χαμένος.
 #[tokio::test]
 async fn a_lifetime_account_cannot_be_downgraded_by_a_gift() {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, Copy, Crown, Flag, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Flag, Gift, RefreshCw, Search } from 'lucide-react';
 import { useAccount } from '@/lib/api/session';
 import {
   api,
@@ -17,7 +17,13 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { Card } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
 import { WithdrawalsPanel } from './WithdrawalsPanel';
-import { filterUsers, formatBytes, formatUptime, type AdminFilter } from './utils';
+import {
+  countAccounts,
+  filterUsers,
+  formatBytes,
+  formatUptime,
+  type AdminFilter,
+} from './utils';
 import { formatDay, formatMoment } from '@/lib/format';
 import { formatNumber } from '@/lib/number';
 
@@ -27,7 +33,7 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
   last_admin: 'admin.errorLastAdmin',
 };
 
-const FILTERS: AdminFilter[] = ['all', 'active', 'disabled', 'admins'];
+const FILTERS: AdminFilter[] = ['all', 'trial', 'plan', 'expired', 'disabled'];
 const GRANT_DAYS = [7, 30, 60, 90, 365];
 
 type LoadState = 'loading' | 'ready' | 'error';
@@ -214,7 +220,7 @@ export function AdminPage() {
               <option value="forever">{t('admin.forever')}</option>
             </Select>
             <Button size="sm" loading={compBusy} onClick={() => void onCreateCompCode()}>
-              <Crown className="h-4 w-4" aria-hidden />
+              <Gift className="h-4 w-4" aria-hidden />
               {t('admin.createCode')}
             </Button>
           </div>
@@ -231,8 +237,7 @@ export function AdminPage() {
         )}
       </Card>
 
-
-      <StatsPanel state={state} stats={stats} />
+      <StatsPanel state={state} stats={stats} users={users} />
 
       {state === 'error' && (
         <Card className="flex flex-wrap items-center justify-between gap-3">
@@ -294,7 +299,7 @@ export function AdminPage() {
                     : 'bg-elevated text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
-                {t(`admin.filter${f[0]!.toUpperCase()}${f.slice(1)}`)}
+                {t(`admin.filter.${f}`)}
               </button>
             ))}
           </div>
@@ -506,7 +511,7 @@ function ReportsPanel() {
                     : 'bg-elevated text-muted-foreground',
                 )}
               >
-                {r.status}
+                {t(`admin.reportStatus.${r.status}`)}
               </span>
               {r.reviewed_at && (
                 <span className="text-xs text-muted-foreground">
@@ -554,33 +559,44 @@ function ReportsPanel() {
   );
 }
 
-function StatsPanel({ state, stats }: { state: LoadState; stats: AdminStats | null }) {
+function StatsPanel({
+  state,
+  stats,
+  users,
+}: {
+  state: LoadState;
+  stats: AdminStats | null;
+  users: AdminUser[];
+}) {
   const { t } = useTranslation();
   const num = formatNumber;
 
   if (state === 'loading' && !stats) {
     return (
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {Array.from({ length: 7 }, (_, i) => (
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 8 }, (_, i) => (
           <div key={i} className="h-[4.75rem] animate-pulse rounded-xl bg-card" />
         ))}
       </section>
     );
   }
   if (!stats) return null;
+  const counts = countAccounts(users);
 
   return (
-    <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatTile label={t('admin.usersHeading')} value={num(counts.all)} />
+      <StatTile label={t('admin.filter.trial')} value={num(counts.trial)} />
       <StatTile
-        label={t('admin.statAccounts')}
-        value={num(stats.accounts)}
-        hint={t('admin.accountsHint', {
-          active: num(stats.active_accounts),
-          disabled: num(stats.disabled_accounts),
-        })}
+        label={t('admin.filter.plan')}
+        value={num(counts.plan)}
+        hint={
+          counts.plan > 0
+            ? t('admin.planHint', { paid: num(counts.paid), gifts: num(counts.plan - counts.paid) })
+            : undefined
+        }
       />
-      <StatTile label={t('admin.statAdmins')} value={num(stats.admins)} />
-      <StatTile label={t('admin.statPro')} value={num(stats.pro_accounts)} />
+      <StatTile label={t('admin.filter.expired')} value={num(counts.expired)} />
       <StatTile label={t('admin.statSessions')} value={num(stats.sessions)} />
       <StatTile label={t('admin.statRows')} value={num(stats.rows)} />
       {/* db_size_bytes είναι nullable: ο server γυρνά null όταν δεν διαβάζεται
@@ -652,36 +668,24 @@ function UserCard({
   const { t } = useTranslation();
   const [showRows, setShowRows] = useState(false);
   const [grantDays, setGrantDays] = useState('60');
+  const { level, until } = user.access;
+  // Πληρωμένο πλάνο κλείνει με επιστροφή χρημάτων στο Stripe· ο διαχειριστής έχει πάντα πρόσβαση.
+  const canGrant = level !== 'admin' && !user.plan_active;
+  const canRevoke = level !== 'admin' && user.plan_active && user.plan_source !== 'stripe';
 
   return (
     <Card className={cn(user.disabled && 'opacity-70')}>
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 truncate font-mono text-sm">{user.email}</p>
-        {user.role === 'admin' && (
-          <span className="flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-primary">
-            <ShieldCheck className="h-3 w-3" aria-hidden />
-            {t('admin.roleAdmin')}
-          </span>
+        {isSelf && <Tag>{t('admin.you')}</Tag>}
+        {level !== 'open' && (
+          <Tag className={user.access.allowed && level !== 'trial' ? 'bg-primary/15 text-primary' : ''}>
+            {t(`admin.level.${level}`)}
+          </Tag>
         )}
-        {user.plan_active && (
-          <span className="flex items-center gap-1 rounded-full bg-achievement/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-achievement">
-            <Crown className="h-3 w-3" aria-hidden />
-            {t('admin.planPro')}
-          </span>
+        {user.disabled && (
+          <Tag className="bg-destructive/15 text-destructive">{t('admin.statusDisabled')}</Tag>
         )}
-        {isSelf && (
-          <span className="rounded-full bg-elevated px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {t('admin.you')}
-          </span>
-        )}
-        <span
-          className={cn(
-            'rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wide',
-            user.disabled ? 'bg-destructive/15 text-destructive' : 'bg-elevated text-muted-foreground',
-          )}
-        >
-          {user.disabled ? t('admin.statusDisabled') : t('admin.statusActive')}
-        </span>
       </div>
 
       <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -695,20 +699,24 @@ function UserCard({
         <Field label={t('admin.colSessions')} value={String(user.sessions)} />
         <Field
           label={t('admin.colProvider')}
-          value={user.auth_provider ?? t('admin.providerPassword')}
+          value={t(`admin.provider.${user.auth_provider ?? 'password'}`)}
         />
         <Field
-          label={t('admin.colPlan')}
+          label={t('admin.colAccess')}
           value={
-            user.plan_active
-              ? t('admin.planProUntil', {
-                  date: user.plan_expires_at
-                    ? formatDay(user.plan_expires_at)
-                    : t('admin.planNoExpiry'),
-                })
-              : t('admin.planFree')
+            level === 'expired' && !until
+              ? null
+              : until
+                ? t(level === 'expired' ? 'admin.endedOn' : 'admin.until', { date: formatDay(until) })
+                : t('admin.noExpiry')
           }
         />
+        {user.plan_active && (
+          <Field
+            label={t('admin.colPayment')}
+            value={t(user.plan_source === 'stripe' ? 'admin.paid' : 'admin.gift')}
+          />
+        )}
       </dl>
 
       <div className="mt-4 flex flex-wrap gap-2">
@@ -719,19 +727,21 @@ function UserCard({
             {user.disabled ? t('admin.enable') : t('admin.disable')}
           </Button>
         )}
-        <Button variant="ghost" disabled={busy} onClick={onReset}>
-          {t('admin.resetPassword')}
-        </Button>
-        {user.plan_active ? (
+        {!isSelf && (
+          <Button variant="ghost" disabled={busy} onClick={onReset}>
+            {t('admin.resetPassword')}
+          </Button>
+        )}
+        {canRevoke && (
           <Button
             variant="outline"
             disabled={busy || planBusy}
             onClick={() => onPlan('free')}
           >
-            <Crown className="h-4 w-4" aria-hidden />
-            {planBusy ? t('common.loading') : t('admin.revokePro')}
+            {planBusy ? t('common.loading') : t('admin.revokeAccess')}
           </Button>
-        ) : (
+        )}
+        {canGrant && (
           <span className="inline-flex items-center gap-1">
             <Select
               aria-label={t('admin.grantDays')}
@@ -756,8 +766,8 @@ function UserCard({
                   : onGrant(Number(grantDays), false)
               }
             >
-              <Crown className="h-4 w-4" aria-hidden />
-              {planBusy ? t('common.loading') : t('admin.grantPro')}
+              <Gift className="h-4 w-4" aria-hidden />
+              {planBusy ? t('common.loading') : t('admin.grantAccess')}
             </Button>
           </span>
         )}
@@ -793,6 +803,19 @@ function UserCard({
 
       {showRows && <RowBreakdown userId={user.id} />}
     </Card>
+  );
+}
+
+function Tag({ className, children }: { className?: string; children: React.ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'rounded-full bg-elevated px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground',
+        className,
+      )}
+    >
+      {children}
+    </span>
   );
 }
 

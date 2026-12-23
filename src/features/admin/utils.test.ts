@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filterUsers, formatBytes, formatUptime } from './utils';
-import type { AdminUser } from '@/lib/api/types';
+import { countAccounts, filterUsers, formatBytes, formatUptime } from './utils';
+import type { AccessLevel, AdminUser } from '@/lib/api/types';
 
 describe('formatBytes', () => {
   it('δείχνει bytes κάτω από 1024', () => {
@@ -45,24 +45,30 @@ const user = (over: Partial<AdminUser>): AdminUser => ({
   password_set: true,
   plan: 'free',
   plan_expires_at: null,
+  plan_source: null,
   plan_active: false,
+  access: access('trial'),
   ...over,
 });
+const access = (level: AccessLevel) => ({ allowed: level !== 'expired', level, until: null });
 
 const USERS: AdminUser[] = [
-  user({ email: 'aggelos@gmail.com', role: 'admin' }),
+  user({ email: 'owner@gmail.com', role: 'admin', access: access('admin') }),
   user({ email: 'friend@proton.me' }),
   user({ email: 'banned@gmail.com', disabled: true }),
+  user({ email: 'paid@example.com', access: access('pro'), plan_source: 'stripe' }),
+  user({ email: 'gift@example.com', access: access('lifetime'), plan_source: 'admin' }),
+  user({ email: 'late@example.com', access: access('expired') }),
 ];
 
 describe('filterUsers', () => {
   it('χωρίς query/φίλτρο επιστρέφει τα πάντα', () => {
-    expect(filterUsers(USERS, '', 'all')).toHaveLength(3);
+    expect(filterUsers(USERS, '', 'all')).toHaveLength(6);
   });
 
   it('ταιριάζει substring στο email χωρίς πεζά/κεφαλαία', () => {
     expect(filterUsers(USERS, 'GMAIL', 'all').map((u) => u.email)).toEqual([
-      'aggelos@gmail.com',
+      'owner@gmail.com',
       'banned@gmail.com',
     ]);
   });
@@ -71,10 +77,14 @@ describe('filterUsers', () => {
     expect(filterUsers(USERS, '  proton  ', 'all')).toHaveLength(1);
   });
 
-  it('φιλτράρει ανά κατάσταση', () => {
-    expect(filterUsers(USERS, '', 'active')).toHaveLength(2);
-    expect(filterUsers(USERS, '', 'disabled').map((u) => u.email)).toEqual(['banned@gmail.com']);
-    expect(filterUsers(USERS, '', 'admins').map((u) => u.email)).toEqual(['aggelos@gmail.com']);
+  it('φιλτράρει ανά πρόσβαση· όποιος απενεργοποιήθηκε μετρά μόνο εκεί', () => {
+    const emails = (filter: Parameters<typeof filterUsers>[2]) =>
+      filterUsers(USERS, '', filter).map((u) => u.email);
+    expect(emails('trial')).toEqual(['friend@proton.me']);
+    expect(emails('plan')).toEqual(['paid@example.com', 'gift@example.com']);
+    expect(emails('expired')).toEqual(['late@example.com']);
+    expect(emails('disabled')).toEqual(['banned@gmail.com']);
+    expect(countAccounts(USERS)).toEqual({ all: 6, trial: 1, plan: 2, paid: 1, expired: 1, disabled: 1 });
   });
 
   it('συνδυάζει query ΚΑΙ φίλτρο', () => {

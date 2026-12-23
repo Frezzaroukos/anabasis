@@ -132,7 +132,11 @@ export interface AdminUser {
   password_set: boolean;
   plan: 'free' | 'pro';
   plan_expires_at: string | null;
+  /** `stripe` = το πλήρωσε, `admin` = δώρο. */
+  plan_source: string | null;
   plan_active: boolean;
+  /** Ίδιο με αυτό που βλέπει ο ίδιος ο χρήστης. */
+  access: Access;
 }
 
 export interface AdminStats {

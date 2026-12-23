@@ -272,6 +272,16 @@ pub(crate) async fn load_account(
     state: &AppState,
     account_id: &str,
 ) -> Result<AccountView, AppError> {
+    find_account(state, account_id)
+        .await?
+        .ok_or_else(AppError::unauthorized)
+}
+
+/// `None` = ο λογαριασμός δεν υπάρχει (πια).
+pub(crate) async fn find_account(
+    state: &AppState,
+    account_id: &str,
+) -> Result<Option<AccountView>, AppError> {
     let row = sqlx::query_as::<_, AccountRow>(
         "SELECT a.id, a.email, a.role, a.created_at, a.last_sync_at, a.auth_provider,
                 a.password_set, a.plan, a.plan_expires_at, a.plan_source, a.stripe_customer_id,
@@ -289,8 +299,10 @@ pub(crate) async fn load_account(
     )
     .bind(account_id)
     .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(AppError::unauthorized)?;
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
 
     let cancels = row.sub_cancels.unwrap_or(false);
     let renews = !cancels
@@ -310,7 +322,7 @@ pub(crate) async fn load_account(
         now(),
     );
 
-    Ok(AccountView {
+    Ok(Some(AccountView {
         plan_active: plan_is_active(&row.plan, row.plan_expires_at.as_deref()),
         has_billing: row.stripe_customer_id.is_some() || row.sub_status.is_some(),
         subscription: row.sub_status.map(|status| SubscriptionView {
@@ -329,7 +341,7 @@ pub(crate) async fn load_account(
         plan: row.plan,
         plan_expires_at: row.plan_expires_at,
         plan_source: row.plan_source,
-    })
+    }))
 }
 
 #[derive(Deserialize)]

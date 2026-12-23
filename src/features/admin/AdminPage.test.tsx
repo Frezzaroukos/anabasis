@@ -53,7 +53,9 @@ const USERS: AdminUser[] = [
     password_set: true,
     plan: 'free',
     plan_expires_at: null,
+    plan_source: null,
     plan_active: false,
+    access: { allowed: true, level: 'admin', until: null },
   },
   {
     id: 'u-2',
@@ -68,9 +70,37 @@ const USERS: AdminUser[] = [
     password_set: false,
     plan: 'free',
     plan_expires_at: null,
+    plan_source: null,
     plan_active: false,
+    access: { allowed: true, level: 'trial', until: '2026-01-19T12:00:00Z' },
   },
 ];
+
+const FRIEND = USERS[1]!;
+const PAID: AdminUser = {
+  ...FRIEND,
+  id: 'u-3',
+  email: 'paid@example.com',
+  plan: 'pro',
+  plan_expires_at: '2026-02-10T12:00:00Z',
+  plan_source: 'stripe',
+  plan_active: true,
+  access: { allowed: true, level: 'pro', until: '2026-02-10T12:00:00Z' },
+};
+const GIFT: AdminUser = {
+  ...PAID,
+  id: 'u-4',
+  email: 'gift@example.com',
+  plan_expires_at: null,
+  plan_source: 'admin',
+  access: { allowed: true, level: 'lifetime', until: null },
+};
+const EXPIRED: AdminUser = {
+  ...FRIEND,
+  id: 'u-5',
+  email: 'late@example.com',
+  access: { allowed: false, level: 'expired', until: '2026-01-15T12:00:00Z' },
+};
 
 function renderPage() {
   return render(
@@ -155,14 +185,51 @@ describe('AdminPage — αναζήτηση & φίλτρα', () => {
     expect(await screen.findByText('me@example.com')).toBeTruthy();
   });
 
-  it('το φίλτρο «Admins» κρατά μόνο τους διαχειριστές', async () => {
-    stub(USERS);
+  it('κάθε φίλτρο κρατά όσους έχουν αυτή την πρόσβαση', async () => {
+    stub([...USERS, PAID, GIFT, EXPIRED]);
     renderPage();
-    await screen.findByText('2 of 2');
+    await screen.findByText('5 of 5');
+    const shown = () => screen.getAllByText(/@/).map((el) => el.textContent);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Admins' }));
-    await waitFor(() => expect(screen.getByText('1 of 2')).toBeTruthy());
-    expect(screen.queryByText('friend@proton.me')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'On trial' }));
+    expect(shown()).toEqual(['friend@proton.me']);
+    fireEvent.click(screen.getByRole('button', { name: 'On a plan' }));
+    expect(shown()).toEqual(['paid@example.com', 'gift@example.com']);
+    fireEvent.click(screen.getByRole('button', { name: 'Expired' }));
+    expect(shown()).toEqual(['late@example.com']);
+  });
+});
+
+describe('AdminPage — ποιος έχει πρόσβαση', () => {
+  it('λέει ως πότε, και ξεχωρίζει ποιος πλήρωσε από ποιον έχει δώρο', async () => {
+    stub([...USERS, PAID, GIFT, EXPIRED]);
+    renderPage();
+    expect(await screen.findByText('Until Jan 19, 2026')).toBeTruthy();
+    expect(screen.getByText('Until Feb 10, 2026')).toBeTruthy();
+    expect(screen.getByText('Ended Jan 15, 2026')).toBeTruthy();
+    expect(screen.getByText('Paid')).toBeTruthy();
+    expect(screen.getByText('Gift')).toBeTruthy();
+    expect(screen.getByText('1 paid · 1 gifts')).toBeTruthy();
+  });
+
+  it('δεν παίρνει πίσω πληρωμένο πλάνο: αυτό γίνεται με επιστροφή χρημάτων', async () => {
+    stub([PAID]);
+    const { unmount } = renderPage();
+    await screen.findByText('paid@example.com');
+    expect(screen.queryByRole('button', { name: 'Remove access' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
+    unmount();
+
+    stub([GIFT]);
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Remove access' })).toBeTruthy();
+  });
+
+  it('στον διαχειριστή δεν προσφέρει πρόσβαση, την έχει πάντα', async () => {
+    stub([USERS[0]!]);
+    renderPage();
+    expect(await screen.findByText('No expiry')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
   });
 });
 
@@ -181,7 +248,8 @@ describe('AdminPage — ενέργειες', () => {
     renderPage();
     await screen.findByText('friend@proton.me');
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Reset password' })[1]!);
+    // Στον δικό σου λογαριασμό αλλάζεις κωδικό από τη σελίδα «Λογαριασμός».
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     expect(await screen.findByText('temp-abc123')).toBeTruthy();

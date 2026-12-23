@@ -294,7 +294,7 @@ Tombstones (deleted=1) επιστρέφονται κανονικά — ο client
 payload (που ήδη κουβαλά deleted_at).
 
 ### Admin (auth + role=admin, αλλιώς 403)
-- GET  /api/admin/users → `[ { id, email, role, disabled, created_at, last_sync_at, row_count, sessions, auth_provider, password_set, plan, plan_expires_at, plan_active } ]`
+- GET  /api/admin/users → `[ { id, email, role, disabled, created_at, last_sync_at, row_count, sessions, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active, access } ]`. Το `access` είναι ίδιο με του `/me`.
 - POST /api/admin/users/:id/disable  body `{ disabled: bool }` — disable σκοτώνει τα sessions του και ακυρώνει τη συνδρομή του.
   400 `self_disable` (δεν απενεργοποιείς τον εαυτό σου) / `last_admin` (δεν αδειάζει ποτέ η λίστα admins) — μόνο στο `disabled: true`.
 - POST /api/admin/users/:id/reset_password body `{}` → 200 `{ temp_password }` (τυχαίο, ο χρήστης το αλλάζει μετά)

@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use time::Duration as TimeDuration;
 use uuid::Uuid;
 
-use crate::access::{is_lifetime, plan_is_active};
+use crate::access::{is_lifetime, plan_is_active, Access};
 use crate::app::AppState;
-use crate::auth::{generate_token, sha256_hex, AdminUser};
+use crate::auth::{find_account, generate_token, sha256_hex, AdminUser};
 use crate::billing;
 use crate::error::AppError;
 use crate::json::AppJson;
@@ -31,7 +31,15 @@ pub struct AdminUserRow {
     password_set: bool,
     plan: String,
     plan_expires_at: Option<String>,
+    plan_source: Option<String>,
     plan_active: bool,
+}
+
+#[derive(Serialize)]
+pub struct AdminUserView {
+    #[serde(flatten)]
+    account: AdminUserRow,
+    access: Access,
 }
 
 pub async fn list_users(
@@ -47,7 +55,7 @@ pub async fn list_users(
                 (SELECT COUNT(*) FROM sync_rows sr WHERE sr.account_id = a.id) AS row_count,
                 (SELECT COUNT(*) FROM sessions s
                   WHERE s.account_id = a.id AND s.expires_at > ?1) AS sessions,
-                a.auth_provider, a.password_set, a.plan, a.plan_expires_at,
+                a.auth_provider, a.password_set, a.plan, a.plan_expires_at, a.plan_source,
                 CASE WHEN a.plan = 'pro'
                       AND (a.plan_expires_at IS NULL OR a.plan_expires_at > ?1)
                      THEN 1 ELSE 0 END AS plan_active
@@ -57,7 +65,18 @@ pub async fn list_users(
     .fetch_all(&state.pool)
     .await?;
 
-    Ok(Json(rows))
+    // Η πρόσβαση βγαίνει από εκεί που τη διαβάζει και ο ίδιος ο χρήστης (`/me`), ώστε ο
+    // διαχειριστής να μη βλέπει ποτέ κάτι άλλο. Όποιος σβήστηκε στο μεταξύ απλώς λείπει.
+    let mut users = Vec::with_capacity(rows.len());
+    for account in rows {
+        if let Some(view) = find_account(&state, &account.id).await? {
+            users.push(AdminUserView {
+                account,
+                access: view.access,
+            });
+        }
+    }
+    Ok(Json(users))
 }
 
 #[derive(Serialize, sqlx::FromRow)]

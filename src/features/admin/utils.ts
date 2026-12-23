@@ -1,4 +1,4 @@
-import type { AdminUser } from '@/lib/api/types';
+import type { AccessLevel, AdminUser } from '@/lib/api/types';
 
 /**
  * Μορφοποίηση για τον πίνακα στατιστικών του Admin — server/API-CONTRACT.md
@@ -29,7 +29,35 @@ export function formatUptime(seconds: number): string {
   return `${Math.floor(seconds)}s`;
 }
 
-export type AdminFilter = 'all' | 'active' | 'disabled' | 'admins';
+export type AdminFilter = 'all' | 'trial' | 'plan' | 'expired' | 'disabled';
+
+/** Σε ποιο φίλτρο ανήκει κάθε επίπεδο πρόσβασης· ο διαχειριστής σε κανένα. */
+const GROUP: Record<AccessLevel, AdminFilter | null> = {
+  open: null,
+  admin: null,
+  trial: 'trial',
+  pro: 'plan',
+  lifetime: 'plan',
+  expired: 'expired',
+};
+
+function groupOf(user: AdminUser): AdminFilter | null {
+  return user.disabled ? 'disabled' : GROUP[user.access.level];
+}
+
+/** Πόσοι δοκιμάζουν, πόσοι έχουν πλάνο (και ποιοι το πλήρωσαν), πόσοι έμειναν έξω. */
+export function countAccounts(users: AdminUser[]) {
+  const inGroup = (group: AdminFilter) => users.filter((user) => groupOf(user) === group);
+  const plan = inGroup('plan');
+  return {
+    all: users.length,
+    trial: inGroup('trial').length,
+    plan: plan.length,
+    paid: plan.filter((user) => user.plan_source === 'stripe').length,
+    expired: inGroup('expired').length,
+    disabled: inGroup('disabled').length,
+  };
+}
 
 /**
  * Αναζήτηση + φίλτρο κατάστασης, ως καθαρή συνάρτηση ώστε να δοκιμάζεται χωρίς
@@ -42,11 +70,8 @@ export function filterUsers(
   filter: AdminFilter,
 ): AdminUser[] {
   const needle = query.trim().toLowerCase();
-  return users.filter((u) => {
-    if (needle && !u.email.toLowerCase().includes(needle)) return false;
-    if (filter === 'active') return !u.disabled;
-    if (filter === 'disabled') return u.disabled;
-    if (filter === 'admins') return u.role === 'admin';
-    return true;
-  });
+  return users.filter(
+    (user) =>
+      user.email.toLowerCase().includes(needle) && (filter === 'all' || groupOf(user) === filter),
+  );
 }
