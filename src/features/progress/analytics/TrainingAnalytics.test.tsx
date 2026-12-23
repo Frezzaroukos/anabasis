@@ -19,10 +19,6 @@ beforeAll(async () => {
 
 const wrap = (ui: React.ReactNode) => <I18nextProvider i18n={i18next}>{ui}</I18nextProvider>;
 
-// Έξι ανεξάρτητα live queries (πλέον και heatmap/weekly categories) — υπό φόρτο
-// ολόκληρης σουίτας το default 1s των findBy* δεν αρκεί.
-const SLOW = { timeout: 5000 };
-
 describe('TrainingAnalytics', () => {
   it('χωρίς δεδομένα δεν ζωγραφίζει τίποτα (ούτε ψεύτικα μηδενικά)', async () => {
     setCurrentUserId('training-analytics-empty');
@@ -49,21 +45,16 @@ describe('TrainingAnalytics', () => {
 
     render(wrap(<TrainingAnalytics />));
 
-    // Τέσσερα ανεξάρτητα useLiveQuery (volume/frequency/categories/PRs)
-    // επιλύονται σε διαφορετικές microtask στιγμές. Το heading εμφανίζεται
-    // μόλις επιστρέψει ΤΟ ΠΡΩΤΟ — οι υπόλοιπες ενότητες μπορεί να μην έχουν
-    // ακόμη render-αριστεί. Γι' αυτό κάθε ενότητα περιμένει με findBy (όχι
-    // σύγχρονο getBy), αλλιώς ο έλεγχος είναι flaky.
-    expect(await screen.findByText('Training analytics', {}, SLOW)).toBeTruthy();
-    expect(await screen.findByText('Weekly volume', {}, SLOW)).toBeTruthy();
-    expect(await screen.findByText('Sessions per week', {}, SLOW)).toBeTruthy();
-    expect(await screen.findByText('Sets per category', {}, SLOW)).toBeTruthy();
-    expect(await screen.findByText('PR timeline', {}, SLOW)).toBeTruthy();
+    // Τα γραφήματα έρχονται όλα μαζί, άρα αρκεί να φανεί το πρώτο.
+    expect(await screen.findByText('Training analytics')).toBeTruthy();
+    for (const title of ['Weekly volume', 'Sessions per week', 'Sets per category', 'PR timeline']) {
+      expect(screen.getByText(title)).toBeTruthy();
+    }
 
     // Κάθε γράφημα έχει προσβάσιμη σύνοψη (role=img + aria-label).
-    expect(await screen.findByRole('img', { name: /Weekly training volume/ }, SLOW)).toBeTruthy();
-    expect(await screen.findByRole('img', { name: /Sessions per week/ }, SLOW)).toBeTruthy();
-    expect(await screen.findByRole('img', { name: /Working sets per category/ }, SLOW)).toBeTruthy();
-    expect(await screen.findByRole('img', { name: /Cumulative personal records/ }, SLOW)).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /Weekly training volume/ })).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /Sessions per week/ })).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /Working sets per category/ })).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /Cumulative personal records/ })).toBeTruthy();
   });
 });

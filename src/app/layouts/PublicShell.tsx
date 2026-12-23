@@ -46,24 +46,25 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-5 py-8 md:px-8 md:py-12">
-        <ErrorBoundary key={pathname}>
-          <Suspense fallback={<PageFallback />}>{children}</Suspense>
-        </ErrorBoundary>
-      </main>
-      <footer className="safe-bottom border-t border-border/60">
-        <nav className="mx-auto flex w-full max-w-5xl flex-wrap gap-x-5 px-5 py-4 text-sm text-muted-foreground md:px-8">
-          {FOOTER.map(([to, label]) => (
-            <Link
-              key={to}
-              to={to}
-              className="flex min-h-11 items-center hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {t(label)}
-            </Link>
-          ))}
-        </nav>
-      </footer>
+      {/* Μαζί, αλλιώς το υποσέλιδο φαινόταν ψηλά και πηδούσε κάτω μόλις φόρτωνε η σελίδα. */}
+      <Suspense fallback={<PageFallback />}>
+        <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-5 py-8 md:px-8 md:py-12">
+          <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
+        </main>
+        <footer className="safe-bottom border-t border-border/60">
+          <nav className="mx-auto flex w-full max-w-5xl flex-wrap gap-x-5 px-5 py-4 text-sm text-muted-foreground md:px-8">
+            {FOOTER.map(([to, label]) => (
+              <Link
+                key={to}
+                to={to}
+                className="flex min-h-11 items-center hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t(label)}
+              </Link>
+            ))}
+          </nav>
+        </footer>
+      </Suspense>
     </div>
   );
 }

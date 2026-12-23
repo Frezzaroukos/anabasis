@@ -48,6 +48,35 @@ function weeksForRange(range: ChartRangeKey): number {
   return Math.min(MAX_WEEKS, Math.max(4, Math.ceil(CHART_RANGE_DAYS[range] / 7)));
 }
 
+/** Όλα μαζί, αλλιώς τα γραφήματα εμφανίζονταν ένα ένα και έσπρωχναν το ένα το άλλο. */
+async function loadAnalytics(range: ChartRangeKey) {
+  const weeks = weeksForRange(range);
+  const days = CHART_RANGE_DAYS[range];
+  const [weekly, frequency, heatmap, weeklyCategories, categories, skillSteps, prs, feelTrend] =
+    await Promise.all([
+      getWeeklyVolumeSeries(weeks),
+      getWeeklyFrequencySeries(weeks),
+      getTrainingHeatmap(Math.min(52, weeks)),
+      getWeeklyCategorySets(weeks),
+      getCategoryDistribution(days),
+      getSkillStepTimeline(days),
+      getPRTimeline(days),
+      getFeelTrend(days),
+    ]);
+  return { weekly, frequency, heatmap, weeklyCategories, categories, skillSteps, prs, feelTrend };
+}
+
+const NOTHING: Awaited<ReturnType<typeof loadAnalytics>> = {
+  weekly: [],
+  frequency: [],
+  heatmap: [],
+  weeklyCategories: [],
+  categories: [],
+  skillSteps: [],
+  prs: [],
+  feelTrend: [],
+};
+
 /**
  * Αναλυτικά προπόνησης στην Πρόοδο: εβδομαδιαίος όγκος, συχνότητα, κατανομή
  * σετ ανά κατηγορία και σωρευτικά PR — όλα από τα ίδια logged σετ, στην ίδια
@@ -60,18 +89,8 @@ export function TrainingAnalytics() {
   const unit = settings?.weight_unit ?? 'kg';
   const [range, setRange] = useState<ChartRangeKey>('3M');
 
-  const weeks = weeksForRange(range);
-  const days = CHART_RANGE_DAYS[range];
-
-  const weekly = useLiveQuery(() => getWeeklyVolumeSeries(weeks), [weeks], []);
-  const frequency = useLiveQuery(() => getWeeklyFrequencySeries(weeks), [weeks], []);
-  const heatmapWeeks = Math.min(52, weeks);
-  const heatmap = useLiveQuery(() => getTrainingHeatmap(heatmapWeeks), [heatmapWeeks], []);
-  const weeklyCategories = useLiveQuery(() => getWeeklyCategorySets(weeks), [weeks], []);
-  const categories = useLiveQuery(() => getCategoryDistribution(days), [days], []);
-  const skillSteps = useLiveQuery(() => getSkillStepTimeline(days), [days], []);
-  const prs = useLiveQuery(() => getPRTimeline(days), [days], []);
-  const feelTrend = useLiveQuery(() => getFeelTrend(days), [days], []);
+  const { weekly, frequency, heatmap, weeklyCategories, categories, skillSteps, prs, feelTrend } =
+    useLiveQuery(() => loadAnalytics(range), [range], NOTHING);
   const feel = useMemo(() => feelTrend.filter((p) => p.feel != null), [feelTrend]);
 
   const weeklyData = useMemo(

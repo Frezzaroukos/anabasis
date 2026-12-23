@@ -33,6 +33,7 @@ const type = (label: string | RegExp, value: string) =>
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
 async function askForCode() {
+  await screen.findByLabelText('Email');
   type('Email', EMAIL);
   click('Email me a code');
   await screen.findByLabelText('6-digit code');
@@ -117,12 +118,21 @@ describe('επιστροφή από το Google', () => {
 
   it('εξηγεί την αποτυχία και καθαρίζει τη διεύθυνση', async () => {
     renderAt('/login?error=oauth_denied', <LoginPage />);
-    expect(screen.getByRole('alert').textContent).toBe('You cancelled the Google login.');
+    expect((await screen.findByRole('alert')).textContent).toBe('You cancelled the Google login.');
     await waitFor(() => expect(at()).toBe('/login'));
   });
 });
 
 describe('τι δείχνει η σελίδα', () => {
+  it('εμφανίζει τη φόρμα ολόκληρη, όχι κομμάτι κομμάτι', async () => {
+    renderAt('/login', <LoginPage />);
+    expect(screen.queryByLabelText('Email')).toBeNull();
+
+    await screen.findByLabelText('Email');
+    expect(screen.getByText('Continue with Google')).toBeTruthy();
+    expect(screen.getByText(/14 days/)).toBeTruthy();
+  });
+
   it('χωρίς server προσφέρει νέα προσπάθεια', async () => {
     server.offline = true;
     renderAt('/login', <LoginPage />);

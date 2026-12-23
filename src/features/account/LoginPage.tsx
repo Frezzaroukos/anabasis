@@ -18,6 +18,7 @@ import { Wordmark } from '@/components/Logo';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
+import { LoadingState } from '@/components/ui/loading-state';
 import { Spinner } from '@/components/ui/spinner';
 import { useAppBootReady } from '@/app/BootContext';
 import { codeText, errorText } from './errorText';
@@ -91,15 +92,15 @@ export function LoginPage() {
           </a>
           <LanguageSwitch />
         </header>
-        <main id="main" className="my-auto">
+        <main id="main" className="flex flex-1 flex-col">
           {entering && (
-            <div className="flex flex-col items-center gap-4 py-20 text-center" role="status">
+            <div className="my-auto flex flex-col items-center gap-4 py-20 text-center" role="status">
               <Spinner className="h-7 w-7 border-border border-t-primary" />
               <p className="text-muted-foreground">{t('login.entering')}</p>
             </div>
           )}
           {/* Μένει στη θέση της: μετά από λάθος κωδικό το email είναι ακόμα γραμμένο. */}
-          <div hidden={entering}>
+          <div hidden={entering} className="flex flex-1 flex-col justify-center">
             <SignInForms error={error} setError={setError} enter={enter} />
           </div>
         </main>
@@ -120,7 +121,7 @@ function SignInForms({
 }) {
   const { t } = useTranslation();
   const { methods, failed, retry } = useSignInMethods();
-  const { config } = useBillingConfig();
+  const { config, failed: noConfig } = useBillingConfig();
   const [email, setEmail] = useState(() => readPendingEmail() ?? '');
   const [step, setStep] = useState<'start' | 'code' | 'password'>(() =>
     readPendingEmail() ? 'code' : 'start',
@@ -147,6 +148,11 @@ function SignInForms({
       />
     );
   }
+
+  // Η φόρμα εμφανίζεται ολόκληρη: πριν απαντήσει ο server δεν ξέρουμε αν υπάρχει κουμπί
+  // Google, και το πεδίο έφευγε κάτω από το δάχτυλο.
+  const known = methods && (config || noConfig);
+  if (!known && !failed) return <LoadingState label={t('common.loading')} />;
 
   const trialDays = config?.enabled ? config.trial_days : 0;
   const google = methods?.google && !IS_DESKTOP_APP;

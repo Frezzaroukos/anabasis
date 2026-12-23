@@ -60,8 +60,8 @@ export function BodyPage() {
     return row ?? null;
   }, [selectedDate]);
   const latestKg = useLiveQuery(() => getLatestBodyweight(selectedDate), [selectedDate]);
-  const recentEntries = useLiveQuery(() => listRecentBodyMetrics(10), [], []);
-  const bodyweightLoads = useLiveQuery(() => getBodyweightLoads(5), [], []);
+  const recentEntries = useLiveQuery(() => listRecentBodyMetrics(10), []);
+  const bodyweightLoads = useLiveQuery(() => getBodyweightLoads(5), []);
 
   const [suggestedWeight, setSuggestedWeight] = useState(false);
   const weightLabelId = 'body-weight-label';
@@ -161,7 +161,13 @@ export function BodyPage() {
     trend.some((p) => (p[f.pointKey as keyof typeof p] as number | null) != null),
   );
 
-  if (trend === NOT_LOADED || selectedMetric === undefined || latestKg === undefined) {
+  if (
+    trend === NOT_LOADED ||
+    selectedMetric === undefined ||
+    latestKg === undefined ||
+    !recentEntries ||
+    !bodyweightLoads
+  ) {
     return <LoadingState label={t('common.loading')} />;
   }
 

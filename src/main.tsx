@@ -12,7 +12,7 @@ import '@fontsource/fira-sans-condensed/700.css';
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/globals.css';
-import { initI18n } from '@/i18n';
+import { detectLanguage, initI18n } from '@/i18n';
 import { applyTheme, getStoredTheme } from '@/lib/theme';
 import { IS_DESKTOP_APP } from '@/lib/api/client';
 import { keepUpdated } from '@/lib/pwa';
@@ -25,7 +25,6 @@ if (!root) throw new Error('Root element #root not found');
 // Εφάρμοσε το αποθηκευμένο θέμα ΠΡΙΝ το πρώτο render, ώστε να μην αναβοσβήσει.
 applyTheme(getStoredTheme());
 initSession();
-
 
 if (import.meta.env.PROD && !IS_DESKTOP_APP && 'serviceWorker' in navigator) {
   // Μετά το load, για να μη μοιράζεται το δίκτυο με το πρώτο άνοιγμα.
@@ -40,16 +39,30 @@ if (import.meta.env.PROD && !IS_DESKTOP_APP && 'serviceWorker' in navigator) {
   });
 }
 
+/**
+ * Οι γραμματοσειρές της πρώτης οθόνης, στο αλφάβητο του χρήστη. Χωρίς αυτές η σελίδα
+ * ζωγραφιζόταν πρώτα με τη γραμματοσειρά της συσκευής και άλλαζε ύψος μόλις έφταναν.
+ * Ένα αργό δίκτυο δεν κρατά την εφαρμογή κλειστή.
+ */
+function loadFonts(): Promise<unknown> {
+  const letters = detectLanguage() === 'el' ? 'Aα' : 'A';
+  const fonts = ['Manrope Variable', 'JetBrains Mono Variable', 'Fira Sans Condensed'].map(
+    (family) => document.fonts.load(`600 1em "${family}"`, letters),
+  );
+  return Promise.race([Promise.allSettled(fonts), new Promise((done) => setTimeout(done, 400))]);
+}
+
 // Η γλώσσα είναι ξεχωριστό chunk. Περιμένουμε τη δική του πριν το πρώτο
 // render, αλλιώς η Αρχική θα έδειχνε κλειδιά i18n.
-void initI18n()
-  .catch((err: unknown) => {
+void Promise.all([
+  initI18n().catch((err: unknown) => {
     console.error('[i18n]', err);
-  })
-  .then(() => {
-    createRoot(root).render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-  });
+  }),
+  loadFonts(),
+]).then(() => {
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+});

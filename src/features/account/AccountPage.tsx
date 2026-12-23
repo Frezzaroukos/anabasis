@@ -95,7 +95,7 @@ function SyncCard() {
         <Button
           variant="outline"
           className="shrink-0"
-          loading={sync.state === 'syncing'}
+          disabled={sync.state === 'syncing'}
           onClick={() => void syncNow()}
         >
           {t('account.syncNow')}

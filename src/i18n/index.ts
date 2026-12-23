@@ -20,7 +20,7 @@ export function initialLanguage(stored: string | null, navigatorLanguage: string
   return navigatorLanguage.toLowerCase().startsWith('el') ? 'el' : 'en';
 }
 
-function detectLanguage(): AppLanguage {
+export function detectLanguage(): AppLanguage {
   let stored: string | null = null;
   try {
     stored = localStorage.getItem('sa.lang');
