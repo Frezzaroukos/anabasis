@@ -1571,6 +1571,123 @@ async fn social_avatar_is_opaque_binary_and_clears() {
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
 
+/// Χρήστης με username, έτοιμος για τα social endpoints.
+async fn climber(app: &Router, username: &str) -> String {
+    let (_, body) = signup(app, &format!("{username}@example.com"), PASSWORD).await;
+    let token = body["token"].as_str().unwrap().to_string();
+    assert_eq!(set_username(app, &token, username).await.0, StatusCode::OK);
+    token
+}
+
+async fn befriend(app: &Router, token: &str, username: &str) -> (StatusCode, Value) {
+    call(
+        app,
+        "POST",
+        "/api/social/requests",
+        Some(token),
+        Some(json!({ "username": username })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn social_profile_saves_everything_or_nothing() {
+    let (app, _state, _dir) = test_app(None).await;
+    climber(&app, "taken").await;
+    let (_, body) = signup(&app, "new@example.com", PASSWORD).await;
+    let token = body["token"].as_str().unwrap().to_string();
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    for (patch, status, error) in [
+        (
+            json!({ "username": "taken", "display_name": "Νέος", "avatar_url": png }),
+            StatusCode::CONFLICT,
+            "username_taken",
+        ),
+        // Εικόνες που ο server δεν θα έδειχνε ποτέ: SVG, και χαλασμένο αρχείο.
+        (
+            json!({ "username": "free_name", "avatar_url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" }),
+            StatusCode::BAD_REQUEST,
+            "invalid_avatar",
+        ),
+        (
+            json!({ "username": "free_name", "avatar_url": "data:image/png;base64,@@@" }),
+            StatusCode::BAD_REQUEST,
+            "invalid_avatar",
+        ),
+    ] {
+        let (got, body) = call(
+            &app,
+            "POST",
+            "/api/social/profile",
+            Some(&token),
+            Some(patch),
+        )
+        .await;
+        assert_eq!((got, body["error"].as_str()), (status, Some(error)));
+        let (_, me) = call(&app, "GET", "/api/social/me", Some(&token), None).await;
+        for field in ["username", "display_name", "avatar_url"] {
+            assert!(me[field].is_null(), "{error}: έμεινε το {field}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn social_simultaneous_requests_leave_one_edge() {
+    let (app, state, _dir) = test_app(None).await;
+    let a = climber(&app, "aaa").await;
+    let b = climber(&app, "bbb").await;
+
+    for _ in 0..8 {
+        for (from, to) in [(&a, "bbb"), (&b, "aaa")] {
+            // Μαζί με το πρώτο: ο άλλος στέλνει κι αυτός, ή διπλό πάτημα.
+            let (first, second) = tokio::join!(befriend(&app, &a, "bbb"), befriend(&app, from, to));
+            assert_eq!((first.0, second.0), (StatusCode::OK, StatusCode::OK));
+            let edges = sqlx::query("DELETE FROM friendships")
+                .execute(&state.pool)
+                .await
+                .unwrap()
+                .rows_affected();
+            assert_eq!(edges, 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn social_disabled_accounts_leave_lists_and_counts() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let friend = climber(&app, "friend").await;
+    let sender = climber(&app, "sender").await;
+    climber(&app, "receiver").await;
+    befriend(&app, &me, "friend").await;
+    befriend(&app, &friend, "me_").await;
+    befriend(&app, &sender, "me_").await;
+    befriend(&app, &me, "receiver").await;
+
+    let numbers = async |app: &Router| {
+        let (_, profile) = call(app, "GET", "/api/social/me", Some(&me), None).await;
+        let (_, friends) = call(app, "GET", "/api/social/friends", Some(&me), None).await;
+        let (_, requests) = call(app, "GET", "/api/social/requests", Some(&me), None).await;
+        (
+            [
+                profile["friends_count"].as_i64().unwrap(),
+                profile["incoming_count"].as_i64().unwrap(),
+                profile["outgoing_count"].as_i64().unwrap(),
+            ],
+            friends.as_array().unwrap().len(),
+            requests.as_array().unwrap().len(),
+        )
+    };
+    assert_eq!(numbers(&app).await, ([1, 1, 1], 1, 2));
+
+    sqlx::query("UPDATE accounts SET disabled = 1 WHERE username != 'me_'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(numbers(&app).await, ([0, 0, 0], 0, 0));
+}
+
 #[tokio::test]
 async fn social_remove_friend_clears_edge() {
     let (app, _state, _dir) = test_app(None).await;

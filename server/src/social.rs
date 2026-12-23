@@ -90,6 +90,9 @@ fn normalize_username(raw: &str) -> Option<String> {
     Some(u)
 }
 
+/// Η εφαρμογή στέλνει 256×256 px, που χωρά άνετα εδώ.
+const AVATAR_MAX_CHARS: usize = 120_000;
+
 fn new_avatar_token() -> String {
     Uuid::new_v4().simple().to_string()
 }
@@ -125,23 +128,14 @@ pub async fn me(
     .fetch_one(&state.pool)
     .await?;
 
-    let friends_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM friendships
-         WHERE status = 'accepted' AND (requester_id = ?1 OR addressee_id = ?1)",
-    )
-    .bind(&user.account_id)
-    .fetch_one(&state.pool)
-    .await?;
-
-    let incoming_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM friendships WHERE status = 'pending' AND addressee_id = ?",
-    )
-    .bind(&user.account_id)
-    .fetch_one(&state.pool)
-    .await?;
-
-    let outgoing_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM friendships WHERE status = 'pending' AND requester_id = ?",
+    // Οι απενεργοποιημένοι λείπουν και από τις λίστες, άρα και από τους αριθμούς.
+    let (friends_count, incoming_count, outgoing_count): (i64, i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(f.status = 'accepted'), 0),
+                COALESCE(SUM(f.status = 'pending' AND f.addressee_id = ?1), 0),
+                COALESCE(SUM(f.status = 'pending' AND f.requester_id = ?1), 0)
+         FROM friendships f
+         JOIN accounts a ON a.id = CASE WHEN f.requester_id = ?1 THEN f.addressee_id ELSE f.requester_id END
+         WHERE (f.requester_id = ?1 OR f.addressee_id = ?1) AND a.disabled = 0",
     )
     .bind(&user.account_id)
     .fetch_one(&state.pool)
@@ -181,81 +175,72 @@ pub async fn update_profile(
     user: AuthUser,
     AppJson(body): AppJson<UpdateProfileRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    if let Some(ref raw) = body.username {
-        if raw.trim().is_empty() {
-            // Καθάρισε το handle → NULL (partial index επιτρέπει πολλά NULL).
-            sqlx::query("UPDATE accounts SET username = NULL WHERE id = ?")
-                .bind(&user.account_id)
-                .execute(&state.pool)
-                .await?;
-        } else {
-            let username = normalize_username(raw).ok_or_else(|| {
-                AppError::bad_request(
-                    "invalid_username",
-                    "Το username θέλει 3–20 χαρακτήρες: πεζά, αριθμοί, κάτω παύλα.",
-                )
-            })?;
-            // Uniqueness check (partial unique index το εγγυάται· εδώ για καθαρό 409).
-            let taken: Option<String> =
-                sqlx::query_scalar("SELECT id FROM accounts WHERE username = ? AND id != ?")
-                    .bind(&username)
-                    .bind(&user.account_id)
-                    .fetch_optional(&state.pool)
-                    .await?;
-            if taken.is_some() {
-                return Err(AppError::conflict(
-                    "username_taken",
-                    "Αυτό το username χρησιμοποιείται ήδη.",
-                ));
-            }
-            sqlx::query("UPDATE accounts SET username = ? WHERE id = ?")
-                .bind(&username)
-                .bind(&user.account_id)
-                .execute(&state.pool)
-                .await?;
+    // Όλα ελέγχονται πριν γραφτεί κάτι, ώστε μια λάθος εικόνα να μην αφήνει μισή αλλαγή.
+    let username = match body.username.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(raw) => Some(Some(normalize_username(raw).ok_or_else(|| {
+            AppError::bad_request(
+                "invalid_username",
+                "Το username θέλει 3–20 χαρακτήρες: πεζά, αριθμοί, κάτω παύλα.",
+            )
+        })?)),
+    };
+    let display_name = body.display_name.as_deref().map(|name| {
+        let name: String = name.trim().chars().take(40).collect();
+        (!name.is_empty()).then_some(name)
+    });
+    let avatar = match body.avatar_url.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some((None, None)),
+        Some(raw) if raw.len() <= AVATAR_MAX_CHARS && decode_avatar(raw).is_some() => {
+            Some((Some(raw), Some(new_avatar_token())))
         }
-    }
-
-    if let Some(ref dn) = body.display_name {
-        let trimmed = dn.trim();
-        let value: Option<String> = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.chars().take(40).collect())
-        };
-        sqlx::query("UPDATE accounts SET display_name = ? WHERE id = ?")
-            .bind(&value)
-            .bind(&user.account_id)
-            .execute(&state.pool)
-            .await?;
-    }
-
-    if let Some(ref raw) = body.avatar_url {
-        let (value, token): (Option<String>, Option<String>) = if raw.trim().is_empty() {
-            (None, None)
-        } else if raw.starts_with("data:image/") && raw.len() <= 120_000 {
-            (Some(raw.clone()), Some(new_avatar_token()))
-        } else {
+        Some(_) => {
             return Err(AppError::bad_request(
                 "invalid_avatar",
                 "Η εικόνα προφίλ πρέπει να είναι αρχείο εικόνας έως 120KB.",
-            ));
-        };
-        sqlx::query("UPDATE accounts SET avatar_url = ?, avatar_token = ? WHERE id = ?")
-            .bind(&value)
-            .bind(&token)
+            ))
+        }
+    };
+
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(username) = &username {
+        sqlx::query("UPDATE accounts SET username = ? WHERE id = ?")
+            .bind(username)
             .bind(&user.account_id)
-            .execute(&state.pool)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(db) if db.is_unique_violation() => {
+                    AppError::conflict("username_taken", "Αυτό το username χρησιμοποιείται ήδη.")
+                }
+                _ => error.into(),
+            })?;
+    }
+    if let Some(display_name) = &display_name {
+        sqlx::query("UPDATE accounts SET display_name = ? WHERE id = ?")
+            .bind(display_name)
+            .bind(&user.account_id)
+            .execute(&mut *tx)
             .await?;
     }
-
+    if let Some((image, token)) = &avatar {
+        sqlx::query("UPDATE accounts SET avatar_url = ?, avatar_token = ? WHERE id = ?")
+            .bind(image)
+            .bind(token)
+            .bind(&user.account_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     if let Some(share) = body.share_profile {
         sqlx::query("UPDATE accounts SET share_profile = ? WHERE id = ?")
             .bind(share)
             .bind(&user.account_id)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
     }
+    tx.commit().await?;
 
     me(State(state), user).await
 }
@@ -365,7 +350,7 @@ pub async fn friends(
          FROM friendships f
          JOIN accounts a ON a.id = CASE WHEN f.requester_id = ?1 THEN f.addressee_id ELSE f.requester_id END
          LEFT JOIN profile_stats ps ON ps.account_id = a.id
-         WHERE f.status = 'accepted' AND (f.requester_id = ?1 OR f.addressee_id = ?1)
+         WHERE f.status = 'accepted' AND a.disabled = 0 AND (f.requester_id = ?1 OR f.addressee_id = ?1)
          ORDER BY xp DESC, a.username",
     )
     .bind(&user.account_id)
@@ -394,7 +379,7 @@ pub async fn requests(
          FROM friendships f
          JOIN accounts a ON a.id = CASE WHEN f.requester_id = ?1 THEN f.addressee_id ELSE f.requester_id END
          LEFT JOIN profile_stats ps ON ps.account_id = a.id
-         WHERE f.status = 'pending' AND (f.requester_id = ?1 OR f.addressee_id = ?1)
+         WHERE f.status = 'pending' AND a.disabled = 0 AND (f.requester_id = ?1 OR f.addressee_id = ?1)
          ORDER BY f.created_at DESC",
     )
     .bind(&user.account_id)
@@ -438,49 +423,52 @@ pub async fn send_request(
         return Err(AppError::not_found());
     }
 
-    // Υπάρχει ήδη ακμή (οποιαδήποτε κατεύθυνση);
-    let existing: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT requester_id, addressee_id, status FROM friendships
+    // Έλεγχος και εγγραφή στην ίδια συναλλαγή: διπλό πάτημα, ή δύο που στέλνουν
+    // ταυτόχρονα ο ένας στον άλλο, δεν αφήνουν ποτέ δεύτερη γραμμή.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let existing: Option<(String, String)> = sqlx::query_as(
+        "SELECT requester_id, status FROM friendships
          WHERE (requester_id = ?1 AND addressee_id = ?2) OR (requester_id = ?2 AND addressee_id = ?1)",
     )
     .bind(&user.account_id)
     .bind(&target_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await?;
 
-    let ts = now_iso();
-    if let Some((requester_id, _addressee_id, status)) = existing {
-        if status == "accepted" {
+    let status = match existing {
+        Some((_, status)) if status == "accepted" => {
             return Err(AppError::conflict("already_friends", "Είστε ήδη φίλοι."));
         }
-        // pending: αν ο ΑΛΛΟΣ μου είχε ήδη στείλει, το «request» = αποδοχή.
-        if requester_id == target_id {
+        // Ο άλλος είχε ήδη στείλει, άρα το αίτημα είναι αποδοχή.
+        Some((requester_id, _)) if requester_id == target_id => {
             sqlx::query(
                 "UPDATE friendships SET status = 'accepted', updated_at = ?3
                  WHERE requester_id = ?1 AND addressee_id = ?2",
             )
             .bind(&target_id)
             .bind(&user.account_id)
-            .bind(&ts)
-            .execute(&state.pool)
+            .bind(now_iso())
+            .execute(&mut *tx)
             .await?;
-            return Ok(Json(serde_json::json!({ "status": "accepted" })));
+            "accepted"
         }
-        // Δικό μου pending ήδη → idempotent.
-        return Ok(Json(serde_json::json!({ "status": "pending" })));
-    }
+        Some(_) => "pending",
+        None => {
+            sqlx::query(
+                "INSERT INTO friendships (requester_id, addressee_id, status, created_at, updated_at)
+                 VALUES (?1, ?2, 'pending', ?3, ?3)",
+            )
+            .bind(&user.account_id)
+            .bind(&target_id)
+            .bind(now_iso())
+            .execute(&mut *tx)
+            .await?;
+            "pending"
+        }
+    };
+    tx.commit().await?;
 
-    sqlx::query(
-        "INSERT INTO friendships (requester_id, addressee_id, status, created_at, updated_at)
-         VALUES (?1, ?2, 'pending', ?3, ?3)",
-    )
-    .bind(&user.account_id)
-    .bind(&target_id)
-    .bind(&ts)
-    .execute(&state.pool)
-    .await?;
-
-    Ok(Json(serde_json::json!({ "status": "pending" })))
+    Ok(Json(serde_json::json!({ "status": status })))
 }
 
 // ── POST /api/social/requests/{other_id}/accept ────────────────────────────────
@@ -910,10 +898,7 @@ pub async fn avatar(
         return Err(AppError::not_found());
     };
 
-    let (mime, payload) = parse_avatar_data_url(&raw).ok_or_else(AppError::not_found)?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(payload)
-        .map_err(|_| AppError::not_found())?;
+    let (mime, bytes) = decode_avatar(&raw).ok_or_else(AppError::not_found)?;
 
     let mut response = Response::new(Body::from(bytes));
     let headers = response.headers_mut();
@@ -933,7 +918,7 @@ pub async fn avatar(
     Ok(response)
 }
 
-fn parse_avatar_data_url(raw: &str) -> Option<(&'static str, &str)> {
+fn decode_avatar(raw: &str) -> Option<(&'static str, Vec<u8>)> {
     let rest = raw.strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(',')?;
     let mime = meta.strip_suffix(";base64")?;
@@ -943,5 +928,8 @@ fn parse_avatar_data_url(raw: &str) -> Option<(&'static str, &str)> {
         "image/png" => "image/png",
         _ => return None,
     };
-    Some((normalized, payload))
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .ok()?;
+    Some((normalized, bytes))
 }
