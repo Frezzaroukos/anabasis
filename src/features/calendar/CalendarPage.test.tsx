@@ -10,7 +10,11 @@ import { db } from '@/lib/db';
 import { setCurrentUserId } from '@/lib/db/session';
 import { SEED_ACTIVITIES } from '@/lib/db/seeds';
 import { createProgram, createProgramDay, endWorkout, localDay, startWorkout } from '@/lib/db/queries';
-import { createScheduledSession, weeklyDates } from '@/lib/db/scheduledSessions';
+import {
+  createScheduledSession,
+  startScheduledSession,
+  weeklyDates,
+} from '@/lib/db/scheduledSessions';
 import { chooseAction } from '@/test/menu';
 
 /**
@@ -259,6 +263,17 @@ describe('CalendarPage — προγραμματισμένες προπονήσε
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/workout/active'),
     );
+  });
+
+  it('όταν ολοκληρωθεί, η μέρα τη δείχνει μία φορά, ως προπόνηση', async () => {
+    const session = await createScheduledSession({ date: '2026-08-15', title: 'Morning Push' });
+    const { workoutId } = (await startScheduledSession(session))!;
+    await endWorkout(workoutId);
+    render(wrap(<CalendarPage />));
+
+    const row = await screen.findByRole('link', { name: /^Morning Push/ });
+    expect(row.getAttribute('href')).toBe(`/history/${workoutId}`);
+    expect(screen.getAllByText('Morning Push')).toHaveLength(1);
   });
 
   it('το Skip αλλάζει status και εξαφανίζει το planned marker', async () => {

@@ -210,9 +210,9 @@ function GoalLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
       to={to}
-      className="mt-1.5 inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="mt-0.5 inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground tap:min-h-11 underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <LineChart className="h-3 w-3" aria-hidden />
+      <LineChart className="h-3.5 w-3.5" aria-hidden />
       {children}
     </Link>
   );

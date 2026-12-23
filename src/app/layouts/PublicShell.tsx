@@ -7,6 +7,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { Wordmark } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
+import { ToastProvider } from '@/components/ui/toast';
 
 const FOOTER = [
   ['/legal/terms', 'legal.terms.title'],
@@ -32,9 +33,9 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-3 px-5 md:px-8">
           <Link
             to="/"
-            className="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-11 items-center rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Wordmark />
+            <Wordmark className="max-[22.4rem]:[&>span]:hidden" />
           </Link>
           <div className="flex items-center gap-1 sm:gap-3">
             <LanguageSwitch />
@@ -49,7 +50,9 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       {/* Μαζί, αλλιώς το υποσέλιδο φαινόταν ψηλά και πηδούσε κάτω μόλις φόρτωνε η σελίδα. */}
       <Suspense fallback={<PageFallback />}>
         <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-5 py-8 md:px-8 md:py-12">
-          <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
+          <ErrorBoundary key={pathname}>
+            <ToastProvider>{children}</ToastProvider>
+          </ErrorBoundary>
         </main>
         <footer className="safe-bottom border-t border-border/60">
           <nav className="mx-auto flex w-full max-w-5xl flex-wrap gap-x-5 px-5 py-4 text-sm text-muted-foreground md:px-8">

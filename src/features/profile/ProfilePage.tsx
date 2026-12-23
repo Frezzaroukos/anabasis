@@ -172,7 +172,7 @@ function Meters({ ascent }: { ascent: Ascent }) {
 function Moderation({ reason, at, onSeen }: { reason: string; at: string; onSeen: () => void }) {
   const { t } = useTranslation();
   return (
-    <div role="alert" className="mb-5 space-y-2 rounded-xl bg-card p-4 text-[15px] leading-snug">
+    <div role="alert" className="mb-5 space-y-2 rounded-xl bg-card p-4.5 shadow-elevated text-[15px] leading-snug">
       <p className="font-semibold">{t('profile.moderatedTitle')}</p>
       <p>
         {t('profile.moderatedText', {

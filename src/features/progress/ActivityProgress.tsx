@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { listLoggedCardio } from '@/lib/db/loggedActivities';
 import { getActivityPRs, getActivityProgress } from '@/lib/db/queries';
 import { cn } from '@/lib/utils';
+import { ActivityIcon } from '@/components/activityIcon';
 import { ChartSkeleton } from '@/components/charts/ChartSkeleton';
 import { TimeRangeSelector } from '@/components/charts/TimeRangeSelector';
 import {
@@ -22,12 +23,25 @@ function fmtPace(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/**
- * Πρόοδος δραστηριοτήτων χωρίς σετ (τρέξιμο/ποδήλατο/κολύμβηση). Δίνει στους
- * δρομείς/κολυμβητές το ΙΔΙΟ εργαλείο chart/PR που έχουν οι lifters — «από
- * απλούς ανθρώπους μέχρι πρωταθλητές». Ο ρυθμός σχεδιάζεται ανεστραμμένος
- * νοητά: μικρότερος = καλύτερος.
- */
+const RECORDS = [
+  {
+    type: 'longest_distance',
+    labelKey: 'progress.longestDistance',
+    format: (km: number) => `${formatNumber(km)} km`,
+  },
+  {
+    type: 'fastest_pace',
+    labelKey: 'progress.fastestPace',
+    format: (seconds: number) => `${fmtPace(seconds)}/km`,
+  },
+  {
+    type: 'longest_duration',
+    labelKey: 'history.pr.longest_duration',
+    format: (seconds: number) => `${Math.round(seconds / 60)} min`,
+  },
+];
+
+/** Πρόοδος για όσα δεν έχουν σετ: τρέξιμο, ποδήλατο, κολύμβηση. */
 export function ActivityProgress() {
   const { t } = useTranslation();
   const [activityKey, setActivityKey] = useState<string | null>(null);
@@ -69,7 +83,7 @@ export function ActivityProgress() {
                 }}
                 className="flex w-full items-center gap-2 px-4 py-3 text-left transition-colors hover:bg-elevated active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
-                <span aria-hidden>{a.icon}</span>
+                <ActivityIcon activity={a} className="h-5 w-5 shrink-0" />
                 <span className="flex-1 truncate text-sm font-medium">{a.label}</span>
               </button>
             </li>
@@ -79,7 +93,7 @@ export function ActivityProgress() {
         <div className="space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="text-lg font-medium">
-              {selected?.icon} {selected?.label}
+              {selected?.label}
             </h3>
             <button
               onClick={() => setActivityKey(null)}
@@ -89,26 +103,19 @@ export function ActivityProgress() {
             </button>
           </div>
 
-          {/* PR περίληψη — χρυσό ΜΟΝΟ εδώ, είναι επίτευξη */}
-          <div className="flex flex-wrap gap-2 text-xs">
-            {prs.get('longest_distance') && (
-              <span className="rounded-full bg-gold/10 px-2.5 py-1 text-gold-strong">
-                ★ {t('progress.longestDistance')}:{' '}
-                <span className="font-mono tabular-nums">{formatNumber(prs.get('longest_distance')!.value)} km</span>
-              </span>
-            )}
-            {prs.get('fastest_pace') && (
-              <span className="rounded-full bg-gold/10 px-2.5 py-1 text-gold-strong">
-                ★ {t('progress.fastestPace')}:{' '}
-                <span className="font-mono tabular-nums">{fmtPace(prs.get('fastest_pace')!.value)}/km</span>
-              </span>
-            )}
-            {prs.get('longest_duration') && (
-              <span className="rounded-full bg-gold/10 px-2.5 py-1 text-gold-strong">
-                ★ <span className="font-mono tabular-nums">{Math.round(prs.get('longest_duration')!.value / 60)} min</span>
-              </span>
-            )}
-          </div>
+          <dl className="flex flex-wrap gap-x-6 gap-y-2">
+            {RECORDS.map(({ type, labelKey, format }) => {
+              const record = prs.get(type);
+              return record ? (
+                <div key={type}>
+                  <dt className="text-sm text-muted-foreground">{t(labelKey)}</dt>
+                  <dd className="font-display text-xl font-bold text-gold-strong">
+                    {format(record.value)}
+                  </dd>
+                </div>
+              ) : null;
+            })}
+          </dl>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             {selected?.tracks_distance ? (
@@ -139,7 +146,7 @@ export function ActivityProgress() {
               {t('progress.needMore')}
             </div>
           ) : (
-            <div className="rounded-xl bg-card p-4">
+            <div className="rounded-xl bg-card p-4.5 shadow-elevated">
               <div className="h-48 w-full">
                 <Suspense fallback={<ChartSkeleton />}>
                   <ActivityProgressBody

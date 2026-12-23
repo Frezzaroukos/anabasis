@@ -226,7 +226,7 @@ export function ProgramsPage() {
               <p className="text-sm font-semibold text-foreground">
                 {t('programs.reuseTitle')}
               </p>
-              <ul className="grid gap-2">
+              <ul className="grid grid-cols-1 gap-2">
                 {programs.map((p) => (
                   <li key={p.id}>
                     <button
@@ -257,7 +257,7 @@ export function ProgramsPage() {
           <p className="text-sm font-semibold text-foreground">
             {t('programs.templatesHint')}
           </p>
-          <ul className="grid gap-2">
+          <ul className="grid grid-cols-1 gap-2">
             {PROGRAM_TEMPLATES.map((tpl) => (
               <li key={tpl.id}>
                 <button

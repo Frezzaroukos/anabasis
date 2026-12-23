@@ -214,10 +214,8 @@ async function flow8(page) {
   if (tomorrow.month !== now.getMonth()) {
     await page.getByRole('button', { name: 'Next month', exact: true }).click();
   }
-  if (!(await page.locator('[title="Planned"]').first().isVisible().catch(() => false))) {
-    throw new Error('planned marker did not appear on the calendar');
-  }
-  await page.locator('button').filter({ hasText: new RegExp(`^${tomorrow.day}$`) }).first().click();
+  // Το κελί της μέρας λέει ότι κάτι την περιμένει.
+  await page.getByRole('button', { name: new RegExp(` ${tomorrow.day}, \\d{4}, Planned$`) }).click();
   await page.getByText('Plan Tomorrow', { exact: false }).first().click();
   sheet = page.getByRole('dialog');
   await sheet.getByLabel('Title').fill('Plan Tomorrow Edited');
@@ -236,7 +234,7 @@ async function flow8(page) {
   await expectGone(page, 'Plan Tomorrow Edited');
   await checkOverflow(page, 'calendar planner');
 
-  // Σημερινό planned → κύριο CTA «Start Plan Today» → Save → done.
+  // Σήμερα: η κάρτα της αρχικής το ξεκινά, και μετά η μέρα το δείχνει ολοκληρωμένο.
   await visit(page, `${baseUrl}/calendar`);
   await page.getByRole('button', { name: 'Schedule session', exact: true }).click();
   sheet = page.getByRole('dialog');
@@ -245,21 +243,22 @@ async function flow8(page) {
   await sheet.waitFor({ state: 'detached' });
 
   await visit(page, `${baseUrl}/`);
-  // Η Αρχική έχει πλέον ΕΝΑ κύριο CTA που ξεκινά το σημερινό planned
-  // (StartWorkoutCta) — η παλιά κάρτα «Today in your plan» κρύβεται όταν
-  // υπάρχει ένα μόνο planned.
-  await expectText(page, 'Start Plan Today');
-  await expectText(page, 'The session you planned for today');
+  await expectText(page, 'Plan Today');
+  await expectText(page, 'Planned for today');
   await checkOverflow(page, 'dashboard');
 
-  await page.getByRole('button', { name: /^Start Plan Today/ }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.waitForURL('**/workout/active');
   await addExercise(page, 'Back Squat');
   await logSets(page, 'Back Squat', [[50, 5]]);
   await finishWorkout(page);
   await visit(page, `${baseUrl}/calendar`);
-  const row = page.getByText('Plan Today', { exact: false }).first().locator('xpath=ancestor::li');
-  await row.getByText('Done', { exact: false }).waitFor({ state: 'visible' });
+  // Το σχέδιο έγινε προπόνηση: φαίνεται μία φορά, και η μέρα δεν περιμένει τίποτα.
+  await page.getByRole('link', { name: /^Plan Today/ }).waitFor();
+  if ((await page.getByText('Plan Today').count()) !== 1) throw new Error('the plan is listed twice');
+  if (await page.getByRole('button', { name: /, Planned$/ }).count()) {
+    throw new Error('the day still waits for a session that is done');
+  }
   return 'tomorrow planned created/edited/deleted; today planned started and done';
 }
 

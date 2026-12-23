@@ -41,7 +41,7 @@ export function ShareCard() {
   const canNativeShare = typeof navigator !== 'undefined' && 'share' in navigator;
 
   return (
-    <section className="rounded-xl bg-card p-4">
+    <section className="rounded-xl bg-card p-4.5 shadow-elevated">
       <p className="mb-1 text-sm font-semibold text-foreground">
         {t('share.title')}
       </p>

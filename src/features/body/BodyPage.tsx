@@ -184,7 +184,7 @@ export function BodyPage() {
       />
 
       {/* Καταγραφή για σήμερα ή οποιαδήποτε παλαιότερη ημερομηνία */}
-      <section className="rounded-xl bg-card p-4">
+      <section className="rounded-xl bg-card p-4.5 shadow-elevated">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium">
             {selectedDate === today
@@ -273,7 +273,7 @@ export function BodyPage() {
       </section>
 
       {bodyweightLoads.length > 0 && (
-        <section className="rounded-xl border border-border/60 bg-card p-4">
+        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
           <h2 className="text-sm font-medium">{t('body.bodyweightLoad')}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">{t('body.bodyweightLoadHint')}</p>
           <ul className="mt-3 divide-y divide-border/60">
@@ -296,7 +296,7 @@ export function BodyPage() {
 
       {/* Πρόσφατες καταχωρίσεις — tap για άμεση διόρθωση, κάδος για καθαρισμό */}
       {recentEntries.length > 0 && (
-        <section className="rounded-xl bg-card p-4">
+        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
           <h2 className="mb-2 text-sm font-medium">{t('body.recentEntries')}</h2>
           <ul className="divide-y divide-border/60">
             {recentEntries.map((entry) => (
@@ -360,7 +360,7 @@ export function BodyPage() {
 
       {/* Βάρος */}
       {weightPoints.length > 1 && (
-        <section className="rounded-xl bg-card p-4">
+        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
           <div className="mb-3 flex items-end justify-between gap-2">
             <div>
               <h2 className="text-sm font-medium text-muted-foreground">{t('body.weightTrend')}</h2>
@@ -390,7 +390,7 @@ export function BodyPage() {
 
       {/* Λίπος % */}
       {bodyFatPoints.length > 1 && (
-        <section className="rounded-xl bg-card p-4">
+        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="text-sm font-medium">{t('body.bodyFatTrend')}</h2>
             {bfDelta != null && bfDelta !== 0 && (
@@ -414,7 +414,7 @@ export function BodyPage() {
 
       {/* Βήματα (χειροκίνητα) */}
       {stepPoints.length > 1 && (
-        <section className="rounded-xl bg-card p-4">
+        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="text-sm font-medium">{t('body.stepsTrend')}</h2>
             {stepAvg != null && (
@@ -437,7 +437,7 @@ export function BodyPage() {
 
       {/* Περιφέρειες — επιλογέας μέτρησης + trend + διαφορά από την πρώτη */}
       {hasAnyMeasurement && (
-        <section className="rounded-xl bg-card p-4">
+        <section className="rounded-xl bg-card p-4.5 shadow-elevated">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-medium">{t('body.measurements')}</h2>
             <Select

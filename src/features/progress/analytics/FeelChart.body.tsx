@@ -14,14 +14,33 @@ import {
   CHART_MOTION,
   CHART_STROKE,
   CHART_STROKE_WIDTH,
-  CHART_TICK,
   TOOLTIP_STYLE,
 } from '@/components/charts/chartTheme';
 import { dateAxis } from '@/components/charts/timeRange';
 import type { FeelPoint } from '@/lib/db/queries';
 import type { SessionFeel } from '@/lib/db/types';
-import { FEELS, FEEL_FACE } from '@/lib/domain/feel';
+import { FeelIcon } from '@/components/FeelIcon';
+import { FEELS } from '@/lib/domain/feel';
 import { formatDay } from '@/lib/format';
+
+interface TickProps {
+  x: number;
+  y: number;
+  payload: { value: SessionFeel };
+}
+
+function FaceTick({ x, y, payload }: TickProps) {
+  return (
+    <FeelIcon
+      feel={payload.value}
+      x={x - 18}
+      y={y - 8}
+      width={16}
+      height={16}
+      color="hsl(var(--muted-foreground))"
+    />
+  );
+}
 
 /** Πώς ένιωθε ο χρήστης σε κάθε προπόνηση, όπως το βαθμολόγησε ο ίδιος (1 έως 5). */
 export default function FeelChart({ data }: { data: FeelPoint[] }) {
@@ -36,16 +55,15 @@ export default function FeelChart({ data }: { data: FeelPoint[] }) {
           padding={{ top: 6, bottom: 10 }}
           ticks={[...FEELS]}
           interval={0}
-          tick={{ ...CHART_TICK, fontSize: 12 }}
+          tick={FaceTick}
           width={28}
           axisLine={false}
           tickLine={false}
-          tickFormatter={(v: SessionFeel) => FEEL_FACE[v]}
         />
         <Tooltip
           contentStyle={TOOLTIP_STYLE}
           labelFormatter={(d: string) => formatDay(d)}
-          formatter={(v: SessionFeel) => [`${FEEL_FACE[v]} ${t(`workout.feelScale.${v}`)}`, null]}
+          formatter={(v: SessionFeel) => [t(`workout.feelScale.${v}`), null]}
         />
         <Line
           {...CHART_MOTION}

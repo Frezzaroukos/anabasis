@@ -86,7 +86,7 @@ export function WeekStairs({ days }: { days: readonly ClimbDay[] | undefined }) 
               month: 'long',
             })}
             aria-current={key === today ? 'date' : undefined}
-            className="rounded-md py-1.5 text-center text-[13px] leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring aria-[current]:font-bold aria-[current]:text-foreground tap:min-h-9"
+            className="flex items-center justify-center rounded-md py-1.5 text-[13px] leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring aria-[current]:font-bold aria-[current]:text-foreground tap:min-h-11"
           >
             {date.toLocaleDateString(i18n.resolvedLanguage, { weekday: 'narrow' })}
           </Link>

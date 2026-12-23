@@ -98,7 +98,7 @@ export function LoginPage() {
         <header className="flex items-center justify-between">
           <a
             href={landingPath()}
-            className="rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-11 items-center rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Wordmark />
           </a>

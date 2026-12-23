@@ -84,7 +84,7 @@ export function OnboardingOverlay({ onDone }: { onDone: () => void }) {
 
         <fieldset>
           <legend className="text-sm font-semibold">{t('onboarding.starter')}</legend>
-          <div className="mt-2 grid gap-2">
+          <div className="mt-2 grid grid-cols-1 gap-2">
             <Choice selected={starterId === null} onSelect={() => setStarterId(null)}>
               <span className="font-semibold">{t('onboarding.blank')}</span>
               <span className="text-sm text-muted-foreground">{t('onboarding.blankDesc')}</span>

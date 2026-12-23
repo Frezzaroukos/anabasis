@@ -102,7 +102,7 @@ it('όνομα, αλλιώς username, αλλιώς κάτι που διαβάζ
 describe('πρόσωπα στο ίδιο βουνό', () => {
   it('όσοι είναι κοντά παραμερίζουν ώσπου να μη σκεπάζονται', () => {
     const at = Array.from({ length: 9 }, (_, i) => ({ x: 150 + i, y: 100 + i * 2 }));
-    const steps = sidesteps(at);
+    const steps = sidesteps(at, 500);
     const placed = at.map((p, i) => ({ x: p.x + steps[i]!, y: p.y }));
     for (const [i, a] of placed.entries()) {
       for (const b of placed.slice(i + 1)) {
@@ -112,7 +112,15 @@ describe('πρόσωπα στο ίδιο βουνό', () => {
   });
 
   it('όσοι είναι μακριά μένουν ακριβώς πάνω στη διαδρομή', () => {
-    const steps = sidesteps([{ x: 10, y: 10 }, { x: 200, y: 200 }]);
+    const steps = sidesteps([{ x: 40, y: 40 }, { x: 200, y: 200 }], 350);
     expect(steps.every((dx) => dx === 0)).toBe(true);
+  });
+
+  it('στην αρχή του βουνού κανείς δεν βγαίνει από την εικόνα, όσοι κι αν είναι', () => {
+    const at = Array.from({ length: 30 }, () => ({ x: 0, y: 280 }));
+    for (const x of sidesteps(at, 280)) {
+      expect(x).toBeGreaterThanOrEqual(19);
+      expect(x).toBeLessThanOrEqual(280 - 19);
+    }
   });
 });

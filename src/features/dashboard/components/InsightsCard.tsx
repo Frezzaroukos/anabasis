@@ -68,7 +68,7 @@ export function InsightsCard() {
   if (lines.length === 0) return null;
 
   return (
-    <div className="rounded-xl bg-card p-4">
+    <div className="rounded-xl bg-card p-4.5 shadow-elevated">
       <SectionTitle>{t('insights.title')}</SectionTitle>
       <ul className="space-y-2.5">
         {lines.map((l, i) => (

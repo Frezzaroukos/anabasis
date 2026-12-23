@@ -45,7 +45,7 @@ describe('resolveCardOrder', () => {
       { key: 'καταργημένη-κάρτα', visible: true },
       { key: 'prs', visible: false },
     ]);
-    expect(out.some((c) => c.key === 'καταργημένη-κάρτα')).toBe(false);
+    expect(out.map((c): string => c.key)).not.toContain('καταργημένη-κάρτα');
     expect(out.find((c) => c.key === 'prs')!.visible).toBe(false);
   });
 

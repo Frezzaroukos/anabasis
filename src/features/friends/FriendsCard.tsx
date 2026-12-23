@@ -1,8 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight } from 'lucide-react';
 import { Avatar } from '@/components/Avatar';
-import { Card, SectionTitle } from '@/components/ui/Section';
+import { Card, MoreLink, SectionTitle } from '@/components/ui/Section';
 import { formatNumber } from '@/lib/number';
 import { nameOf, useFriends } from './friends';
 
@@ -19,10 +18,7 @@ export function FriendsCard() {
     <Card>
       <SectionTitle
         action={
-          <Link to="/friends" className="flex items-center text-sm font-medium text-primary hover:underline">
-            {t('dashboard.viewAll')}
-            <ChevronRight className="h-4 w-4" aria-hidden />
-          </Link>
+          <MoreLink to="/friends">{t('dashboard.viewAll')}</MoreLink>
         }
       >
         {t('friends.cardTitle')}

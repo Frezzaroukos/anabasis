@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Λογαριασμοί και πρόσβαση, με τον πραγματικό server και μια άδεια βάση: εγγραφή,
- * δύο συσκευές, λήξη δοκιμής, πληρωμή, κωδικός δώρου, αποσύνδεση, διαγραφή.
+ * δύο συσκευές, λήξη δοκιμής, πληρωμή, κωδικός δώρου, φίλοι, όνομα και κωδικός,
+ * αποσύνδεση, διαγραφή.
  *
  * Το Stripe δεν καλείται ποτέ: πλάνα και Checkout απαντιούνται εδώ, και το webhook
  * παίζεται με μία εγγραφή στη βάση. Ο server ξεκινά μόνο με τις μεταβλητές που
@@ -41,7 +42,8 @@ import {
 const SHOTS = `/tmp/anabasis-e2e-account/${BROWSER}`;
 const WORK = mkdtempSync(join(tmpdir(), 'anabasis-account-'));
 const DB = join(WORK, 'anabasis.db');
-const PASSWORD = 'a-long-test-password';
+let password = 'a-long-test-password';
+const NEW_PASSWORD = 'another-long-password';
 const ADMIN = 'admin@example.com';
 const DAY_MS = 86_400_000;
 
@@ -160,7 +162,7 @@ async function pocket(page) {
 
 async function submitPassword(page, email, button) {
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: button, exact: true }).click();
 }
 
@@ -304,7 +306,7 @@ async function trialEnds({ phone, laptop, shot }) {
 
   await reload(laptop.page);
   await logSets(laptop.page, 'Back Squat', [[72.5, 3]]);
-  if (await laptop.page.getByRole('link', { name: 'Calendar', exact: true }).isVisible()) {
+  if (await laptop.page.getByRole('link', { name: 'Month', exact: true }).isVisible()) {
     throw new Error('the rest of the app is open after the trial');
   }
   await laptop.page.getByRole('button', { name: 'Save workout', exact: true }).click();
@@ -325,7 +327,8 @@ async function payment({ phone: { page }, shot }) {
   await goto(page, '/plans');
   await expectText(page, '€49.99');
   await shot('plans');
-  await page.getByRole('button', { name: 'Choose lifetime', exact: true }).click();
+  await page.getByRole('radio', { name: /^Lifetime/ }).check({ force: true });
+  await page.getByRole('button', { name: 'Continue to payment', exact: true }).click();
   await page.waitForURL('**/settings/account?billing=success**');
   await expectText(page, 'Confirming your payment');
 
@@ -362,8 +365,90 @@ async function giftCode({ friend: { page }, admin, shot }) {
   await shot('gift-wrong');
   await page.getByLabel('Gift code').fill(code);
   await page.getByRole('button', { name: 'Use it', exact: true }).click();
-  await page.getByRole('button', { name: 'Add workout', exact: true }).waitFor();
+  await page.getByRole('main').getByRole('button', { name: 'Log', exact: true }).waitFor();
   return 'a wrong code is refused, the right one opens the page that was asked for';
+}
+
+/** Ο σύνδεσμος που θα έβγαζε το κουμπί, χωρίς το πρόχειρο του υπολογιστή που τρέχει τα e2e. */
+async function inviteLink(page) {
+  await page.evaluate(() => {
+    delete Navigator.prototype.share;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text) => void (window.copied = text) },
+    });
+  });
+  await page.getByRole('button', { name: /^(Copy link|Send the link)$/ }).click();
+  const link = await page.waitForFunction(() => window.copied).then((copied) => copied.jsonValue());
+  await page.keyboard.press('Escape');
+  return link;
+}
+
+async function friends({ phone, friend, shot }) {
+  await goto(phone.page, '/friends');
+  await phone.page.getByRole('button', { name: 'Invite a friend', exact: true }).click();
+  await phone.page.getByRole('img', { name: 'QR code with your invite link' }).waitFor();
+  const link = await inviteLink(phone.page);
+
+  await visit(friend.page, link);
+  await friend.page.getByRole('button', { name: 'Climb together', exact: true }).click();
+  await friend.page.waitForURL('**/friends');
+  await friend.page.getByRole('button', { name: /No name/ }).waitFor();
+  await checkOverflow(friend.page, 'friends');
+  await shot('mountain');
+
+  await goto(phone.page, '/friends');
+  await phone.page.getByRole('button', { name: /No name/ }).click();
+  await chooseAction(phone.page, 'No name', 'Block');
+  await phone.page
+    .getByRole('dialog', { name: 'Block No name?' })
+    .getByRole('button', { name: 'Block', exact: true })
+    .click();
+  await expectText(phone.page, 'The mountain is better with company');
+  await expectText(phone.page, '1 blocked account');
+
+  // Ο άλλος δεν ειδοποιείται· απλώς δεν υπάρχει πια κανείς εκεί, ούτε με τον σύνδεσμο.
+  await visit(friend.page, link);
+  await friend.page.getByRole('button', { name: 'Climb together', exact: true }).click();
+  await friend.page.getByRole('alert').waitFor();
+  await goto(friend.page, '/friends');
+  await expectText(friend.page, 'The mountain is better with company');
+  return 'one link makes two people friends, and a block undoes it for both';
+}
+
+async function nameAndPassword({ phone, laptop, shot }) {
+  const { page } = phone;
+  await goto(page, '/me');
+  await page.getByRole('main').getByRole('button', { name: 'Edit', exact: true }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Name', { exact: true }).fill('Νίκη Παπά');
+  await form.getByRole('button', { name: 'Use niki_papa' }).click();
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('heading', { name: 'Νίκη Παπά' }).waitFor();
+  await expectText(page, '@niki_papa');
+  await checkOverflow(page, 'profile');
+  await shot('profile');
+  await pocket(page);
+  await until('the name in the cloud', () => cloudRows(ME, 'users')[0]?.display_name === 'Νίκη Παπά');
+  await goto(laptop.page, '/');
+  await expectText(laptop.page, /Good (morning|afternoon|evening), Νίκη Παπά/);
+
+  await goto(page, '/settings/account');
+  await page.getByRole('button', { name: 'Change password', exact: true }).click();
+  await page.getByLabel('Current password').fill('not-this-one');
+  await page.getByLabel('New password').fill(NEW_PASSWORD);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('alert').waitFor();
+  await page.getByLabel('Current password').fill(password);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByLabel('New password').waitFor({ state: 'detached' });
+
+  // Ό,τι ήταν συνδεδεμένο αλλού ζητά τον καινούργιο.
+  await laptop.page.goto(`${app.url}/history`);
+  await laptop.page.waitForURL('**/login**');
+  password = NEW_PASSWORD;
+  await logIn(laptop.page, 'Last one');
+  return 'one name on every device, and a new password signs the others out';
 }
 
 async function logOutAndIn({ phone: { page } }) {
@@ -459,9 +544,11 @@ const FLOWS = [
   ['6-trial-ends', trialEnds],
   ['7-payment', payment],
   ['8-gift-code', giftCode],
-  ['9-log-out-and-in', logOutAndIn],
-  ['10-offline-start', offlineStart],
-  ['11-delete-account', deleteAccount],
+  ['9-friends', friends],
+  ['10-name-and-password', nameAndPassword],
+  ['11-log-out-and-in', logOutAndIn],
+  ['12-offline-start', offlineStart],
+  ['13-delete-account', deleteAccount],
 ];
 
 // ───────────────────────── runner ─────────────────────────
@@ -484,7 +571,7 @@ try {
   const capture = (page, file) => page.screenshot({ path: join(SHOTS, `${file}.png`) });
 
   for (const [name, flow] of FLOWS) {
-    const subject = flow === giftCode ? devices.friend : devices.phone;
+    const subject = [giftCode, friends].includes(flow) ? devices.friend : devices.phone;
     const shot = (label) => capture(subject.page, `${name}-${label}`);
     try {
       const detail = await flow({ ...devices, shot });

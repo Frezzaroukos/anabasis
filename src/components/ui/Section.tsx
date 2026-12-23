@@ -1,3 +1,5 @@
+import { ChevronRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 
 export function Card({
@@ -21,7 +23,7 @@ export function SectionTitle({
   className,
 }: {
   children: React.ReactNode;
-  /** Στοιχείο στα δεξιά — π.χ. «→», ποσοστό, μικρό φίλτρο. */
+  /** Στοιχείο στα δεξιά: σύνδεσμος, ποσοστό, μικρό φίλτρο. */
   action?: React.ReactNode;
   className?: string;
 }) {
@@ -32,6 +34,19 @@ export function SectionTitle({
       </h2>
       {action}
     </div>
+  );
+}
+
+/** «Όλα»: από μια κάρτα στη σελίδα της. */
+export function MoreLink({ to, children }: { to: string; children: React.ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="-my-3 -mr-1 flex min-h-11 shrink-0 items-center rounded-md pl-2 text-sm font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {children}
+      <ChevronRight className="h-4 w-4" aria-hidden />
+    </Link>
   );
 }
 

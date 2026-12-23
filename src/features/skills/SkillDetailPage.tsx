@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowUpDown, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Check, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -271,7 +271,7 @@ export function SkillDetailPage() {
                           : 'bg-muted text-muted-foreground',
                   )}
                 >
-                  {done ? '✓' : step.step_number}
+                  {done ? <Check className="h-4 w-4" strokeWidth={3} aria-hidden /> : step.step_number}
                 </span>
                 {!isLast && (
                   <span
@@ -443,7 +443,7 @@ export function SkillDetailPage() {
             {t('skills.progressNeedMore')}
           </div>
         ) : (
-          <div className="rounded-xl bg-card p-4">
+          <div className="rounded-xl bg-card p-4.5 shadow-elevated">
             <div className="h-48 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={ladderPoints} margin={{ top: 4, right: 6, bottom: 0, left: -18 }}>

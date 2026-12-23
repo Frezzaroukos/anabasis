@@ -221,7 +221,7 @@ export function HistoryPage() {
               )}
             </Button>
           </div>
-          <div id={filtersId} hidden={!filtersOpen} className="mt-3 rounded-xl bg-card p-4">
+          <div id={filtersId} hidden={!filtersOpen} className="mt-3 rounded-xl bg-card p-4.5 shadow-elevated">
             <div className="grid gap-x-2 gap-y-3 min-[360px]:grid-cols-2">
               <Field
                 label={t('history.filterByExercise')}

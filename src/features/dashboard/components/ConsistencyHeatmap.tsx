@@ -27,7 +27,7 @@ export function ConsistencyHeatmap() {
   const weeks = chunkIntoWeeks(alignToWeekday(cells));
 
   return (
-    <div className="rounded-xl bg-card p-4">
+    <div className="rounded-xl bg-card p-4.5 shadow-elevated">
       <SectionTitle
         action={
           <span className="font-mono text-xs text-muted-foreground">

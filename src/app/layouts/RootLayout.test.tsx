@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import type { Account } from '@/lib/api/types';
 import type { Workout } from '@/lib/db/types';
+import { useToast } from '@/components/ui/toast-context';
 import { renderAt, testAccount } from '@/test/render';
 import { RootLayout } from './RootLayout';
 
@@ -42,13 +43,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Μια σελίδα που δείχνει ειδοποιήσεις, όπως ο λογαριασμός: πρέπει να ανοίγει σε κάθε πλαίσιο. */
+function Page() {
+  useToast();
+  return <p>η σελίδα</p>;
+}
+
 function open(path: string) {
   renderAt(
     path,
     <Routes>
       <Route path="/" element={<RootLayout />}>
         <Route path="login" element={<p>σύνδεση</p>} />
-        <Route path="*" element={<p>η σελίδα</p>} />
+        <Route path="*" element={<Page />} />
       </Route>
     </Routes>,
   );

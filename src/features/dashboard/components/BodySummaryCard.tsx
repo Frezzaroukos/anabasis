@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import { getBodyMetric, getBodyTrend, localDay } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { formatWeight, toDisplayWeight } from '@/lib/units';
@@ -39,9 +39,9 @@ export function BodySummaryCard() {
   return (
     <Link
       to="/body"
-      className="block rounded-xl bg-card p-4 ring-offset-background transition-all duration-150 hover:bg-elevated active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="block rounded-xl bg-card p-4.5 shadow-elevated ring-offset-background transition-all duration-150 hover:bg-elevated active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
-      <SectionTitle action={<span className="text-muted-foreground">→</span>}>
+      <SectionTitle action={<ChevronRight className="h-5 w-5 self-center text-muted-foreground" aria-hidden />}>
         {t('body.title')}
       </SectionTitle>
       <dl className="grid grid-cols-3 gap-2 text-center">
@@ -68,8 +68,8 @@ export function BodySummaryCard() {
 function Metric({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="rounded-md bg-elevated px-1 py-2.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-sm tabular-nums">{children}</dd>
+      <dt className="text-[13px] text-muted-foreground">{label}</dt>
+      <dd className="font-semibold tabular-nums">{children}</dd>
     </div>
   );
 }

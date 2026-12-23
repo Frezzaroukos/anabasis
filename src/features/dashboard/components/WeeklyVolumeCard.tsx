@@ -31,7 +31,7 @@ export function WeeklyVolumeCard() {
   const total = (kg: number) => formatNumber(Math.round(toDisplayWeight(kg, unit, 'computed')));
 
   return (
-    <div className="rounded-xl bg-card p-4">
+    <div className="rounded-xl bg-card p-4.5 shadow-elevated">
       <h2 className="text-sm font-semibold text-foreground">
         {t('dashboard.weeklyVolume')}
       </h2>

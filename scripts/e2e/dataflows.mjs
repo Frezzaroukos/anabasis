@@ -69,7 +69,7 @@ async function flowWorkout(page, state, run) {
   await checkOverflow(page, 'active workout');
 
   await finishWorkout(page, { feel: 'Strong' });
-  await expectText(page, '💪 Strong');
+  await expectText(page, 'Strong');
   await goto(page, '/history');
   await expectText(page, state.workoutTitle);
   await checkOverflow(page, 'history');
@@ -156,9 +156,9 @@ async function flowPlanner(page) {
   await goto(page, '/');
   // Η Αρχική δείχνει το σημερινό planned στο κύριο CTA (StartWorkoutCta)·
   // η παλιά κάρτα «Today in your plan» κρύβεται όταν υπάρχει ένα planned.
-  await expectText(page, 'Start Flow Plan');
-  await expectText(page, 'The session you planned for today');
-  await page.getByRole('button', { name: /^Start Flow Plan/ }).click();
+  await expectText(page, 'Flow Plan');
+  await expectText(page, 'Planned for today');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.waitForURL('**/workout/active');
 
   await addExercise(page, 'Back Squat');
@@ -204,7 +204,7 @@ async function flowRun(page) {
   await expectText(page, 'Pace: 4:49/km');
   await page.getByRole('button', { name: 'Okay', exact: true }).click();
   await finishWorkout(page);
-  for (const text of ['5.5 km', '4:49/km', '26:30', '😐 Okay']) await expectText(page, text);
+  for (const text of ['5.5 km', '4:49/km', '26:30', 'Okay']) await expectText(page, text);
   if (await page.getByRole('button', { name: 'Add exercise' }).count()) {
     throw new Error('a run offers exercises');
   }

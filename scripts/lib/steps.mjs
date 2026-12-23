@@ -22,9 +22,9 @@ export const setRows = (page) => page.getByRole('button', { name: /^#\d+ .*Edit$
 
 export async function startWorkout(page, baseUrl, title) {
   await visit(page, `${baseUrl}/calendar`);
-  await page.getByRole('button', { name: 'Add workout', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Log', exact: true }).click();
   const sheet = page.getByRole('dialog');
-  await sheet.getByPlaceholder('leg day, push A').fill(title);
+  await sheet.getByLabel('New workout').fill(title);
   await sheet.getByRole('button', { name: 'Start', exact: true }).click();
   await page.waitForURL('**/workout/active');
 }

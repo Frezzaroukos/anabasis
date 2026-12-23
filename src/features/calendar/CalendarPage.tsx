@@ -247,7 +247,10 @@ export function CalendarPage() {
   }, [cursor.month, cursor.year]);
 
   const day = selected ? cal.get(selected) : undefined;
-  const dayScheduled = selected ? (scheduledByDate.get(selected) ?? []) : [];
+  // Ό,τι έγινε προπόνηση φαίνεται ως προπόνηση, όχι και δεύτερη φορά ως σχέδιο.
+  const dayScheduled = (scheduledByDate.get(selected ?? '') ?? []).filter(
+    (s) => !day?.workouts.some((w) => w.id === s.workout_id),
+  );
 
   // Σύνοψη ορατού μήνα — δίνει νόημα σε άδεια/γεμάτη σελίδα χωρίς να ανοίξεις μέρα.
   const monthStats = useMemo(() => {
@@ -475,7 +478,7 @@ export function CalendarPage() {
             </p>
           )}
 
-          <div className="mt-4 grid auto-cols-fr grid-flow-col gap-2.5">
+          <div className="mt-4 grid auto-cols-fr gap-2.5 min-[22.5rem]:grid-flow-col">
             {selected <= today && (
               <Button className="px-3" onClick={() => setAddOpen(true)}>
                 <Plus className="h-4.5 w-4.5" aria-hidden />

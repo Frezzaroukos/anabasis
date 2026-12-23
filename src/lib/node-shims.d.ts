@@ -1,10 +1,10 @@
 // Ελάχιστες δηλώσεις για το node:fs / node:path που χρειάζονται μόνο τα tests που
-// διαβάζουν αρχεία του repo: contrast.test.ts (globals.css), errorTexts.test.ts (server). Το app
+// διαβάζουν αρχεία του repo: contrast.test.ts (globals.css), errorTexts.test.ts (server), usedKeys.test.ts (src). Το app
 // tsconfig δεν συμπεριλαμβάνει @types/node σκόπιμα — δεν το φορτώνουμε global
 // μόνο για ένα test.
 declare module 'node:fs' {
   export function readFileSync(path: string, encoding: 'utf8'): string;
-  export function readdirSync(path: string): string[];
+  export function readdirSync(path: string, options?: { recursive: boolean }): string[];
 }
 declare module 'node:path' {
   export function resolve(...segments: string[]): string;

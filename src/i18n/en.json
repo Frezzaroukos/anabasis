@@ -716,7 +716,8 @@
       "strength": "Est. 1RM (total)",
       "body": "Body weight"
     },
-    "library": "Library"
+    "library": "Library",
+    "change": "Another activity"
   },
   "dashboard": {
     "consistency": "Consistency",
@@ -1336,7 +1337,7 @@
         "step1": "In “Calendar” pick a day and tap “Schedule session”. Add a title and, if you like, a time and a program.",
         "step2": "“Number of weeks” plans the same session again, once every 7 days.",
         "step3": "Tap a planned session to change it, “Skip” it or delete it.",
-        "step4": "A planned session has a “Start” button. It also shows on “Today” when its day comes. When you save the workout, it turns “Done”."
+        "step4": "A planned session has a “Start” button. It also shows on “Today” when its day comes. When you save the workout, it takes the place of the plan."
       },
       "charts": {
         "title": "What the charts mean",

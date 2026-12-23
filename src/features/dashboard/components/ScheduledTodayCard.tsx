@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowRight, CalendarClock, Play } from 'lucide-react';
@@ -7,7 +7,8 @@ import { listScheduledForDay, startScheduledSession } from '@/lib/db/scheduledSe
 import type { ScheduledSession } from '@/lib/db/types';
 import { localDay } from '@/lib/db/queries';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
-import { SectionTitle } from '@/components/ui/Section';
+import { Button } from '@/components/ui/button';
+import { MoreLink, SectionTitle } from '@/components/ui/Section';
 import { scheduledRowAction } from './scheduledTodayLogic';
 
 /**
@@ -50,15 +51,10 @@ export function ScheduledTodayCard({ hideSingle = false }: { hideSingle?: boolea
   };
 
   return (
-    <section className="rounded-xl bg-card p-4">
+    <section className="rounded-xl bg-card p-4.5 shadow-elevated">
       <SectionTitle
         action={
-          <Link
-            to="/calendar"
-            className="text-xs text-muted-foreground transition-colors hover:text-foreground"
-          >
-            {t('dashboard.viewAll')} →
-          </Link>
+          <MoreLink to="/calendar">{t('dashboard.viewAll')}</MoreLink>
         }
       >
         {t('dashboard.scheduledToday')}
@@ -71,16 +67,16 @@ export function ScheduledTodayCard({ hideSingle = false }: { hideSingle?: boolea
             <li key={session.id} className="flex items-center gap-2.5 py-2">
               <CalendarClock className="h-4 w-4 shrink-0 text-primary" aria-hidden />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{session.title}</p>
+                <p className="truncate font-medium">{session.title}</p>
                 {session.time && (
-                  <p className="font-mono text-xs tabular-nums text-muted-foreground">
+                  <p className="text-sm tabular-nums text-muted-foreground">
                     {session.time}
                   </p>
                 )}
               </div>
               {action !== 'loading' && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
                   onClick={() => (isContinue ? navigate('/workout/active') : void start(session))}
                   disabled={busyId === session.id}
                   aria-label={
@@ -88,7 +84,6 @@ export function ScheduledTodayCard({ hideSingle = false }: { hideSingle?: boolea
                       ? t('dashboard.continueScheduled', { title: session.title })
                       : t('dashboard.startScheduled', { title: session.title })
                   }
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40"
                 >
                   {isContinue ? (
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden />
@@ -96,19 +91,19 @@ export function ScheduledTodayCard({ hideSingle = false }: { hideSingle?: boolea
                     <Play className="h-3.5 w-3.5" aria-hidden />
                   )}
                   {isContinue ? t('dashboard.continue') : t('dashboard.start')}
-                </button>
+                </Button>
               )}
             </li>
           );
         })}
       </ul>
       {error && (
-        <p className="pt-1 text-xs text-destructive" role="alert">
+        <p className="pt-1 text-sm text-destructive" role="alert">
           {error}
         </p>
       )}
       {planned.length > 3 && (
-        <p className="pt-1 text-xs text-muted-foreground">
+        <p className="pt-1 text-sm text-muted-foreground">
           {t('dashboard.scheduledMore', { count: planned.length - 3 })}
         </p>
       )}

@@ -63,6 +63,7 @@ function Party({ friends }: { friends: readonly KnownPerson[] }) {
   const rows: (Climber & { week_m: number; person: KnownPerson | null })[] = friends.map((p) => ({
     id: p.account_id,
     name: nameOf(p, t('friends.someone')),
+    own: p.display_name ?? p.username,
     avatar_url: p.avatar_url,
     altitude_m: p.altitude_m,
     week_m: p.week_m,
@@ -73,6 +74,7 @@ function Party({ friends }: { friends: readonly KnownPerson[] }) {
     rows.push({
       id: account.id,
       name: account.display_name ?? t('friends.me'),
+      own: account.display_name ?? account.username ?? account.email,
       avatar_url: account.avatar_url ?? null,
       altitude_m: ascent.altitudeM,
       week_m: toMeters(ascent.weekPoints),
@@ -101,7 +103,7 @@ function Party({ friends }: { friends: readonly KnownPerson[] }) {
         {ranked.map((r) => {
           const line = (
             <>
-              <Avatar name={r.name} url={r.avatar_url} className="h-11 w-11" />
+              <Avatar name={r.own} url={r.avatar_url} className="h-11 w-11" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">
                   {r.name}
@@ -164,6 +166,7 @@ function Alone({ onAdd }: { onAdd: () => void }) {
             {
               id: 'me',
               name: account?.display_name ?? account?.email ?? '',
+              own: account?.display_name ?? account?.username ?? account?.email ?? null,
               avatar_url: account?.avatar_url ?? null,
               altitude_m: ascent?.altitudeM ?? 0,
               isMe: true,

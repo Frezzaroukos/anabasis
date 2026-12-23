@@ -48,13 +48,13 @@ export function HelpPage() {
       <Card className="space-y-3">
         <p className="text-sm text-muted-foreground">{t('help.stillStuck')}</p>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Button asChild className="flex-1">
+          <Button asChild className="sm:flex-1">
             <Link to="/feedback">
               <MessageSquare className="h-4 w-4" aria-hidden />
               {t('help.contactCta')}
             </Link>
           </Button>
-          <Button asChild variant="secondary" className="flex-1">
+          <Button asChild variant="secondary" className="sm:flex-1">
             <Link to="/legal/safety">
               <HeartPulse className="h-4 w-4" aria-hidden />
               {t('help.legalCta')}

@@ -10,6 +10,8 @@ import { SCENE, sidesteps } from './sidesteps';
 export interface Climber extends Pick<Person, 'avatar_url' | 'altitude_m'> {
   id: string;
   name: string;
+  /** Το όνομα που έβαλε ο ίδιος, για το γράμμα στη θέση της φωτογραφίας. */
+  own: string | null;
   isMe: boolean;
 }
 
@@ -38,6 +40,7 @@ export function FriendsMountain({
   const points = climbers.map((c) => pointAt(mountain.key, c.altitude_m / heightM));
   const steps = sidesteps(
     points.map((p) => ({ x: (p.x / WIDTH) * width, y: (p.y / HEIGHT) * SCENE })),
+    width,
   );
   const me = climbers.find((c) => c.isMe);
   return (
@@ -58,7 +61,7 @@ export function FriendsMountain({
             className={cn('absolute -translate-x-1/2 -translate-y-1/2', c.isMe && 'z-10')}
           >
             <Avatar
-              name={c.name}
+              name={c.own}
               url={c.avatar_url}
               className={cn(
                 'h-9.5 w-9.5 shadow-md',
@@ -69,6 +72,8 @@ export function FriendsMountain({
         );
       })}
       </MountainScene>
+      {/* Λίγο έδαφος κάτω από τη θάλασσα: χωρά ολόκληρος και όποιος μόλις ξεκίνησε. */}
+      <div aria-hidden className="-mt-px h-7 bg-[hsl(var(--ridge-4))]" />
     </div>
   );
 }

@@ -164,7 +164,7 @@ export function ImportPage() {
         <p className="mt-1 text-sm text-muted-foreground">{t('import.subtitle')}</p>
       </header>
 
-      <section className="space-y-4 rounded-xl bg-card p-4">
+      <section className="space-y-4 rounded-xl bg-card p-4.5 shadow-elevated">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('import.source')}>
           {SOURCES.map((s) => (
             <button

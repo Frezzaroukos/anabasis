@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Trophy } from 'lucide-react';
 import { getRecentRecords, listActivities, listAllExercises } from '@/lib/db/queries';
 import { useAppSettings } from '@/hooks/useAppSettings';
-import { SectionTitle } from '@/components/ui/Section';
+import { MoreLink, SectionTitle } from '@/components/ui/Section';
 import { formatPRValue } from '@/lib/domain/prFormat';
 import { PRBodyNote } from '@/components/PRBodyNote';
 
@@ -30,12 +30,10 @@ export function RecentPRsCard() {
   const activityLabels = new Map(activities.map((a) => [a.key, a.label]));
 
   return (
-    <section className="rounded-xl bg-card p-4">
+    <section className="rounded-xl bg-card p-4.5 shadow-elevated">
       <SectionTitle
         action={
-          <Link to="/progress" className="text-xs text-muted-foreground hover:text-foreground tap:hit-area">
-            {t('dashboard.viewAll')} →
-          </Link>
+          <MoreLink to="/progress">{t('dashboard.viewAll')}</MoreLink>
         }
       >
         {t('history.recentPRs')}
@@ -60,14 +58,14 @@ export function RecentPRsCard() {
               >
                 <Trophy className="h-4 w-4 shrink-0 text-[hsl(var(--gold))]" aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{name}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="truncate font-medium">{name}</p>
+                  <p className="text-sm text-muted-foreground">
                     {t(`history.pr.${pr.type}`)}
                     {more > 0 && ` · ${t('history.moreRecords', { count: more })}`}
                   </p>
                   <PRBodyNote pr={pr} unit={unit} />
                 </div>
-                <p className="font-mono text-sm">
+                <p className="shrink-0 font-semibold tabular-nums">
                   {formatPRValue(pr, unit)}
                 </p>
               </Link>

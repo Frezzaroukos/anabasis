@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Dumbbell, Footprints, Bike, Waves, Activity as ActivityIcon } from 'lucide-react';
 import { listActivities, listCompletedWorkouts } from '@/lib/db/queries';
 import type { ActivityKind } from '@/lib/db/types';
-import { SectionTitle } from '@/components/ui/Section';
+import { MoreLink, SectionTitle } from '@/components/ui/Section';
 import { relativeDayLabel } from './relativeDay';
 import { formatNumber } from '@/lib/number';
 
@@ -38,7 +38,7 @@ export function RecentActivityCard() {
 
   if (workouts === undefined) {
     return (
-      <section className="rounded-xl bg-card p-4">
+      <section className="rounded-xl bg-card p-4.5 shadow-elevated">
         <div className="mb-4 h-4 w-24 animate-pulse rounded bg-muted/40" />
         <div className="space-y-px">
           <div className="h-13 animate-pulse rounded-lg bg-muted/30" />
@@ -49,18 +49,14 @@ export function RecentActivityCard() {
     );
   }
 
-  // Η πιο πρόσφατη ζωγραφίζεται μόνη της στο LastWorkoutCard. Εδώ οι προηγούμενες.
-  const recent = workouts.slice(1, 4);
+  const recent = workouts.slice(0, 3);
   if (recent.length === 0) return null;
 
   return (
-    <section className="rounded-xl bg-card p-4">
-      <div className="mb-1 flex items-baseline justify-between">
-        <SectionTitle>{t('dashboard.recentActivity')}</SectionTitle>
-        <Link to="/calendar" className="text-xs text-muted-foreground hover:text-foreground tap:hit-area">
-          {t('dashboard.viewAll')}
-        </Link>
-      </div>
+    <section className="rounded-xl bg-card p-4.5 shadow-elevated">
+      <SectionTitle action={<MoreLink to="/history">{t('dashboard.viewAll')}</MoreLink>}>
+        {t('dashboard.recentActivity')}
+      </SectionTitle>
       <ul className="divide-y divide-border/60">
         {recent.map((w) => {
           const Icon = iconFor(w.activity_kind);
@@ -78,10 +74,10 @@ export function RecentActivityCard() {
                   <Icon className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{label}</span>
-                  {meta && <span className="block text-xs text-muted-foreground tabular-nums">{meta}</span>}
+                  <span className="block truncate font-medium">{label}</span>
+                  {meta && <span className="block text-sm text-muted-foreground tabular-nums">{meta}</span>}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
                   {relativeDayLabel(w.started_at, t, locale)}
                 </span>
               </Link>
