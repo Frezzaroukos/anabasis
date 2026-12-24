@@ -395,7 +395,7 @@
     "export": "Export backup",
     "exportProfile": "Export my data",
     "exportAllProfiles": "Export everything on this device",
-    "exportAllProfilesHint": "This device also holds data from another account or an older profile. This file includes all of it.",
+    "exportAllProfilesHint": "This device also holds an older profile that was never in an account. This file includes it too.",
     "import": "Import backup",
     "exported": "Backup downloaded.",
     "imported": "Imported",

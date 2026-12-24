@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, FileSpreadsheet, ShieldCheck, Trash2, Wrench } from 'lucide-react';
 import {
+  exportableProfiles,
   exportAll,
   getCurrentProfileDataCounts,
   importAll,
-  listProfiles,
   previewImport,
   type ImportPreview,
 } from '@/lib/db/queries';
@@ -63,9 +63,12 @@ export function DataSettingsPage() {
     scheduled: 0,
   });
 
-  // Τοπικά προφίλ από παλιότερη έκδοση, ή δεδομένα λογαριασμού που αποσυνδέθηκε
-  // χωρίς να προλάβει να συγχρονίσει.
-  const hasOtherProfiles = useLiveQuery(async () => (await listProfiles()).length > 1, [], false);
+  // Τοπικά προφίλ από παλιότερη έκδοση.
+  const hasOtherProfiles = useLiveQuery(
+    async () => (await exportableProfiles()).length > 1,
+    [],
+    false,
+  );
 
   // Μόνο ο δικός του λογαριασμός: σε κοινόχρηστη συσκευή δεν φεύγουν σιωπηλά τα
   // δεδομένα κάποιου άλλου.

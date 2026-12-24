@@ -98,6 +98,33 @@ describe('είσοδος με κωδικό στο email', () => {
     // Δεν είχαν προλάβει να ανέβουν, άρα μένουν στην άκρη για τον πρώτο.
     expect(await localWorkouts(first.account.id)).toBe(1);
   });
+
+  it('ούτε με εξαγωγή όλης της συσκευής· ο πρώτος τα βρίσκει όταν ξαναμπεί', async () => {
+    const first = await signIn('first@example.com');
+    const workout = await queries.startWorkout('strength');
+    await queries.addSet({
+      workout_id: workout.id,
+      exercise_id: 'ex-1',
+      weight_kg: 62.5,
+      bodyweight_kg: null,
+      reps: 5,
+      hold_seconds: null,
+    });
+    localStorage.removeItem('anabasis.auth');
+
+    const second = await signIn('second@example.com');
+    const own = await queries.startWorkout('run');
+
+    expect(await queries.exportableProfiles()).toEqual([second.account.id]);
+    const { data } = JSON.parse(await queries.exportAll());
+    expect(data.users.map((row: { id: string }) => row.id)).toEqual([second.account.id]);
+    expect(data.workouts.map((row: { id: string }) => row.id)).toEqual([own.id]);
+    expect(data.sets).toEqual([]);
+
+    localStorage.removeItem('anabasis.auth');
+    await signIn('first@example.com');
+    expect(server.live(first.account.id, 'sets')).toMatchObject([{ weight_kg: 62.5 }]);
+  });
 });
 
 describe('είσοδος με Google', () => {

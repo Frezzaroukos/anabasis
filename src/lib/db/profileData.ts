@@ -18,7 +18,7 @@ import { mergeRows } from './uniqueMerge';
 type OwnedTable = Table<Record<string, unknown>, string>;
 
 /** Πίνακες χωρίς δικό τους `user_id`: ανήκουν μέσω του γονέα. */
-const CHILD_TABLES = {
+export const CHILD_TABLES = {
   sets: { parent: 'workouts', key: 'workout_id' },
   skill_steps: { parent: 'skills', key: 'skill_id' },
   program_days: { parent: 'programs', key: 'program_id' },

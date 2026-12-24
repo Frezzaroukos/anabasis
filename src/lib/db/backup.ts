@@ -7,13 +7,16 @@
  * στο `scope`, ώστε ούτε ο χρήστης ούτε το import να μπερδεύονται:
  *   - `exportProfile()` → ΜΟΝΟ το τρέχον προφίλ (η προεπιλογή του UI). Ό,τι
  *     δείχνει η σελίδα «Τα δεδομένα σου» είναι ακριβώς ό,τι φεύγει.
- *   - `exportAll()`     → ΟΛΑ τα προφίλ αυτής της συσκευής (πλήρης μετακόμιση).
+ *   - `exportAll()`     → και τα παλιά προφίλ της συσκευής που δεν έχουν λογαριασμό
+ *     (πλήρης μετακόμιση). Λογαριασμός άλλου δεν βγαίνει ποτέ.
  *
  * Το παλιό `exportAll` έβγαζε σιωπηλά ΚΑΙ τα άλλα προφίλ ενώ το UI έλεγε «your
  * data» — διαρροή ιδιωτικότητας σε κοινόχρηστη συσκευή (Codex audit §2).
  */
 import { requestFullPush } from '../sync/cursors';
+import { otherAccounts } from './accountProfiles';
 import { builtinEdits } from './builtins';
+import { CHILD_TABLES } from './profileData';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 import { USER_DATA_TABLES } from './queries';
@@ -27,16 +30,34 @@ export const BACKUP_VERSION = 3;
 
 export type BackupScope = 'profile' | 'device';
 
-/**
- * Πλήρες JSON backup — ΟΛΗ η τοπική βάση, ΟΛΑ τα προφίλ μαζί. Αυτό είναι το
- * μονοπάτι «αντίγραφο/μετακόμιση συσκευής»: αν έχεις πολλά προφίλ, φεύγουν όλα
- * μαζί σε ένα αρχείο. Το UI πρέπει να το περιγράφει ρητά ως τέτοιο.
- */
+/** Τα προφίλ που μπορεί να πάρει μαζί του όποιος είναι μπροστά στη συσκευή. */
+export async function exportableProfiles(): Promise<string[]> {
+  const others = otherAccounts(getCurrentUserId());
+  return (await db.users.toCollection().primaryKeys()).filter((id) => !others.has(id));
+}
+
+/** Σε κοινόχρηστη συσκευή μένουν γραμμές άλλου λογαριασμού που δεν πρόλαβαν να ανέβουν. */
+function withoutOthers(data: Record<string, AnyRow[]>): Record<string, AnyRow[]> {
+  const others = otherAccounts(getCurrentUserId());
+  if (others.size === 0) return data;
+  const isTheirs = (name: string, row: AnyRow) =>
+    others.has(String(name === 'users' ? row.id : row.user_id));
+  const kept = (name: string) => data[name]!.filter((row) => !isTheirs(name, row));
+  const theirIds = (name: string) =>
+    new Set(data[name]!.filter((row) => isTheirs(name, row)).map((row) => row.id));
+  const mine = Object.fromEntries(Object.keys(data).map((name) => [name, kept(name)]));
+  for (const [name, { parent, key }] of Object.entries(CHILD_TABLES)) {
+    const theirs = theirIds(parent);
+    mine[name] = mine[name]!.filter((row) => !theirs.has(row[key]));
+  }
+  return mine;
+}
+
+/** Όλα τα προφίλ της συσκευής σε ένα αρχείο, εκτός από λογαριασμούς άλλων. */
 export async function exportAll(): Promise<string> {
-  const tables = USER_DATA_TABLES();
-  const names = Object.keys(tables) as (keyof ReturnType<typeof USER_DATA_TABLES>)[];
-  const arrays = await Promise.all(names.map((n) => tables[n].toArray()));
-  const data = Object.fromEntries(names.map((n, i) => [n, arrays[i]]));
+  const tables = Object.entries(USER_DATA_TABLES() as unknown as Record<string, AnyTable>);
+  const rows = await Promise.all(tables.map(([, table]) => table.toArray()));
+  const data = withoutOthers(Object.fromEntries(tables.map(([name], i) => [name, rows[i]!])));
   return JSON.stringify(
     { format: 'anabasis-backup', version: BACKUP_VERSION, scope: 'device', exported_at: now(), data },
     null,
