@@ -33,6 +33,12 @@ async function changeController() {
   await settle();
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve));
+function type(text: string) {
+  document.body.innerHTML = '<textarea></textarea>';
+  const field = document.querySelector('textarea')!;
+  field.value = text;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
 
 beforeEach(() => {
   page = new AbortController();
@@ -72,7 +78,7 @@ describe('keepUpdated', () => {
 
   it.each([
     ['ανοιχτή προπόνηση', () => void (workoutOpen = true)],
-    ['γραμμένο κείμενο', () => void (document.body.innerHTML = '<textarea>Έλξεις 5x5</textarea>')],
+    ['γραμμένο κείμενο', () => type('Έλξεις 5x5')],
     ['ανοιχτό παράθυρο', () => void (document.body.innerHTML = '<div role="dialog"></div>')],
   ])('με %s περιμένει', async (_, occupy) => {
     await start({ controlled: true });
@@ -83,6 +89,18 @@ describe('keepUpdated', () => {
     // Ούτε όταν την πήρε μια άλλη καρτέλα.
     await changeController();
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['συμπληρωμένο από εμάς', () => void (document.body.innerHTML = '<input value="82">')],
+    ['που γράφτηκε και σβήστηκε', () => type('')],
+    ['που δεν είναι πια στη σελίδα', () => (type('82'), void (document.body.innerHTML = ''))],
+  ])('ένα πεδίο %s δεν την κρατά πίσω', async (_, fill) => {
+    await start({ controlled: true });
+    waiting = { postMessage: vi.fn() };
+    fill();
+    await turn('hidden');
+    expect(waiting.postMessage).toHaveBeenCalledOnce();
   });
 
   it('ξαναφορτώνει όταν αναλάβει η νέα έκδοση, όχι στην πρώτη εγκατάσταση', async () => {

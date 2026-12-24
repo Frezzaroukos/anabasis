@@ -1,8 +1,11 @@
+/** Όσα πεδία πείραξε ο ίδιος: ένα συμπληρωμένο από εμάς, όπως το τελευταίο βάρος, δεν είναι δικό του κείμενο. */
+const touched = new Set<HTMLInputElement>();
+
 /** Κάτι μισογραμμένο που θα χανόταν με ένα reload. */
 function hasDraft(): boolean {
+  for (const field of touched) if (!field.isConnected) touched.delete(field);
   if (document.querySelector('[role="dialog"]')) return true;
-  const fields = document.querySelectorAll<HTMLInputElement>('input, textarea');
-  return [...fields].some((field) => field.value !== '');
+  return [...touched].some((field) => field.value !== '');
 }
 
 /**
@@ -16,6 +19,7 @@ export async function keepUpdated(
   reload: () => void = () => window.location.reload(),
 ): Promise<void> {
   const { serviceWorker } = navigator;
+  document.addEventListener('input', ({ target }) => touched.add(target as HTMLInputElement));
   const isFree = async () => !hasDraft() && !(await isWorkoutOpen());
 
   // Ο πρώτος worker αναλαμβάνει μια σελίδα που είναι ήδη φρέσκια.

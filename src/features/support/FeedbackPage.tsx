@@ -73,7 +73,7 @@ export function FeedbackPage() {
           <legend className="mb-2 text-sm font-semibold text-foreground">
             {t('feedback.typeLabel')}
           </legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4">
             {TYPES.map((ty) => (
               <Chip key={ty} selected={type === ty} onClick={() => setType(ty)}>
                 {t(`feedback.types.${ty}`)}

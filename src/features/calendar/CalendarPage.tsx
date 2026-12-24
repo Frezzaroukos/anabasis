@@ -475,7 +475,7 @@ export function CalendarPage() {
             </p>
           )}
 
-          <div className="mt-4 grid auto-cols-fr gap-2.5 min-[22.5rem]:grid-flow-col">
+          <div className="mt-4 grid auto-cols-fr gap-2.5 min-[24rem]:grid-flow-col">
             {selected <= today && (
               <Button className="px-3" onClick={() => setAddOpen(true)}>
                 <Plus className="h-4.5 w-4.5" aria-hidden />
