@@ -17,7 +17,7 @@ last-write-wins. Ο `sync_seq` είναι server-assigned ΜΟΝΟ για το c
 - Auth: `Authorization: Bearer <token>` — opaque 256-bit random token (base64url).
   Στη βάση αποθηκεύεται ΜΟΝΟ το SHA-256 hash του.
 - Όλα τα σώματα JSON. Σφάλματα: `{ "error": "<code>", "message": "<ανθρώπινο>" }`
-  με σωστό HTTP status (400/401/402/403/409/423/429/500/502). Τα `code` είναι σταθερά:
+  με σωστό HTTP status (400/401/402/403/409/413/423/429/500/502/507). Τα `code` είναι σταθερά:
   ο client τα μεταφράζει, το `message` είναι για logs και για άγνωστους κωδικούς.
 - `402 plan_required`: ο λογαριασμός δεν έχει πρόσβαση (δες «Πρόσβαση»).
 - Timestamps: ISO-8601 UTC strings (όπως ήδη στο IndexedDB schema).
@@ -331,8 +331,20 @@ last-push/σειρά άφιξης**: νεότερο `updated_at` κερδίζε�
 `updated_at` μπροστά από το server-now κόβεται (bounded forward-skew clamp) ΚΑΙ
 στη σύγκριση ΚΑΙ στο αποθηκευμένο payload, ώστε ένα μελλοντικό-dated row να μη
 «κλειδώνει» τη νίκη για πάντα. Ο νικητής: bump `accounts.last_seq`, upsert στο
-sync_rows με νέο seq, `deleted` από το `payload.deleted_at`. Όριο: 5000
-rows/request (413). 200: `{ cursor: <νέο max seq>, reset_required: bool }`.
+sync_rows με νέο seq, `deleted` από το `payload.deleted_at`. Row που κόπηκε στο
+server-now και κατά τα άλλα είναι ίδιο με το αποθηκευμένο δεν αλλάζει τίποτα.
+200: `{ cursor: <νέο max seq>, reset_required: bool }`.
+
+Όλα ή τίποτα: με οποιοδήποτε σφάλμα δεν έχει γραφτεί κανένα row. Τα όρια:
+
+| Κωδικός | Πότε | Τι κάνει ο client |
+|---|---|---|
+| 413 `payload_too_large` | πάνω από 5000 rows ή 4 MB στο request | στέλνει μικρότερα |
+| 413 `row_too_large` | ένα row πάνω από 64 KB | αφήνει έξω αυτό το row |
+| 507 `quota_exceeded` | νέα rows πάνω από 100.000 ή 50 MB στον λογαριασμό | σταματά ώσπου να διαγραφούν δεδομένα |
+
+Αλλαγές και διαγραφές όσων υπάρχουν περνούν και από γεμάτο λογαριασμό, αρκεί να μη
+στέλνονται μαζί με νέα rows. Όσες μεγαλώνουν τα rows περνούν ως τα 55 MB.
 
 **gc_floor guard στο push** (αντιστοιχεί στο pull guard): το `cursor` είναι ο
 pull cursor της συσκευής. Αν `cursor > 0 && cursor < gc_floor`, ο server
@@ -350,7 +362,9 @@ floor. **Συμβατότητα:** `cursor` απόν (παλιός client) ⇒ �
 ### POST /api/sync/pull  (auth)
 Body: `{ cursor: <i64, 0 για φρέσκια συσκευή>, limit?: <=2000 default 1000 }`
 200: `{ changes: [ { tbl, rows: [...] } ], cursor: <max seq returned>, has_more: bool }`
-Rows με `seq > cursor` ORDER BY seq, LIMIT· μέσα σε μία read transaction.
+Rows με `seq > cursor` ORDER BY seq, LIMIT· μέσα σε μία read transaction. Η σελίδα
+κλείνει και στα 2 MB, άρα μπορεί να έχει λιγότερα rows από το `limit` (πάντα τουλάχιστον
+ένα, αν υπάρχει): τι μένει το λέει μόνο το `has_more`.
 Tombstones (deleted=1) επιστρέφονται κανονικά — ο client κάνει bulkPut το
 payload (που ήδη κουβαλά deleted_at).
 

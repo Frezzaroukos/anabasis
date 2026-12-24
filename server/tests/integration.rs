@@ -1558,6 +1558,189 @@ async fn push_rejects_new_rows_beyond_account_quota() {
     assert_eq!(status, StatusCode::OK, "deletes επιτρέπονται ακόμα στο cap");
 }
 
+/* ═══════════════ Όρια σε bytes ═══════════════ */
+
+async fn push_rows(app: &Router, token: &str, rows: Vec<Value>) -> (StatusCode, Value) {
+    let body = json!({ "changes": [{ "tbl": "goals", "rows": rows }] });
+    call(app, "POST", "/api/sync/push", Some(token), Some(body)).await
+}
+
+async fn pull_from(app: &Router, token: &str, cursor: i64) -> Value {
+    let body = json!({ "cursor": cursor, "limit": 2000 });
+    let (status, page) = call(app, "POST", "/api/sync/pull", Some(token), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    page
+}
+
+fn goal(user_id: &str, id: &str, title: &str, at: &str) -> Value {
+    json!({ "id": id, "user_id": user_id, "title": title, "updated_at": at, "deleted_at": null })
+}
+
+/// Αποθηκευμένα rows με ids `<prefix>0`, `<prefix>1`…, χωρίς να περάσουν από push.
+async fn store_rows(state: &AppState, user_id: &str, prefix: &str, count: i64, bytes: i64) {
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?3)
+         INSERT INTO sync_rows (account_id, tbl, row_id, payload, seq, server_updated_at)
+         SELECT ?1, 'goals', ?2 || i,
+                json_object('id', ?2 || i, 'user_id', ?1, 'title', printf('%.*c', ?4, 'x'),
+                            'updated_at', '2026-01-01T00:00:00.000Z', 'deleted_at', NULL),
+                (SELECT last_seq FROM accounts WHERE id = ?1) + i + 1, '2026-01-01T00:00:00Z'
+         FROM n",
+    )
+    .bind(user_id)
+    .bind(prefix)
+    .bind(count)
+    .bind(bytes)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE accounts SET last_seq = last_seq + ? WHERE id = ?")
+        .bind(count)
+        .bind(user_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_oversized_row_or_request_is_refused_whole() {
+    let (app, _state, _dir) = test_app(None).await;
+    let (token, user_id) = signed_in_user(&app).await;
+    let at = "2026-01-01T00:00:00.000Z";
+    let small = goal(&user_id, "small", "x", at);
+
+    let large = goal(&user_id, "large", &"x".repeat(65 * 1024), at);
+    let (status, body) = push_rows(&app, &token, vec![small.clone(), large]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["error"], "row_too_large");
+
+    let many = (0..80)
+        .map(|i| goal(&user_id, &format!("m{i}"), &"x".repeat(60_000), at))
+        .collect();
+    let (status, body) = push_rows(&app, &token, many).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        body["error"], "payload_too_large",
+        "αυτό περνά σε μικρότερα"
+    );
+    assert_eq!(pull_from(&app, &token, 0).await["changes"], json!([]));
+
+    let fits = goal(&user_id, "fits", &"x".repeat(63 * 1024), at);
+    let (status, _) = push_rows(&app, &token, vec![small, fits]).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn large_rows_come_down_in_pages_that_fit_in_memory() {
+    let (app, state, _dir) = test_app(None).await;
+    let (token, user_id) = signed_in_user(&app).await;
+    store_rows(&state, &user_id, "a", 100, 60_000).await;
+    // Από πριν υπάρξει όριο: μεγαλύτερο από μια σελίδα, άρα έρχεται μόνο του.
+    store_rows(&state, &user_id, "old", 1, 3_000_000).await;
+    store_rows(&state, &user_id, "b", 3, 10).await;
+
+    let mut seen = Vec::new();
+    let mut cursor = 0;
+    loop {
+        let page = pull_from(&app, &token, cursor).await;
+        let rows = page["changes"][0]["rows"].as_array().unwrap();
+        assert!(page.to_string().len() < 2_200_000 || rows.len() == 1);
+        seen.extend(rows.iter().map(|r| r["id"].as_str().unwrap().to_string()));
+        cursor = page["cursor"].as_i64().unwrap();
+        if page["has_more"] == false {
+            break;
+        }
+    }
+    let expected: Vec<String> = (0..100)
+        .map(|i| format!("a{i}"))
+        .chain(["old0", "b0", "b1", "b2"].map(String::from))
+        .collect();
+    assert_eq!(seen, expected, "όλα, μία φορά, με τη σειρά τους");
+    assert_eq!(cursor, 104);
+}
+
+#[tokio::test]
+async fn a_full_account_can_still_edit_and_delete() {
+    let (app, state, _dir) = test_app(None).await;
+    let (token, user_id) = signed_in_user(&app).await;
+    let mb = 1024 * 1024;
+    store_rows(&state, &user_id, "g", 837, 62_500).await;
+    let stored = async || -> i64 {
+        sqlx::query_scalar("SELECT SUM(octet_length(payload)) FROM sync_rows")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap()
+    };
+    assert!((49 * mb..50 * mb).contains(&stored().await));
+    let later = "2026-02-01T00:00:00.000Z";
+    let big = "x".repeat(63_000);
+
+    // Το πρώτο θα χωρούσε, τα δύο μαζί όχι: δεν γράφεται κανένα.
+    let new = |id: &str, title: &str| goal(&user_id, id, title, later);
+    let (status, body) = push_rows(&app, &token, vec![new("new1", "x"), new("new2", &big)]).await;
+    assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
+    assert_eq!(body["error"], "quota_exceeded");
+    let page = pull_from(&app, &token, 837).await;
+    assert_eq!(page["changes"], json!([]));
+
+    let edits = (0..60).map(|i| new(&format!("g{i}"), &big)).collect();
+    assert_eq!(push_rows(&app, &token, edits).await.0, StatusCode::OK);
+    store_rows(&state, &user_id, "more", 3, 62_500).await;
+    assert!(stored().await > 50 * mb);
+    let mut gone = new("g1", &big);
+    gone["updated_at"] = json!("2026-03-01T00:00:00.000Z");
+    gone["deleted_at"] = json!("2026-03-01T00:00:00.000Z");
+    assert_eq!(push_rows(&app, &token, vec![gone]).await.0, StatusCode::OK);
+    let (status, _) = push_rows(&app, &token, vec![new("new1", "x")]).await;
+    assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
+
+    // Πολλές μικρές γραμμές που μεγαλώνουν μετά δεν παρακάμπτουν το όριο.
+    store_rows(&state, &user_id, "tiny", 60, 1).await;
+    store_rows(&state, &user_id, "past", 60, 62_500).await;
+    let grown = (0..60).map(|i| new(&format!("tiny{i}"), &big)).collect();
+    let (status, _) = push_rows(&app, &token, grown).await;
+    assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
+    let smaller = (0..60).map(|i| new(&format!("past{i}"), "x")).collect();
+    assert_eq!(push_rows(&app, &token, smaller).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_full_size_push_keeps_order_and_counts_only_what_it_wrote() {
+    let (app, _state, _dir) = test_app(None).await;
+    let (token, user_id) = signed_in_user(&app).await;
+    let batch = |title: &str, at: &dyn Fn(usize) -> &'static str| {
+        (0..5000)
+            .map(|i| goal(&user_id, &format!("g{i}"), title, at(i)))
+            .collect::<Vec<_>>()
+    };
+    let (status, body) = push_rows(
+        &app,
+        &token,
+        batch("first", &|_| "2026-01-02T00:00:00.000Z"),
+    )
+    .await;
+    assert_eq!((status, &body["cursor"]), (StatusCode::OK, &json!(5000)));
+
+    // Μόνο τα ζυγά είναι νεότερα.
+    let halves = |i: usize| ["2026-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z"][i % 2];
+    let (_, body) = push_rows(&app, &token, batch("second", &halves)).await;
+    assert_eq!(body["cursor"], 7500);
+
+    let page = pull_from(&app, &token, 0).await;
+    let rows = page["changes"][0]["rows"].as_array().unwrap();
+    assert_eq!((rows.len(), &page["has_more"]), (2000, &json!(true)));
+    assert_eq!(
+        (&rows[0]["id"], &rows[0]["title"]),
+        (&json!("g1"), &json!("first"))
+    );
+    let page = pull_from(&app, &token, 5000).await;
+    let rows = page["changes"][0]["rows"].as_array().unwrap();
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row["id"], format!("g{}", i * 2));
+        assert_eq!(row["title"], "second");
+    }
+}
+
 /* ═══════════════ Tombstone GC (admin-gated) ═══════════════ */
 
 #[tokio::test]
@@ -2106,6 +2289,26 @@ async fn future_dated_push_is_clamped_so_later_edit_still_wins() {
         title, "correct later",
         "η μεταγενέστερη αλλαγή κέρδισε παρά το μικρότερο raw timestamp"
     );
+}
+
+/// Η συσκευή κρατά τη μελλοντική ώρα και ξαναστέλνει το ίδιο row σε κάθε συγχρονισμό.
+#[tokio::test]
+async fn a_fast_clock_resending_the_same_row_changes_nothing() {
+    let (app, _state, _dir) = test_app(None).await;
+    let (token, user_id) = signed_in_user(&app).await;
+    let ahead = "2999-01-01T00:00:00.000Z";
+    let sent = goal(&user_id, "g1", "tablet", ahead);
+    let (_, first) = push_rows(&app, &token, vec![sent.clone()]).await;
+    let before = pull_from(&app, &token, 0).await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+
+    let (status, again) = push_rows(&app, &token, vec![sent]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again["cursor"], first["cursor"]);
+    assert_eq!(pull_from(&app, &token, 0).await, before);
+
+    let (_, edited) = push_rows(&app, &token, vec![goal(&user_id, "g1", "edit", ahead)]).await;
+    assert_eq!(edited["cursor"], 2, "μια αληθινή αλλαγή γράφεται");
 }
 
 /// Passwordless accounts (Google/magic-link) add a password exactly once, then
