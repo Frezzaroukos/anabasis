@@ -110,3 +110,18 @@ describe('DataSettingsPage — άλλα προφίλ στη συσκευή', () 
     expect(button()).toBeNull();
   });
 });
+
+describe('DataSettingsPage — προεπισκόπηση εισαγωγής', () => {
+  it('λέει πόσα στοιχεία του αρχείου είναι χαλασμένα', async () => {
+    const at = '2026-12-01T10:00:00.000Z';
+    const exercises = [{ id: 'ok', name: 'Dip', updated_at: at }, { id: 'no-name', updated_at: at }];
+    const file = new File(
+      [JSON.stringify({ format: 'anabasis-backup', version: 3, data: { exercises } })],
+      'backup.json',
+    );
+    const { container } = renderPage();
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    expect(await screen.findByText('1 item is damaged and will be left out')).toBeTruthy();
+    expect(screen.getByText('1 new item will be added')).toBeTruthy();
+  });
+});
