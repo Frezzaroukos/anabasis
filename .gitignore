@@ -10,11 +10,7 @@ lerna-debug.log*
 # Build / deps
 node_modules
 dist
-dist-staging
-dist-pages
-dist-prev
-dist-bad
-dist-ssr
+dist-*
 releases
 .dist.new.*
 .dist.prev.*

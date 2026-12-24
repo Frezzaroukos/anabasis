@@ -75,7 +75,10 @@ async fn free_until_the_admin_says_otherwise() {
 
     // …ή αμέσως, και τότε δεν συνεχίζει κανείς χωρίς να πληρώσει.
     set_plan(&app, &admin, &user_id, json!({ "plan": "free" })).await;
-    assert_eq!(me(&app, &user).await["access"]["level"], "expired");
+    let ended = me(&app, &user).await;
+    assert_eq!(ended["access"]["level"], "expired");
+    assert_eq!(days_left(&ended["access"]["until"]), 0, "θυμάται πότε");
+    assert_eq!(ended["plan_source"], "admin", "δώρο ήταν, όχι δοκιμή");
     let (status, body) = call(&app, "GET", "/api/social/friends", Some(&user), None).await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{body}");
     let (_, again) = redeem(&app, &user, &code).await;

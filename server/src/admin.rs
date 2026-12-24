@@ -251,10 +251,14 @@ pub async fn set_plan(
         .await?
         .ok_or_else(AppError::not_found)?;
     let paid = Cover::paid(&plan, expires_at.as_deref());
-    let covered = paid.max(Cover::gift(gift_open, gift_until.as_deref()));
+    let had = Cover::gift(gift_open, gift_until.as_deref());
+    let covered = paid.max(had);
+    let ends = body.plan == "free";
 
     let gift = match body.plan.as_str() {
-        "free" => Cover::Nothing,
+        // Μένει το πότε τελείωσε: το βλέπουν και ο ίδιος και ο διαχειριστής.
+        "free" if had.is_live(now()) => Cover::Until(now()),
+        "free" => had,
         "pro" if body.indefinite == Some(true) => Cover::Forever,
         "pro" => match body.until.as_deref() {
             Some(day) => end_of_day(day)
@@ -280,11 +284,11 @@ pub async fn set_plan(
             ));
         }
     };
-    if matches!(gift, Cover::Until(_)) && subscription_renews(&mut tx, &id).await? {
+    if !ends && gift != Cover::Forever && subscription_renews(&mut tx, &id).await? {
         return Err(AppError::subscription_active());
     }
     set_gift(&mut tx, &id, gift).await?;
-    if gift == Cover::Nothing {
+    if ends {
         // Τελειώνουν και οι μέρες δώρου που είχαν μπει πάνω στη δοκιμή.
         sqlx::query("UPDATE accounts SET bonus_days = 0 WHERE id = ?")
             .bind(&id)

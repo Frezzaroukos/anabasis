@@ -155,7 +155,12 @@ export function device(width, height) {
 }
 
 /** Μαζεύει κάθε λάθος της σελίδας. `ignore`: μηνύματα που περιμένουμε. */
-export function collectErrors(page, ignore = () => false) {
+/** Firefox: η σελίδα άλλαξε πριν τελειώσει η γραμματοσειρά (NS_BINDING_ABORTED). */
+const isAbortedFont = (text) =>
+  text.includes('downloadable font: download failed') && text.includes('status=2152398850');
+
+export function collectErrors(page, ignored = () => false) {
+  const ignore = (text) => isAbortedFont(text) || ignored(text);
   const errors = [];
   page.on('console', async (message) => {
     if (message.type() !== 'error' || ignore(message.text())) return;

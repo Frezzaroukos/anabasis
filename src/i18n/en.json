@@ -1563,7 +1563,7 @@
     "copied": "Copied"
   },
   "legal": {
-    "updated": "Last updated: 23 December 2026",
+    "updated": "Last updated: 24 December 2026",
     "privacy": {
       "title": "Privacy Policy",
       "intro": "Anabasis keeps your training on your device, so it works without a connection, and a copy in your account, so every device you use shows the same log. There are no ads, no third-party analytics and no trackers. This policy explains what we process, why, and your rights under the GDPR.",
@@ -1582,7 +1582,7 @@
         },
         {
           "h": "Account and profile data",
-          "p": "We keep your active sessions (with the type of device), the language of the app and, only if you add them, a name, username, picture and a few words about you. We also keep your plan: trial, monthly, yearly or forever. They are needed for your account to work (our contract) and to stay secure (our legitimate interest)."
+          "p": "We keep your active sessions (with the type of device), the language of the app and, only if you add them, a name, username, picture and a few words about you. We also keep your plan: trial, monthly, yearly or forever. To stop people who try passwords that are not theirs, we keep for one day the network (IP) a code was requested from or a wrong attempt came from. They are needed for your account to work (our contract) and to stay secure (our legitimate interest)."
         },
         {
           "h": "Payments",
@@ -1590,7 +1590,7 @@
         },
         {
           "h": "Emails",
-          "p": "We only send the emails your account needs, through an email provider: sign-in codes, changes of email or password, one notice before your free days end, and withdrawal confirmations. Sign-in codes are stored as hashes and deleted within a day. We do not send marketing."
+          "p": "We only send the emails your account needs, through an email provider: sign-in codes, changes of email or password, checks that it is you, one notice before your free days end, and withdrawal confirmations. Sign-in codes are stored as hashes and deleted within a day. We do not send marketing."
         },
         {
           "h": "Profile and friends",
@@ -1602,7 +1602,7 @@
         },
         {
           "h": "How long we keep data",
-          "p": "We keep your account data for as long as the account exists, even if your plan has ended, so you can come back or export it. When you delete it, the server removes the account, sessions, synced data, profile, friendships, blocks and reports. Billing records and withdrawal statements stay for as long as accounting and tax law requires."
+          "p": "We keep your account data for as long as the account exists, even if your plan has ended, so you can come back or export it. When you delete it, the server removes the account, sessions, synced data, profile, friendships, blocks and reports. Only two things stay for one more year: when your free trial began and a fingerprint of your email that does not reveal the address, so that the trial is given once to each person. Backups lose everything within five weeks. Billing records and withdrawal statements stay for as long as accounting and tax law requires."
         },
         {
           "h": "Who we share data with",
