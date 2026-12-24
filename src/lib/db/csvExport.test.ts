@@ -28,6 +28,18 @@ describe('csvCell', () => {
     expect(csvCell('γραμμή\nνέα')).toBe('"γραμμή\nνέα"');
     expect(csvCell(null)).toBe('');
   });
+
+  it.each(['=1+1', '+30', "-2+3+cmd|' /C calc'!A0", '@SUM(A1)', '\t=1'])(
+    'κείμενο %j δεν γίνεται τύπος στο Excel',
+    (text) => {
+      expect(csvCell(text)).toBe(`'${text}`);
+    },
+  );
+
+  it('αριθμοί και συνηθισμένα ονόματα μένουν όπως είναι', () => {
+    expect(csvCell(-5)).toBe('-5');
+    expect(csvCell('Pull-up (weighted) +20')).toBe('Pull-up (weighted) +20');
+  });
 });
 
 describe('exportWorkoutsCsv', () => {
