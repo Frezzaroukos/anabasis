@@ -414,6 +414,105 @@ async fn a_closed_account_leaves_every_list_and_count() {
     assert_eq!(common::me(&app, &me.token).await["friend_requests"], 0);
 }
 
+/// `count` λογαριασμοί χωρίς κωδικό, με ids και ονόματα `crowd_1`, `crowd_2`…
+async fn crowd(state: &AppState, count: i64) {
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+         INSERT INTO accounts (id, email, password_hash, created_at, username)
+         SELECT 'crowd_' || i, 'crowd_' || i || '@example.com', '', '2026-01-01T00:00:00Z',
+                'crowd_' || i
+         FROM n",
+    )
+    .bind(count)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+}
+
+/// Σχέση ανάμεσα στον `id` και σε όλο το πλήθος: `received`, `sent` ή `accepted`.
+async fn join_crowd(state: &AppState, id: &str, kind: &str) {
+    sqlx::query(
+        "INSERT INTO friendships
+         SELECT CASE WHEN ?2 = 'sent' THEN ?1 ELSE id END,
+                CASE WHEN ?2 = 'sent' THEN id ELSE ?1 END,
+                CASE WHEN ?2 = 'accepted' THEN 'accepted' ELSE 'pending' END,
+                created_at, created_at
+         FROM accounts WHERE id LIKE 'crowd_%'",
+    )
+    .bind(id)
+    .bind(kind)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn nobody_is_buried_under_requests() {
+    let (app, state, _dir) = test_app(None).await;
+    let coach = climber(&app, "coach").await;
+    let late = climber(&app, "late").await;
+    crowd(&state, 299).await;
+    join_crowd(&state, &coach.id, "received").await;
+    let last = climber(&app, "last").await;
+    assert_eq!(last.ask(&app, "coach").await.1["status"], "pending");
+
+    let (status, body) = late.ask(&app, "coach").await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::CONFLICT, &json!("too_many_received"))
+    );
+    assert_eq!(last.ask(&app, "coach").await.1["status"], "pending");
+    assert_eq!(coach.people(&app).await.len(), 300, "τα βλέπει όλα");
+
+    // Γεμάτος, δέχεται, ζητά και καλεί κανονικά.
+    assert_eq!(coach.ask(&app, "crowd_1").await.1["status"], "accepted");
+    assert_eq!(coach.ask(&app, "late").await.1["status"], "pending");
+    friends(&app, &coach, &climber(&app, "guest").await).await;
+
+    // Όσα έστειλαν λογαριασμοί που έκλεισαν δεν πιάνουν θέση.
+    sqlx::query("DELETE FROM friendships WHERE requester_id = ?")
+        .bind(&coach.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let other = climber(&app, "other").await;
+    assert_eq!(other.ask(&app, "coach").await.1["status"], "pending");
+    assert_eq!(
+        late.ask(&app, "coach").await.1["error"],
+        "too_many_received"
+    );
+    sqlx::query("UPDATE accounts SET disabled = 1 WHERE id LIKE 'crowd_%'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(late.ask(&app, "coach").await.1["status"], "pending");
+}
+
+#[tokio::test]
+async fn nobody_sends_requests_without_end() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    crowd(&state, 199).await;
+    join_crowd(&state, &me.id, "sent").await;
+    let class: Vec<_> = [climber(&app, "one").await, climber(&app, "two").await].into();
+    assert_eq!(me.ask(&app, "one").await.1["status"], "pending");
+    assert_eq!(me.ask(&app, "two").await.1["error"], "too_many_sent");
+    me.remove(&app, &class[0]).await;
+    assert_eq!(me.ask(&app, "two").await.1["status"], "pending");
+}
+
+#[tokio::test]
+async fn a_very_long_list_still_shows_every_request() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    crowd(&state, 1200).await;
+    join_crowd(&state, &me.id, "accepted").await;
+    climber(&app, "newcomer").await.ask(&app, "me_").await;
+    let people = me.people(&app).await;
+    assert_eq!(people.len(), 1000);
+    assert_eq!(people[0], ("newcomer".into(), "in".into()));
+}
+
 // ── Αναζήτηση ───────────────────────────────────────────────────────────────────
 
 #[tokio::test]

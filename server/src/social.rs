@@ -34,6 +34,10 @@ const BIO_MAX_CHARS: usize = 160;
 const AVATAR_MAX_CHARS: usize = 120_000;
 const XP_MAX: i64 = 100_000_000;
 const MAX_LADDERS: usize = 20;
+// Ένα ολόκληρο γυμναστήριο μπορεί να ζητήσει τον ίδιο προπονητή, ή εκείνος να ζητήσει όλους.
+// Οι σύνδεσμοι πρόσκλησης κάνουν φίλους αμέσως και δεν μετρούν εδώ.
+const MAX_SENT_REQUESTS: i64 = 200;
+const MAX_RECEIVED_REQUESTS: i64 = 300;
 const MAX_STEPS: u8 = 30;
 
 /// Ό,τι δεν είναι εδώ πετιέται: κανένα αυθαίρετο κείμενο στα προφίλ των άλλων.
@@ -408,7 +412,8 @@ pub async fn publish_stats(
 
 // ── Φίλοι και αιτήματα ──────────────────────────────────────────────────────────
 
-/// Φίλοι μαζί με τα αιτήματα που εκκρεμούν· τα ξεχωρίζει το `friendship`.
+/// Φίλοι μαζί με τα αιτήματα που εκκρεμούν· τα ξεχωρίζει το `friendship`. Τα αιτήματα πρώτα,
+/// για να μην τα κόψει ποτέ το όριο: πρέπει να μπορεί να τα απορρίψει.
 pub async fn friends(
     State(state): State<AppState>,
     EntitledUser(user): EntitledUser,
@@ -416,7 +421,8 @@ pub async fn friends(
     let people = sqlx::query_as(person!(
         "AND a.id IN (SELECT addressee_id FROM friendships WHERE requester_id = ?1
                       UNION SELECT requester_id FROM friendships WHERE addressee_id = ?1)
-         ORDER BY altitude_m DESC, a.created_at"
+         ORDER BY f.status = 'accepted', altitude_m DESC, a.created_at
+         LIMIT 1000"
     ))
     .bind(&user.account_id)
     .bind(week_start())
@@ -498,6 +504,9 @@ async fn connect(
         _ if consent == Consent::Both => "accepted",
         _ => "pending",
     };
+    if existing.is_none() && status == "pending" {
+        room_for_request(&mut tx, from, to).await?;
+    }
     if existing.is_some() {
         sqlx::query(
             "UPDATE friendships SET status = ?3, updated_at = ?4
@@ -519,6 +528,38 @@ async fn connect(
     tx.commit().await?;
 
     Ok(Json(serde_json::json!({ "status": status })))
+}
+
+/// Μετρούν μόνο όσα φαίνονται στις λίστες, αλλιώς κάποιος θα έμενε γεμάτος από αιτήματα
+/// κλειστών λογαριασμών που δεν μπορεί να σβήσει.
+async fn room_for_request(
+    db: &mut sqlx::SqliteConnection,
+    from: &str,
+    to: &str,
+) -> Result<(), AppError> {
+    let (sent, received): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM friendships f JOIN accounts a ON a.id = f.addressee_id
+                 WHERE f.requester_id = ?1 AND f.status = 'pending' AND a.disabled = 0),
+                (SELECT COUNT(*) FROM friendships f JOIN accounts a ON a.id = f.requester_id
+                 WHERE f.addressee_id = ?2 AND f.status = 'pending' AND a.disabled = 0)",
+    )
+    .bind(from)
+    .bind(to)
+    .fetch_one(db)
+    .await?;
+    if sent >= MAX_SENT_REQUESTS {
+        return Err(AppError::conflict(
+            "too_many_sent",
+            "Έχεις πολλά αιτήματα που περιμένουν. Ακύρωσε κάποια ή στείλε τον σύνδεσμό σου.",
+        ));
+    }
+    if received >= MAX_RECEIVED_REQUESTS {
+        return Err(AppError::conflict(
+            "too_many_received",
+            "Αυτό το άτομο έχει πολλά αιτήματα που περιμένουν. Ζήτησε τον σύνδεσμό του.",
+        ));
+    }
+    Ok(())
 }
 
 pub async fn accept_request(
@@ -690,7 +731,7 @@ pub async fn blocked(
         "SELECT a.id AS account_id, a.username,
                 CASE WHEN a.username IS NULL THEN a.display_name END AS display_name
          FROM blocks b JOIN accounts a ON a.id = b.blocked_id
-         WHERE b.blocker_id = ? ORDER BY b.created_at DESC",
+         WHERE b.blocker_id = ? ORDER BY b.created_at DESC LIMIT 1000",
     )
     .bind(&user.account_id)
     .fetch_all(&state.pool)

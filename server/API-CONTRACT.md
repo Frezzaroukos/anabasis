@@ -303,9 +303,10 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
   κάθε νέα εικόνα.
 - `POST /api/social/stats` body `{ xp, week_xp, streak_days, longest_streak_days, badges,
   ladders }` → `{ altitude_m }`. 10 xp = 1 m. Άγνωστα σήματα και αδύνατα σκαλιά πετιούνται.
-- `GET /api/social/friends` → `[Person]`: φίλοι και εκκρεμή αιτήματα μαζί.
+- `GET /api/social/friends` → `[Person]`: πρώτα τα εκκρεμή αιτήματα, μετά οι φίλοι, έως 1000.
 - `POST /api/social/requests` body `{ username }` → `{ status: "pending"|"accepted" }`·
-  409 `already_friends`. `POST /requests/{id}/accept`. `POST /friends/{id}/remove`
+  409 `already_friends`, `too_many_sent` (200 δικά μου περιμένουν απάντηση),
+  `too_many_received` (300 περιμένουν τον άλλο). `POST /requests/{id}/accept`. `POST /friends/{id}/remove`
   (απόρριψη, ακύρωση, διαγραφή)· η διαγραφή φίλου αλλάζει και τον σύνδεσμο πρόσκλησής μου.
 - `GET /api/social/invite` → `{ token }`, ο σύνδεσμός μου (`/i/<token>`).
   `POST /invite/reset` → νέος, ο παλιός σβήνει. `GET /public/invite/{token}` (χωρίς auth) →
