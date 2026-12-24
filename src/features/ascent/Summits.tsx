@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { MOUNTAINS } from '@/lib/ascent';
 import { formatNumber } from '@/lib/number';
 import { cn } from '@/lib/utils';
-import { Ridges } from './MountainScene';
+import { Ridges } from './Ridges';
 
 /** Οι οκτώ κορυφές. Όσες έφτασε κάποιος έχουν φως, οι υπόλοιπες περιμένουν. */
 export function Summits({ altitudeM }: { altitudeM: number }) {

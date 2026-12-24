@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { parseWorkoutNotes } from '@/features/workout/parseWorkoutNotes';
 import type { QuickSet } from '@/features/workout/quickLog';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
+import { POINTS } from '@/lib/ascent';
 import { formatNumber } from '@/lib/number';
 import { COPY, type Language } from './copy';
 
@@ -27,6 +28,7 @@ export function NotesDemo({ language, typed }: { language: Language; typed?: str
     setText(typed);
   }, [typed]);
   const lines = parseWorkoutNotes(text, SEED_EXERCISES, 'kg');
+  const sets = lines.reduce((sum, line) => sum + line.sets.length, 0);
 
   return (
     <div className="notes">
@@ -68,6 +70,11 @@ export function NotesDemo({ language, typed }: { language: Language; typed?: str
             );
           })}
         </ul>
+        {sets > 0 && (
+          <p className="notes-climb">
+            {copy.climb(formatNumber((POINTS.workout + sets * POINTS.set) / 10))}
+          </p>
+        )}
       </section>
     </div>
   );

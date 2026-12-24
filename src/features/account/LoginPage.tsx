@@ -14,7 +14,7 @@ import { downloadMyData } from '@/lib/download';
 import { setOnboarded } from '@/lib/onboarding';
 import { setSafetyAck } from '@/lib/safety';
 import { AscentPanel } from '@/components/AscentPanel';
-import { Ridges } from '@/features/ascent/MountainScene';
+import { Ridges } from '@/features/ascent/Ridges';
 import { MOUNTAINS } from '@/lib/ascent';
 import { Wordmark } from '@/components/Logo';
 import { LanguageSwitch } from '@/components/LanguageSwitch';

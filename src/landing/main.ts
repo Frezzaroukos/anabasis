@@ -59,16 +59,46 @@ fetch('/api/billing/config')
     /* μένουν οι τιμές του HTML */
   });
 
-// Ο αναγνώστης σημειώσεων ξυπνά λίγο πριν φανεί, όχι στο άνοιγμα της σελίδας.
-const notes = document.querySelector('[data-notes]');
-if (notes) {
-  const near = new IntersectionObserver(
-    ([entry]) => {
-      if (!entry?.isIntersecting) return;
-      near.disconnect();
-      void import('./notes').then(({ wakeNotes }) => wakeNotes(notes, language));
-    },
-    { rootMargin: '400px' },
-  );
-  near.observe(notes);
+// Ό,τι απαντά στον επισκέπτη ξυπνά λίγο πριν φανεί, όχι στο άνοιγμα της σελίδας.
+const near = new IntersectionObserver(
+  (entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      near.unobserve(target);
+      void import('./islands').then(({ wake }) => wake(target as HTMLElement, language));
+    }
+  },
+  { rootMargin: '400px' },
+);
+for (const island of all('[data-island]')) near.observe(island);
+
+// ── Μέρα και νύχτα: η ίδια ρύθμιση με την εφαρμογή ──
+const root = document.documentElement;
+const time = document.querySelector<HTMLButtonElement>('[data-time]')!;
+const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')!;
+const bar = document.querySelector('meta[name="theme-color"]')!;
+
+function show(night: boolean): void {
+  root.classList.toggle('dark', night);
+  time.ariaLabel = night ? copy.nav.toDay : copy.nav.toNight;
+  time.title = time.ariaLabel;
+  bar.setAttribute('content', night ? '#0B0920' : '#A9B9EA');
+  icon.href = `/favicon-${night ? 'night' : 'day'}.svg?v=5`;
 }
+
+show(root.classList.contains('dark'));
+time.hidden = false;
+time.addEventListener('click', () => {
+  const night = !root.classList.contains('dark');
+  try {
+    localStorage.setItem('anabasis.theme', night ? 'dark' : 'light');
+  } catch {
+    /* ιδιωτική περιήγηση: αλλάζει μόνο για τώρα */
+  }
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (still || !document.startViewTransition) show(night);
+  else document.startViewTransition(() => show(night));
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ({ matches }) => {
+  if (!localStorage.getItem('anabasis.theme')) show(matches);
+});

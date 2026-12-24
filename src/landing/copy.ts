@@ -22,7 +22,14 @@ const en = {
   skip: 'Skip to content',
   home: 'Anabasis, home page',
   otherLanguage: { code: 'el', short: 'ΕΛ', name: 'Ελληνικά' },
-  nav: { label: 'Main', pricing: 'Pricing', questions: 'Questions', login: 'Log in' },
+  nav: {
+    label: 'Main',
+    pricing: 'Pricing',
+    questions: 'Questions',
+    login: 'Log in',
+    toNight: 'Dark theme',
+    toDay: 'Light theme',
+  },
   hero: {
     title: 'Every workout, one step.',
     lead: 'Anabasis is a training log for weighted calisthenics. Write down your sets and climb real mountains, from Lycabettus to Everest.',
@@ -30,6 +37,7 @@ const en = {
     ctaPlain: 'Create your account',
     note: 'No card. No app store.',
     scene: 'A staircase of 62 workouts on Psiloritis, 2456 m, as seen from Rethymno',
+    phone: 'The Today screen in Anabasis: 1008 m up Vesuvius, and the next workout',
   },
   skills: {
     title: 'Every skill is a ladder.',
@@ -55,6 +63,7 @@ const en = {
     empty: 'Write an exercise and its sets, for example “Dips 20kg 3x6”.',
     unknown: 'new exercise',
     unreadable: 'no sets found yet',
+    climb: (meters: string) => `This workout takes you ${meters} m higher.`,
   },
   screens: {
     title: ['Log the set.', 'See the rung.', 'Beat the record.'],
@@ -81,6 +90,13 @@ const en = {
     title: 'Eight mountains to climb.',
     lead: 'A workout gives you 10 metres, a set half a metre, a record 5. The skylines come from real elevation data.',
     names: ['Lycabettus', 'Vesuvius', 'Psiloritis', 'Olympus', 'Mont Blanc', 'Kilimanjaro', 'Aconcagua', 'Everest'],
+    question: 'How many workouts do you do in a week?',
+    year: 'In one year',
+    /** Τα ονόματα όπως μπαίνουν μέσα στην πρόταση. */
+    climbed: ['Lycabettus', 'Vesuvius', 'Psiloritis', 'Olympus', 'Mont Blanc', 'Kilimanjaro', 'Aconcagua', 'Everest'],
+    outcome: (done: string, left: string, next: string) =>
+      `You have climbed ${done}, with ${left} m left to reach ${next}.`,
+    assumption: (sets: number) => `Counted with ${sets} sets in each workout, without records or skill steps.`,
     friends: 'Bring your friends.',
     friendsText: 'One QR code and you are friends. You see how high each of you has climbed, never workouts or weights.',
   },
@@ -165,7 +181,14 @@ const el: Copy = {
   skip: 'Μετάβαση στο περιεχόμενο',
   home: 'Anabasis, αρχική σελίδα',
   otherLanguage: { code: 'en', short: 'EN', name: 'English' },
-  nav: { label: 'Κύριο μενού', pricing: 'Τιμές', questions: 'Ερωτήσεις', login: 'Σύνδεση' },
+  nav: {
+    label: 'Κύριο μενού',
+    pricing: 'Τιμές',
+    questions: 'Ερωτήσεις',
+    login: 'Σύνδεση',
+    toNight: 'Σκούρο θέμα',
+    toDay: 'Φωτεινό θέμα',
+  },
   hero: {
     title: 'Κάθε προπόνηση, ένα σκαλί.',
     lead: 'Το Anabasis είναι ημερολόγιο για weighted calisthenics. Γράφεις τα σετ σου και ανεβαίνεις αληθινά βουνά, από τον Λυκαβηττό ως το Έβερεστ.',
@@ -173,6 +196,7 @@ const el: Copy = {
     ctaPlain: 'Φτιάξε λογαριασμό',
     note: 'Χωρίς κάρτα. Χωρίς app store.',
     scene: 'Μια σκάλα από 62 προπονήσεις στον Ψηλορείτη, 2456 m, όπως φαίνεται από το Ρέθυμνο',
+    phone: 'Η οθόνη «Σήμερα» του Anabasis: 1008 m στον Βεζούβιο, και η επόμενη προπόνηση',
   },
   skills: {
     title: 'Κάθε skill είναι σκάλα.',
@@ -198,6 +222,7 @@ const el: Copy = {
     empty: 'Γράψε μια άσκηση και τα σετ της, για παράδειγμα «Βυθίσεις 20kg 3x6».',
     unknown: 'νέα άσκηση',
     unreadable: 'δεν βρέθηκαν σετ ακόμα',
+    climb: (meters) => `Αυτή η προπόνηση σε ανεβάζει ${meters} m.`,
   },
   screens: {
     title: ['Γράψε το σετ.', 'Δες το σκαλί.', 'Σπάσε το ρεκόρ.'],
@@ -224,6 +249,20 @@ const el: Copy = {
     title: 'Οκτώ βουνά να ανέβεις.',
     lead: 'Κάθε προπόνηση δίνει 10 μέτρα, κάθε σετ μισό, κάθε ρεκόρ 5. Οι κορυφογραμμές βγήκαν από πραγματικά υψόμετρα.',
     names: ['Λυκαβηττός', 'Βεζούβιος', 'Ψηλορείτης', 'Όλυμπος', 'Λευκό Όρος', 'Κιλιμάντζαρο', 'Ακονκάγκουα', 'Έβερεστ'],
+    question: 'Πόσες προπονήσεις κάνεις την εβδομάδα;',
+    year: 'Σε έναν χρόνο',
+    climbed: [
+      'τον Λυκαβηττό',
+      'τον Βεζούβιο',
+      'τον Ψηλορείτη',
+      'τον Όλυμπο',
+      'το Λευκό Όρος',
+      'το Κιλιμάντζαρο',
+      'την Ακονκάγκουα',
+      'το Έβερεστ',
+    ],
+    outcome: (done, left, next) => `Έχεις ανέβει ${done}, και σου λείπουν ${left} m για ${next}.`,
+    assumption: (sets) => `Μετρημένο με ${sets} σετ σε κάθε προπόνηση, χωρίς ρεκόρ και σκαλιά skill.`,
     friends: 'Φέρε και την παρέα σου.',
     friendsText: 'Ένα QR και είστε φίλοι. Βλέπετε πόσο ψηλά έχει ανέβει ο καθένας, ποτέ προπονήσεις ή κιλά.',
   },

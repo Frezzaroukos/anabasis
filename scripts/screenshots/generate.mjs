@@ -23,20 +23,31 @@ const DESKTOP = { width: 1280, height: 800, scale: 1.5 };
 /** Με τη σειρά που τις βλέπει κανείς στο README. */
 const HERO = [
   'public/screenshots/mobile-dashboard.png',
-  'src/landing/shots/log-en.webp',
-  'src/landing/shots/skill-en.webp',
-  'src/landing/shots/record-en.webp',
+  'src/landing/shots/log-en-day.webp',
+  'src/landing/shots/skill-en-day.webp',
+  'src/landing/shots/record-en-day.webp',
 ];
 
-const landing = (language) => [
-  { file: `src/landing/shots/log-${language}.webp`, path: '/workout/active', language, inProgress: true },
-  { file: `src/landing/shots/skill-${language}.webp`, path: FRONT_LEVER, language },
-  { file: `src/landing/shots/record-${language}.webp`, path: WEIGHTED_PULL_UPS, language },
-];
+/** Το landing έχει δύο γλώσσες και δύο θέματα, και οι εικόνες του πάνε μαζί. */
+const landing = ['en', 'el'].flatMap((language) =>
+  ['day', 'night'].flatMap((time) => {
+    const shot = (name, rest) => ({
+      file: `src/landing/shots/${name}-${language}-${time}.webp`,
+      language,
+      time,
+      ...rest,
+    });
+    return [
+      shot('home', { path: '/' }),
+      shot('log', { path: '/workout/active', inProgress: true }),
+      shot('skill', { path: FRONT_LEVER }),
+      shot('record', { path: WEIGHTED_PULL_UPS }),
+    ];
+  }),
+);
 
 const SHOTS = [
-  ...landing('en'),
-  ...landing('el'),
+  ...landing,
   { file: 'public/screenshots/mobile-dashboard.png', path: '/' },
   { file: 'public/screenshots/mobile-calendar.png', path: '/calendar' },
   { file: 'public/screenshots/mobile-skills.png', path: FRONT_LEVER },
@@ -60,7 +71,7 @@ function save(png, file) {
   console.log(file);
 }
 
-async function openContext(browser, { screen = PHONE, language = 'en', inProgress = false }) {
+async function openContext(browser, { screen = PHONE, language = 'en', time = 'day', inProgress = false }) {
   const context = await browser.newContext({
     viewport: { width: screen.width, height: screen.height },
     deviceScaleFactor: screen.scale,
@@ -78,6 +89,10 @@ async function openContext(browser, { screen = PHONE, language = 'en', inProgres
     rows: demoRows(now, { language, inProgress }),
     account: { username: 'niki', display_name: language === 'el' ? 'Νίκη' : 'Niki' },
   });
+  await context.addInitScript(
+    (theme) => localStorage.setItem('anabasis.theme', theme),
+    time === 'night' ? 'dark' : 'light',
+  );
   return context;
 }
 
@@ -109,7 +124,7 @@ async function linkPreview(browser, baseUrl) {
   // Ό,τι πατιέται δεν έχει θέση σε εικόνα, και το κείμενο το γράφει το chat από κάτω.
   await page.addStyleTag({
     content: `
-      .top nav, .hero .button, .hero .note, .hero .lead { display: none !important }
+      .top nav, .hero .button, .hero .note, .hero .lead, .rising { display: none !important }
       .top { background: none !important; backdrop-filter: none !important }
       .hero { height: 630px; padding-top: 104px !important }
       .hero .mountain { position: absolute; inset: auto 0 0; height: 440px }`,
@@ -142,7 +157,11 @@ let browsers = {};
 try {
   app = await serveApp(join(temp, 'dist'));
   browsers = { en: await launchBrowser('en'), el: await launchBrowser('el') };
-  await Promise.all(SHOTS.map((shot) => capture(browsers[shot.language ?? 'en'], app.url, shot)));
+  for (let i = 0; i < SHOTS.length; i += 6) {
+    await Promise.all(
+      SHOTS.slice(i, i + 6).map((shot) => capture(browsers[shot.language ?? 'en'], app.url, shot)),
+    );
+  }
   await linkPreview(browsers.en, app.url);
   readmeHero();
 } finally {

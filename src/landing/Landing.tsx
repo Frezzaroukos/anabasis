@@ -1,3 +1,4 @@
+import { Moon, Sun } from 'lucide-react';
 import greek from '@/assets/fonts/commissioner-greek.woff2';
 import latin from '@/assets/fonts/commissioner-latin.woff2';
 import { LeverFigure } from '@/components/LeverFigure';
@@ -8,12 +9,10 @@ import { COPY, FOUNDING_LIMIT, PRICES, type Copy, type Language } from './copy';
 import { Ladder } from './Ladder';
 import { HeroMountain, Mountains } from './Mountain';
 import { NotesDemo } from './NotesDemo';
+import { shot } from './shots';
 
 const SITE = 'https://anabasis.axonos.dev';
 const SOURCE = 'https://github.com/Frezzaroukos/anabasis';
-
-const shots = import.meta.glob<string>('./shots/*.webp', { eager: true, import: 'default' });
-const shot = (name: string, language: Language) => shots[`./shots/${name}-${language}.webp`];
 
 interface Props {
   language: Language;
@@ -31,19 +30,19 @@ export function Landing({ language }: { language: Language }) {
         </a>
         <Header copy={copy} />
         <main id="main">
-          <Hero copy={copy} />
+          <Hero language={language} copy={copy} />
           <Skills copy={copy} />
           <section className="band">
             <div className="wrap">
               <h2>{copy.notes.title}</h2>
               <p className="lead">{copy.notes.lead}</p>
-              <div data-notes>
+              <div data-island="notes">
                 <NotesDemo language={language} />
               </div>
             </div>
           </section>
           <Screens language={language} copy={copy} />
-          <Mountains copy={copy} />
+          <Mountains language={language} copy={copy} />
           <Facts copy={copy} />
           <Pricing language={language} copy={copy} />
           <Questions copy={copy} />
@@ -73,9 +72,9 @@ function Head({ language, copy }: Props) {
       <link rel="alternate" hrefLang="en" href={`${SITE}/en/`} />
       <link rel="alternate" hrefLang="el" href={`${SITE}/el/`} />
       <link rel="alternate" hrefLang="x-default" href={`${SITE}/`} />
-      <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" />
-      <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=4" />
-      <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" />
+      <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=5" />
+      <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=5" />
+      <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
       <meta name="apple-mobile-web-app-title" content="Anabasis" />
       <meta property="og:type" content="website" />
       <meta property="og:site_name" content="Anabasis" />
@@ -124,6 +123,11 @@ function Header({ copy }: { copy: Copy }) {
           <a href={`/${other.code}/`} hrefLang={other.code} lang={other.code} aria-label={`${other.short}, ${other.name}`}>
             {other.short}
           </a>
+          {/* Το δείχνει το main.ts: χωρίς JavaScript δεν θα έκανε τίποτα. */}
+          <button type="button" className="time" data-time hidden>
+            <Sun aria-hidden className="is-night" />
+            <Moon aria-hidden className="is-day" />
+          </button>
           <a className="button small" href="/login">
             {nav.login}
           </a>
@@ -142,7 +146,7 @@ function StartButton({ copy }: { copy: Copy }) {
   );
 }
 
-function Hero({ copy }: { copy: Copy }) {
+function Hero({ language, copy }: Props) {
   const { hero } = copy;
   return (
     <section className="hero">
@@ -152,7 +156,7 @@ function Hero({ copy }: { copy: Copy }) {
         <StartButton copy={copy} />
         <p className="note">{hero.note}</p>
       </div>
-      <HeroMountain copy={copy} />
+      <HeroMountain language={language} copy={copy} />
     </section>
   );
 }
@@ -183,14 +187,19 @@ function Screens({ language, copy }: Props) {
         {items.map((item, i) => (
           <li key={item.shot}>
             <h2>{title[i]}</h2>
-            <img
-              src={shot(item.shot, language)}
-              alt={item.alt}
-              width="780"
-              height="1688"
-              loading="lazy"
-              decoding="async"
-            />
+            {/* Ο browser κατεβάζει μόνο όποια φαίνεται. */}
+            {(['day', 'night'] as const).map((time) => (
+              <img
+                key={time}
+                className={`is-${time}`}
+                src={shot(item.shot, language, time)}
+                alt={item.alt}
+                width="780"
+                height="1688"
+                loading="lazy"
+                decoding="async"
+              />
+            ))}
             <p>{item.text}</p>
           </li>
         ))}
