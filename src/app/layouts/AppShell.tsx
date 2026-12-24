@@ -9,7 +9,7 @@ import { SyncNotice } from '@/components/layout/SyncNotice';
 import { TabBar } from '@/components/layout/TabBar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { hasOnboarded } from '@/lib/onboarding';
-import { SafetyNotice } from '@/features/legal/SafetyNotice';
+import { BodyConsentDialog } from '@/features/body/BodyConsentDialog';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
 import { useHistoryNav } from '@/hooks/useHistoryNav';
 import { isStillTraining } from '@/lib/domain/workoutSession';
@@ -117,7 +117,6 @@ export function AppShell() {
                   <OfflineBanner />
                   <SyncNotice />
                 </div>
-                {!showOnboarding && <SafetyNotice />}
                 {bootReady ? (
                   <ErrorBoundary key={pathname}>
                     <Suspense fallback={<PageFallback />}>
@@ -160,6 +159,7 @@ export function AppShell() {
           )}
           {/* Μέσα στην προπόνηση όλη η οθόνη είναι της καταγραφής. */}
           {!inWorkout && <TabBar />}
+          <BodyConsentDialog />
           {showOnboarding && bootReady && (
             <Suspense fallback={null}>
               <OnboardingOverlay onDone={() => setShowOnboarding(false)} />

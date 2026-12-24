@@ -19,7 +19,8 @@ vi.mock('@/lib/api/session', async (original) => ({
   useAccount: () => state.account,
 }));
 const refreshAccount = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/api/auth', () => ({ refreshAccount }));
+const agreeToTerms = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api/auth', () => ({ refreshAccount, agreeToTerms }));
 vi.mock('@/hooks/useActiveWorkout', () => ({ useActiveWorkout: () => state.active }));
 vi.mock('@/app/useSessionServices', () => ({ useSessionServices: () => {} }));
 vi.mock('@/app/routeAccess', async (original) => ({
@@ -98,6 +99,60 @@ describe('επισκέπτης', () => {
     open('/legal/terms');
     expect(await screen.findByText('η σελίδα')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Withdraw from contract here' })).toBeTruthy();
+  });
+});
+
+describe('πριν δεχτεί τους Όρους', () => {
+  const box = () => screen.findByRole<HTMLInputElement>('checkbox', { name: /16 or older/ });
+  beforeEach(() => {
+    agreeToTerms.mockReset().mockResolvedValue(undefined);
+    state.account = testAccount({ agreed_at: null });
+  });
+
+  it('βλέπει μόνο την ερώτηση, ατσεκάριστη, σε όποια σελίδα κι αν πάει', async () => {
+    open('/calendar');
+    expect((await box()).checked).toBe(false);
+    expect(screen.queryByText('η εφαρμογή')).toBeNull();
+    expect(screen.queryByText('η σελίδα')).toBeNull();
+  });
+
+  it('χωρίς το κουτί δεν προχωρά, με το κουτί το μαθαίνει ο server', async () => {
+    open('/');
+    const go = await screen.findByRole('button', { name: 'Continue' });
+    fireEvent.click(go);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(agreeToTerms).not.toHaveBeenCalled();
+
+    fireEvent.click(await box());
+    fireEvent.click(go);
+    await waitFor(() => expect(agreeToTerms).toHaveBeenCalledOnce());
+  });
+
+  it('αν ο server δεν απαντά, το λέει και τον αφήνει να ξαναδοκιμάσει', async () => {
+    agreeToTerms.mockRejectedValueOnce(new NetworkError('offline'));
+    open('/');
+    fireEvent.click(await box());
+    const go = screen.getByRole<HTMLButtonElement>('button', { name: 'Continue' });
+    fireEvent.click(go);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(go.disabled).toBe(false);
+  });
+
+  it.each(['/legal/terms', '/legal/privacy', '/settings/account'])('διαβάζει το %s', async (path) => {
+    open(path);
+    expect(await screen.findByText('η σελίδα')).toBeTruthy();
+  });
+
+  it('τελειώνει πρώτα την προπόνηση που έχει ανοιχτή', async () => {
+    state.active = { id: 'w', created_at: new Date().toISOString() };
+    open('/');
+    expect(await screen.findByText('η καταγραφή')).toBeTruthy();
+  });
+
+  it('σύνδεση που αποθηκεύτηκε πριν υπάρξει το πεδίο δεν κλειδώνει κανέναν έξω', () => {
+    state.account = testAccount();
+    open('/');
+    expect(screen.getByText('η εφαρμογή')).toBeTruthy();
   });
 });
 

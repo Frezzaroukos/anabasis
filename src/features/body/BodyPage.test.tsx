@@ -8,6 +8,8 @@ import { formatDay } from '@/lib/format';
 import { chooseAction } from '@/test/menu';
 import { renderAt } from '@/test/render';
 import { recordScreens } from '@/test/screens';
+import type { AppSettings } from '@/lib/db/types';
+import { BodyConsentDialog } from './BodyConsentDialog';
 import { BodyPage } from './BodyPage';
 
 const daysAgo = (n: number) => {
@@ -15,7 +17,16 @@ const daysAgo = (n: number) => {
   d.setDate(d.getDate() - n);
   return localDay(d);
 };
-const open = (path = '/body') => renderAt(path, <BodyPage />);
+const open = (path = '/body') =>
+  renderAt(
+    path,
+    <>
+      <BodyPage />
+      <BodyConsentDialog />
+    </>,
+  );
+const consent = (body_consent_at: string | null) =>
+  db.app_settings.put({ id: 'body-page', user_id: 'body-page', body_consent_at } as AppSettings);
 const field = (name: string) => screen.findByRole<HTMLInputElement>('textbox', { name });
 const date = () => screen.findByLabelText<HTMLInputElement>('Date');
 const card = (title: string) =>
@@ -24,6 +35,7 @@ const card = (title: string) =>
 beforeEach(async () => {
   setCurrentUserId('body-page');
   await db.body_metrics.clear();
+  await consent('2026-12-24T10:00:00.000Z');
   window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
 });
 
@@ -33,6 +45,43 @@ describe('πρώτη φορά', () => {
     expect(await screen.findByText(en.body.emptyHint)).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Log']);
     expect((await field('Weight (kg)')).value).toBe('');
+  });
+});
+
+describe('χωριστή συγκατάθεση', () => {
+  const ask = () => screen.findByRole('dialog', { name: en.bodyConsent.title });
+  const save = async (kg: string) => {
+    fireEvent.change(await field('Weight (kg)'), { target: { value: kg } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+  const agreedAt = async () => (await db.app_settings.get('body-page'))?.body_consent_at;
+
+  it('ρωτά πριν γραφτεί οτιδήποτε, και το «όχι» δεν αποθηκεύει', async () => {
+    await consent(null);
+    open();
+    await save('81');
+    const dialog = within(await ask());
+    expect(await db.body_metrics.count()).toBe(0);
+    fireEvent.click(dialog.getByRole('button', { name: en.bodyConsent.no }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await db.body_metrics.count()).toBe(0);
+    expect(await agreedAt()).toBeNull();
+    // Ό,τι έγραψε μένει στο πεδίο.
+    expect((await field('Weight (kg)')).value).toBe('81');
+  });
+
+  it('το «συμφωνώ» αποθηκεύει, γράφει πότε, και δεν ξαναρωτά', async () => {
+    await consent(null);
+    open();
+    await save('81');
+    fireEvent.click(within(await ask()).getByRole('button', { name: en.bodyConsent.yes }));
+    await waitFor(async () => expect((await getBodyMetric(localDay()))?.weight_kg).toBe(81));
+    expect(await agreedAt()).toMatch(/^\d{4}-\d\d-\d\dT/);
+
+    await screen.findByRole('button', { name: 'Save' }, { timeout: 3000 });
+    await save('82');
+    await waitFor(async () => expect((await getBodyMetric(localDay()))?.weight_kg).toBe(82));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

@@ -106,16 +106,13 @@ describe('πρώτο άνοιγμα', () => {
     vi.unstubAllGlobals();
   });
 
-  it('νέος λογαριασμός: στήσιμο με τη σημείωση ασφάλειας μέσα του, και μετά η εφαρμογή', async () => {
+  it('νέος λογαριασμός: στήσιμο, και μετά η εφαρμογή', async () => {
     renderShell(true);
     const start = await screen.findByRole('button', { name: en.onboarding.start });
-    expect(screen.queryByText(en.legal.safety.banner)).toBeNull();
 
     fireEvent.click(start);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(hasOnboarded()).toBe(true);
-    // Τη δέχτηκε μόλις τώρα: δεν την ξαναβλέπει ως ειδοποίηση.
-    expect(screen.queryByText(en.legal.safety.banner)).toBeNull();
     expect(screen.getByText('Database-backed page')).toBeTruthy();
   });
 

@@ -1,10 +1,7 @@
-import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, ShieldCheck } from 'lucide-react';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { Button } from '@/components/ui/button';
-import { hasSafetyAck, setSafetyAck } from '@/lib/safety';
 
 /** Τα νομικά/ασφάλειας έγγραφα που εκθέτουμε ως σελίδες. */
 const DOCS = ['privacy', 'terms', 'refund', 'safety'] as const;
@@ -18,13 +15,11 @@ interface Section {
 /**
  * ΕΝΑ route (`/legal/:doc`) για Privacy / Terms / Refund / Safety. Το περιεχόμενο ζει
  * στο i18n (`legal.<doc>`, EN/EL) ώστε να είναι μεταφρασμένο και να μη
- * σκορπιστεί σε markup. Το Safety έχει επιπλέον κουμπί αποδοχής που σφραγίζει
- * το ack τοπικά — ίδιο bit με το onboarding, ώστε το banner να σωπάσει.
+ * σκορπιστεί σε markup.
  */
 export function LegalPage() {
   const { t } = useTranslation();
   const { doc } = useParams<{ doc: string }>();
-  const [acked, setAcked] = useState(hasSafetyAck);
 
   if (!doc || !DOCS.includes(doc as Doc)) {
     return <Navigate to="/legal/privacy" replace />;
@@ -34,11 +29,6 @@ export function LegalPage() {
   // returnObjects: το κάθε έγγραφο = λίστα από {h, p}. Αν λείπει, [].
   const sections = t(`legal.${kind}.sections`, { returnObjects: true }) as Section[];
   const list = Array.isArray(sections) ? sections : [];
-
-  const acceptSafety = () => {
-    setSafetyAck();
-    setAcked(true);
-  };
 
   return (
     <div className="space-y-6">
@@ -66,22 +56,6 @@ export function LegalPage() {
         <Button asChild size="lg" className="w-full">
           <Link to="/withdraw">{t('withdraw.link')}</Link>
         </Button>
-      )}
-
-      {kind === 'safety' && (
-        <Card className="text-center">
-          {acked ? (
-            <p className="inline-flex items-center justify-center gap-2 text-sm text-primary">
-              <ShieldCheck className="h-4 w-4" />
-              {t('legal.safety.acked')}
-            </p>
-          ) : (
-            <Button size="lg" className="w-full" onClick={acceptSafety}>
-              <Check className="h-5 w-5" />
-              {t('legal.safety.accept')}
-            </Button>
-          )}
-        </Card>
       )}
     </div>
   );

@@ -1485,6 +1485,8 @@
         "date": "December 2026",
         "title": "Simpler logging, day and night",
         "items": [
+          "Before starting, everyone confirms they are 16 or older and accepts the terms. Once.",
+          "Weight and body measurements are stored only if you agree, and you can delete them all from Settings → Data & backups.",
           "Exercises with weights ask for kilos and reps. For exercises with your body, reps are enough, and you add weight whenever you want.",
           "A drop set always belongs to the set you just did, in the same exercise.",
           "When you correct an old workout, its exercises stay in order. And every exercise shows its whole history, however old.",
@@ -1592,7 +1594,7 @@
         },
         {
           "h": "In your account",
-          "p": "Anabasis needs an account. We store your email, a hash of your password if you set one (never the password itself), and your training data on a server we run, so nothing is lost with a device. If you log in with Google, Google tells us your email address and that it is verified. We need this to give you the service you signed up for. Body measurements and notes can say something about your health: you choose what to write, and you can delete it at any time."
+          "p": "Anabasis needs an account. We store your email, a hash of your password if you set one (never the password itself), and your training data on a server we run, so nothing is lost with a device. If you log in with Google, Google tells us your email address and that it is verified. We need this to give you the service you signed up for. Weight and body measurements can say something about your health: we keep them only if you agree separately, the first time you go to enter them. You take that back in Settings → Data & backups, and then they are deleted. In notes, you choose what to write."
         },
         {
           "h": "Account and profile data",
@@ -1628,7 +1630,7 @@
         },
         {
           "h": "16 and over",
-          "p": "Anabasis is for people aged 16 and over, and you confirm that when you sign up. If we learn that an account belongs to someone younger, we delete it. If you are a parent and believe your child has made an account, write to us."
+          "p": "Anabasis is for people aged 16 and over, and you confirm that before you start. We keep when you did. If we learn that an account belongs to someone younger, we delete it. If you are a parent and believe your child has made an account, write to us."
         }
       ]
     },
@@ -1693,11 +1695,6 @@
     "safety": {
       "title": "Safety notice",
       "intro": "Anabasis is a training log, not medical or coaching advice. Strength training carries risk. Train sensibly and at your own risk.",
-      "banner": "Anabasis is a training log, not medical or coaching advice. Warm up, progress gradually, and stop if something hurts. You train at your own risk.",
-      "readMore": "Read the safety notice",
-      "gotIt": "Got it",
-      "accept": "I understand and accept",
-      "acked": "Safety notice acknowledged",
       "sections": [
         {
           "h": "Not medical advice",
@@ -1759,7 +1756,7 @@
     "or": "or",
     "useCode": "Email me a code instead",
     "usePassword": "Use a password instead",
-    "consent": "By continuing you confirm that you are at least 16, accept the <terms>terms of use</terms> and the <privacy>privacy policy</privacy>, and have read the <safety>safety note</safety>.",
+    "consent": "<terms>Terms of use</terms> · <privacy>Privacy policy</privacy> · <safety>Safety note</safety>",
     "sendCode": "Email me a code",
     "codeTitle": "Check your email",
     "codeSent": "We sent a 6-digit code to <b>{{email}}</b>. It works for 10 minutes.",
@@ -1836,7 +1833,8 @@
     "invalid_days": "The days must be from 1 to 3650.",
     "proof_required": "Enter the code we send to your email.",
     "too_many_sent": "You have many requests waiting. Cancel some, or send your link.",
-    "too_many_received": "This person has many requests waiting. Ask for their link."
+    "too_many_received": "This person has many requests waiting. Ask for their link.",
+    "invalid_terms": "This version of the terms was not recognised. Reload the page and try again."
   },
   "plans": {
     "heading": {
@@ -2045,8 +2043,7 @@
     "starter": "Program to start with",
     "blank": "No program",
     "blankDesc": "Start empty and log whatever you train.",
-    "safety": "Anabasis is a training log, not medical advice. Warm up, add weight in small steps and stop if something hurts. If you have a health condition, talk to a professional first. <safety>Read the safety notice</safety>",
-    "start": "I understand, start"
+    "start": "Start"
   },
   "resetPassword": {
     "title": "Choose a new password",
@@ -2303,5 +2300,25 @@
       "join": "Continue with an account"
     },
     "accessRenews": "They pay for a subscription that renews. Give “Until I stop it”, which cancels it, or wait for it to end."
+  },
+  "agree": {
+    "title": "Before you start",
+    "safety": "Anabasis is a training log, not medical advice. Warm up, add weight in small steps and stop if something hurts. If you have a health condition, talk to a professional first. <safety>Read the safety notice</safety>",
+    "check": "I am 16 or older and I accept the <terms>terms of use</terms>.",
+    "privacy": "What we keep, and why, is in the <privacy>privacy policy</privacy>.",
+    "needed": "Tick the box to continue.",
+    "go": "Continue",
+    "account": "Log out or delete the account"
+  },
+  "bodyConsent": {
+    "title": "Weight and body measurements",
+    "why": "They say something about your body and health, so we ask separately. We will keep them in your account for your own charts and records. Your friends do not see them. You can change this at any time in Settings → Data & backups.",
+    "yes": "I agree",
+    "no": "Not now",
+    "since": "On {{date}} you agreed that we keep them in your account.",
+    "never": "We do not keep them. We will ask when you go to enter them.",
+    "stop": "Stop and delete them",
+    "stopTitle": "Delete weight and measurements?",
+    "stopWhy": "They go from all your devices and from the server. Your workouts stay, without the total load that includes your body."
   }
 }

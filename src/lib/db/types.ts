@@ -546,6 +546,8 @@ export interface AppSettings {
   coach_enabled: boolean;
   /** Σκαλιά skill για τα οποία απάντησε «όχι ακόμα» (βλ. stepEvidence.ts). */
   steps_not_yet?: UUID[];
+  /** Πότε συμφώνησε να κρατάμε βάρος και μετρήσεις σώματος. Κενό = δεν τα αποθηκεύουμε. */
+  body_consent_at?: ISOTimestamp | null;
   created_at: ISOTimestamp;
   updated_at: ISOTimestamp;
 }

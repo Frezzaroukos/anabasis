@@ -319,3 +319,39 @@ describe('import policy — version gate, LWW, preview', () => {
     expect(p.message).toBe('backupTooNew');
   });
 });
+
+describe('επαναφορά χωρίς συγκατάθεση για βάρος', () => {
+  const rows = {
+    exercises: [{ id: 'nb-ex', user_id: 'x', name: 'Pull-ups', is_bodyweight: true }],
+    workouts: [{ id: 'nb-w', user_id: 'x', started_at: '2026-12-01T10:00:00.000Z' }],
+    sets: [
+      { id: 'nb-s', workout_id: 'nb-w', exercise_id: 'nb-ex', set_number: 1, weight_kg: 20, reps: 5, bodyweight_kg: 80 },
+    ],
+    body_metrics: [{ id: 'nb-m', user_id: 'x', date: '2026-12-01', weight_kg: 80 }],
+  };
+  const stamp = { created_at: '2026-12-01T10:00:00.000Z', updated_at: '2026-12-01T10:00:00.000Z' };
+  const file = JSON.stringify({
+    format: 'anabasis-backup',
+    version: 1,
+    data: Object.fromEntries(
+      Object.entries(rows).map(([name, list]) => [name, list.map((row) => ({ ...stamp, ...row }))]),
+    ),
+  });
+
+  beforeEach(async () => {
+    setCurrentUserId('no-body');
+    await Promise.all([db.sets.delete('nb-s'), db.body_metrics.delete('nb-m'), db.workouts.delete('nb-w')]);
+  });
+
+  it('περνούν οι προπονήσεις, όχι το σώμα', async () => {
+    expect((await importAll(file, { withoutBody: true })).ok).toBe(true);
+    expect(await db.sets.get('nb-s')).toMatchObject({ weight_kg: 20, reps: 5, bodyweight_kg: null });
+    expect(await db.body_metrics.get('nb-m')).toBeUndefined();
+  });
+
+  it('με συγκατάθεση περνούν όλα', async () => {
+    expect((await importAll(file)).ok).toBe(true);
+    expect((await db.sets.get('nb-s'))?.bodyweight_kg).toBe(80);
+    expect((await db.body_metrics.get('nb-m'))?.weight_kg).toBe(80);
+  });
+});

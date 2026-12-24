@@ -2,7 +2,12 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAppBootReady } from '@/app/BootContext';
 import { PageFallback } from '@/app/PageFallback';
-import { isInstalledApp, isPublicPath, opensWithoutPlan } from '@/app/routeAccess';
+import {
+  isInstalledApp,
+  isPublicPath,
+  opensBeforeAgreeing,
+  opensWithoutPlan,
+} from '@/app/routeAccess';
 import { useSessionServices } from '@/app/useSessionServices';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
 import { landingPath } from '@/i18n';
@@ -11,9 +16,11 @@ import type { Workout } from '@/lib/db/types';
 import { isStillTraining } from '@/lib/domain/workoutSession';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/toast';
+import { BodyConsentDialog } from '@/features/body/BodyConsentDialog';
 import { AppShell } from './AppShell';
 import { PublicShell } from './PublicShell';
 
+const AgreePage = lazy(() => import('./AgreePage').then((m) => ({ default: m.AgreePage })));
 const PlansPage = lazy(() =>
   import('@/features/account/PlansPage').then((m) => ({ default: m.PlansPage })),
 );
@@ -27,8 +34,8 @@ const ActiveWorkoutView = lazy(() =>
 );
 
 /**
- * Ένα σημείο που αποφασίζει: επισκέπτης, συνδεδεμένος με πρόσβαση, χωρίς πρόσβαση, ή
- * τόσο καιρό χωρίς δίκτυο που πρέπει να ξαναρωτήσουμε. Τον πραγματικό έλεγχο τον κάνει ο server·
+ * Ένα σημείο που αποφασίζει: επισκέπτης, νέος που δεν έχει δεχτεί τους Όρους, συνδεδεμένος με
+ * πρόσβαση, χωρίς πρόσβαση, ή τόσο καιρό χωρίς δίκτυο που πρέπει να ξαναρωτήσουμε. Τον πραγματικό έλεγχο τον κάνει ο server·
  * εδώ διαλέγουμε μόνο τι θα δει ο χρήστης.
  */
 export function RootLayout() {
@@ -56,6 +63,14 @@ export function RootLayout() {
     if (pathname === '/' && !isInstalledApp()) return <ToLanding />;
     const next = pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + search)}`;
     return <Navigate to={`/login${next}`} replace />;
+  }
+  // Το κενό το λέει μόνο ο server: από παλιά αποθηκευμένη σύνδεση το πεδίο λείπει.
+  if (account.agreed_at === null) {
+    return (
+      <NoAccess open={opensBeforeAgreeing(pathname)} ready={ready}>
+        <AgreePage />
+      </NoAccess>
+    );
   }
   const access = accessState(account);
   if (access === 'yes') return <AppShell />;
@@ -96,7 +111,7 @@ function NoAccess({ open, ready, children }: NoAccessProps) {
       </PublicShell>
     );
   }
-  // Όποιος έχει μπάρα στα χέρια του τελειώνει την προπόνηση και πληρώνει μετά.
+  // Όποιος έχει μπάρα στα χέρια του τελειώνει πρώτα την προπόνηση.
   if (active && isStillTraining(active)) return <LastWorkout workout={active} />;
   return <PublicShell>{children}</PublicShell>;
 }
@@ -111,6 +126,7 @@ function LastWorkout({ workout }: { workout: Workout }) {
             <ActiveWorkoutView workout={workout} />
           </Suspense>
         </ErrorBoundary>
+        <BodyConsentDialog />
       </main>
     </ToastProvider>
   );

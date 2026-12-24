@@ -12,6 +12,7 @@ import { lengthUnitFor, parseWeightToKg } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { MeasurementsForm } from './BodyMeasurements';
 import { emptyMeasurements, MEASUREMENT_FIELDS } from './bodyMeasurements';
+import { askBodyConsent } from './bodyConsent';
 import { formatDisplayWeight, parseDisplayWeight } from './weightEntry';
 import { WeightStepper } from './WeightStepper';
 
@@ -62,6 +63,7 @@ export function LogBody({
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    if (!(await askBodyConsent())) return;
     const shown = parseDisplayWeight(weight);
     await saveBodyMetric(day, {
       weight_kg: shown != null ? parseWeightToKg(shown, unit) : null,

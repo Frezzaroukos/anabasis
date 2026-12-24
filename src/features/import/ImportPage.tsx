@@ -16,6 +16,7 @@ import { Chip } from '@/components/ui/chip';
 import { Textarea } from '@/components/ui/input';
 import { formatDay } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { askBodyConsent } from '@/features/body/bodyConsent';
 
 /**
  * Εισαγωγή ιστορικών δεδομένων από τρίτες πηγές. Όλες οι πηγές είναι messy
@@ -144,6 +145,7 @@ export function ImportPage() {
     setBusy(true);
     try {
       if (isDaily && daily) {
+        if (!(await askBodyConsent())) return;
         const res = await importBodyMetrics(
           dailyImportable.map((r) => ({ date: r.date, patch: r.patch })),
         );

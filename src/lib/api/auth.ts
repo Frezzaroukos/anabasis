@@ -24,6 +24,7 @@ import { getCurrentUserId, initSession, setCurrentUserId } from '../db/session';
 import { countPendingChanges, flushUnsynced, fullResync } from '../sync';
 import { resetCursors } from '../sync/cursors';
 import { clearPersonalStorage } from '../personalStorage';
+import { TERMS_DATE } from '../terms';
 import type { Account, Proof, SignInResponse } from './types';
 
 /**
@@ -170,6 +171,10 @@ export async function refreshAccount(): Promise<Account> {
   // Αν όσο ρωτούσαμε έγινε έξοδος ή άλλη είσοδος, η απάντηση αφορά τον προηγούμενο.
   if (readStoredAuth()?.token === token) updateStoredAccount(account);
   return account;
+}
+
+export async function agreeToTerms(): Promise<void> {
+  updateStoredAccount(await api.agree(TERMS_DATE));
 }
 
 export async function redeemCode(code: string): Promise<Account> {

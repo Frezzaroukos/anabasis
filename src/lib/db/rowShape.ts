@@ -86,7 +86,7 @@ export const SHAPES: Record<string, Shape> = {
   app_settings: {
     text: 'user_id',
     'number?': 'default_rest_timer_seconds',
-    'text?': 'reminder_time theme',
+    'text?': 'reminder_time theme body_consent_at',
     'unit?': 'weight_unit',
     'numbers?': 'reminder_days',
     'texts?': 'steps_not_yet',

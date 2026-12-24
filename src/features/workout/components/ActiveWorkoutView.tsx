@@ -50,6 +50,7 @@ import { subjectsWithRecord } from '@/lib/domain/prBaseline';
 import { FeelPicker } from '@/components/FeelPicker';
 import { POINTS, toMeters } from '@/lib/ascent';
 import { formatNumber } from '@/lib/number';
+import { askBodyConsent } from '@/features/body/bodyConsent';
 
 
 function pendingKey(workoutId: string): string {
@@ -257,9 +258,9 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
     );
   }, [bodyweightOpen, bodyweightKg, unit]);
 
-  const onSaveBodyweight = () => {
+  const onSaveBodyweight = async () => {
     const value = Number(bodyweightInput.replace(',', '.'));
-    if (!Number.isFinite(value) || value <= 0) return;
+    if (!Number.isFinite(value) || value <= 0 || !(await askBodyConsent())) return;
     void saveBodyMetric(localDay(new Date(workout.started_at)), {
       weight_kg: parseWeightToKg(value, unit),
     });
@@ -594,7 +595,7 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
               className="font-mono tabular-nums"
             />
           </Field>
-          <Button className="w-full" onClick={onSaveBodyweight}>
+          <Button className="w-full" onClick={() => void onSaveBodyweight()}>
             {t('common.save')}
           </Button>
         </div>

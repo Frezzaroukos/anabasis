@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { AscentPanel } from '@/components/AscentPanel';
 import { Wordmark } from '@/components/Logo';
 import { Button } from '@/components/ui/button';
@@ -9,7 +8,6 @@ import { createProgramFromTemplate, updateSettings } from '@/lib/db/queries';
 import type { WeightUnit } from '@/lib/db/types';
 import { setOnboarded } from '@/lib/onboarding';
 import { PROGRAM_TEMPLATES } from '@/lib/programTemplates';
-import { setSafetyAck } from '@/lib/safety';
 import { cn } from '@/lib/utils';
 
 const STARTERS = ['calisthenics-foundations', 'upper-lower', 'full-body-5x5']
@@ -49,7 +47,6 @@ export function OnboardingOverlay({ onDone }: { onDone: () => void }) {
       console.warn('[onboarding]', err);
     }
     setOnboarded();
-    setSafetyAck();
     onDone();
   };
 
@@ -102,21 +99,9 @@ export function OnboardingOverlay({ onDone }: { onDone: () => void }) {
           </div>
         </fieldset>
 
-        <div className="space-y-4">
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            <Trans
-              i18nKey="onboarding.safety"
-              components={{
-                safety: (
-                  <Link to="/legal/safety" target="_blank" className="underline underline-offset-2" />
-                ),
-              }}
-            />
-          </p>
-          <Button size="lg" className="w-full" loading={busy} onClick={() => void start()}>
-            {t('onboarding.start')}
-          </Button>
-        </div>
+        <Button size="lg" className="w-full" loading={busy} onClick={() => void start()}>
+          {t('onboarding.start')}
+        </Button>
       </div>
       <AscentPanel />
     </div>

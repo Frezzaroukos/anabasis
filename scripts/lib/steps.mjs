@@ -17,12 +17,20 @@ export async function chooseAction(page, name, action) {
   await menu.waitFor({ state: 'detached' });
 }
 
-/** Weight for today: log it, correct it, delete it. */
+/** The first weight anyone enters asks if we may keep it. */
+export async function agreeToBody(page) {
+  const consent = page.getByRole('dialog', { name: 'Weight and body measurements' });
+  await consent.getByRole('button', { name: 'I agree', exact: true }).click();
+  await consent.waitFor({ state: 'detached' });
+}
+
+/** Weight for today: agree to keep it, log it, correct it, delete it. */
 export async function logBodyWeight(page) {
   const weight = page.getByRole('textbox', { name: /^Weight/ });
   const save = page.getByRole('button', { name: 'Save', exact: true });
   await weight.fill('78.5');
   await save.click();
+  await agreeToBody(page);
   await expectText(page, 'Recent entries');
 
   const recent = page.locator('section', { has: page.getByRole('heading', { name: 'Recent entries' }) });

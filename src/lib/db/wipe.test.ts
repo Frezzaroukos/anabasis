@@ -20,8 +20,8 @@ import {
 import { createGoal } from './goals';
 import { addTrackerEntry, createTracker } from './trackers';
 import { createScheduledSession } from './scheduledSessions';
-import { deleteCurrentProfileData } from './wipe';
-import type { Activity } from './types';
+import { deleteCurrentProfileData, forgetBody } from './wipe';
+import type { Activity, AppSettings } from './types';
 
 /**
  * «Διαγραφή όλων των δεδομένων» για ΕΝΑ προφίλ: φεύγει ό,τι κατέγραψε ο
@@ -190,5 +190,57 @@ describe('deleteCurrentProfileData', () => {
     const second = await deleteCurrentProfileData();
     expect(second.counts).toEqual({});
     expect(await getCurrentProfileDataCounts()).toMatchObject({ workouts: 0, sets: 0 });
+  });
+});
+
+describe('forgetBody', () => {
+  /** Έλξεις με 20 κιλά, με σώμα 80: δίνουν και ρεκόρ συνολικού φορτίου. */
+  async function weighIn(user: string) {
+    setCurrentUserId(user);
+    await db.app_settings.put({
+      id: `s-${user}`,
+      user_id: user,
+      body_consent_at: '2026-12-24T10:00:00.000Z',
+    } as AppSettings);
+    await importBodyMetrics([{ date: '2026-12-01', patch: { weight_kg: 80, waist_cm: 82 } }]);
+    const pull = await createExercise({ name: `Pull-ups ${user}`, is_bodyweight: true });
+    const w = await startWorkout('strength', '2026-12-02');
+    await addSet({
+      workout_id: w.id,
+      exercise_id: pull.id,
+      weight_kg: 20,
+      bodyweight_kg: 80,
+      reps: 3,
+      hold_seconds: null,
+    });
+    return w.id;
+  }
+  const records = (user: string) => db.personal_records.where('user_id').equals(user).toArray();
+
+  it('δεν μένει πουθενά πόσο ζύγιζε, και η προπόνηση μένει', async () => {
+    const other = await weighIn(B);
+    const mine = await weighIn(A);
+    expect((await records(A)).some((r) => r.bodyweight_kg === 80)).toBe(true);
+
+    await forgetBody();
+
+    const [metric] = await db.body_metrics.where('user_id').equals(A).toArray();
+    expect(metric).toMatchObject({ date: '2026-12-01', weight_kg: null, waist_cm: null });
+    expect(metric!.deleted_at).toBeTruthy();
+    const [set] = await db.sets.where('workout_id').equals(mine).toArray();
+    expect(set).toMatchObject({ weight_kg: 20, reps: 3, bodyweight_kg: null });
+    expect(set!.deleted_at).toBeFalsy();
+
+    const all = await records(A);
+    expect(all.every((r) => r.bodyweight_kg == null)).toBe(true);
+    // Το 100 = 80 + 20 θα έλεγε το βάρος ακόμα και σε σβησμένη γραμμή.
+    expect(all.filter((r) => r.value >= 100).map((r) => [r.type, r.value, r.deleted_at])).toEqual([]);
+    expect(all.some((r) => r.deleted_at == null && r.type === 'max_weight')).toBe(true);
+    expect((await db.app_settings.get(`s-${A}`))?.body_consent_at).toBeNull();
+
+    // Ο άλλος λογαριασμός της συσκευής κρατά τα δικά του.
+    expect((await db.sets.where('workout_id').equals(other).toArray())[0]!.bodyweight_kg).toBe(80);
+    expect((await records(B)).some((r) => r.bodyweight_kg === 80)).toBe(true);
+    expect((await db.app_settings.get(`s-${B}`))?.body_consent_at).toBeTruthy();
   });
 });

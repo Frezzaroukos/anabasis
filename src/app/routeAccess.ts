@@ -5,6 +5,13 @@ const PUBLIC = /^\/(login|reset-password|legal\/[^/]+|withdraw|help|guide|whats-
 /** Ανοιχτές και χωρίς συνδρομή: πληρωμή, στοιχεία λογαριασμού, διαγραφή, επαφή. */
 const WITHOUT_PLAN = /^\/(plans|settings\/account|feedback)\/?$/;
 
+/** Ό,τι χρειάζεται για να αποφασίσει αν δέχεται τους Όρους, ή για να φύγει. */
+const BEFORE_AGREEING = /^\/(legal\/[^/]+|withdraw|help|settings\/account)\/?$/;
+
+export function opensBeforeAgreeing(pathname: string): boolean {
+  return BEFORE_AGREEING.test(pathname);
+}
+
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC.test(pathname);
 }

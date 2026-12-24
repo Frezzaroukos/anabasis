@@ -18,11 +18,13 @@ import {
   type IntegrityReport,
 } from '@/lib/db/integrity';
 import { deleteCurrentProfileData } from '@/lib/db/wipe';
+import { askBodyConsent } from '@/features/body/bodyConsent';
 import { CSV, downloadMyData, downloadText } from '@/lib/download';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Card, SectionTitle } from '@/components/ui/Section';
+import { BodyConsentCard } from '../components/BodyConsentCard';
 import { CrossLink, SettingsHeader } from '../components/SettingsList';
 
 type Busy = 'export' | 'exportAll' | 'preview' | 'import' | 'csvWorkouts' | 'csvSets' | 'check' | 'repair' | 'wipe';
@@ -125,7 +127,10 @@ export function DataSettingsPage() {
     if (!pending) return;
     setBusy('import');
     try {
-      const res = await importAll(pending.json);
+      const body = pending.preview.perTable?.body_metrics;
+      const hasBody = body != null && body.add + body.update > 0;
+      const withoutBody = hasBody && !(await askBodyConsent());
+      const res = await importAll(pending.json, { withoutBody });
       setPending(null);
       setStatus(
         res.ok
@@ -312,6 +317,8 @@ export function DataSettingsPage() {
 
       {/* Έλεγχος/επιδιόρθωση orphan rows — χωρίς αυτό, μια λάθος διαγραφή
           γονέα άφηνε αόρατα «σκουπίδια» που ταξίδευαν και με sync. */}
+      <BodyConsentCard />
+
       <Card>
         <SectionTitle>{t('settings.integrity')}</SectionTitle>
         <p className="-mt-2 text-xs text-muted-foreground">{t('settings.integrityDesc')}</p>

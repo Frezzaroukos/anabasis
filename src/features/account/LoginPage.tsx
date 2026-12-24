@@ -12,7 +12,6 @@ import { getCurrentUserId } from '@/lib/db/session';
 import { isAccountProfile } from '@/lib/db/accountProfiles';
 import { downloadMyData } from '@/lib/download';
 import { setOnboarded } from '@/lib/onboarding';
-import { setSafetyAck } from '@/lib/safety';
 import { AscentPanel } from '@/components/AscentPanel';
 import { Ridges } from '@/features/ascent/Ridges';
 import { MOUNTAINS } from '@/lib/ascent';
@@ -63,10 +62,7 @@ export function LoginPage() {
       const { is_new } = await signIn();
       savePendingCode(null);
       // Όποιος είχε ήδη λογαριασμό έχει κάνει το στήσιμο σε άλλη συσκευή.
-      if (!is_new) {
-        setOnboarded();
-        setSafetyAck();
-      }
+      if (!is_new) setOnboarded();
       navigate(takeNext(), { replace: true });
     } catch (err) {
       // Η είσοδος έγινε αλλά κόπηκε στη μέση: η εκκίνηση ξέρει να τη συνεχίσει.

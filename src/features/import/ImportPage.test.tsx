@@ -7,6 +7,7 @@ import en from '@/i18n/en.json';
 import { db } from '@/lib/db/schema';
 import { setCurrentUserId } from '@/lib/db/session';
 import { SEED_EXERCISES } from '@/lib/db/seeds';
+import type { AppSettings } from '@/lib/db/types';
 import { ImportPage } from './ImportPage';
 
 let i18nTest: I18n;
@@ -22,6 +23,11 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   setCurrentUserId('import-page-test-profile');
+  await db.app_settings.put({
+    id: 'import-page',
+    user_id: 'import-page-test-profile',
+    body_consent_at: '2026-12-24T10:00:00.000Z',
+  } as AppSettings);
   await db.exercises.clear();
   await db.workouts.clear();
   await db.sets.clear();

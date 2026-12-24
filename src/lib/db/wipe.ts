@@ -15,12 +15,59 @@
  *
  * Όλο το σβήσιμο σε ΜΙΑ transaction: ή φεύγουν όλα ή τίποτα.
  */
+import { recomputeBodyweightExercisePRs } from './bodyweightPRs';
 import { loadSeeds, revertBuiltins } from './builtins';
 import { db } from './schema';
 import { getCurrentUserId } from './session';
 import { USER_DATA_TABLES } from './queries';
 
 const now = () => new Date().toISOString();
+
+/**
+ * Παίρνει πίσω το «συμφωνώ» για βάρος και μετρήσεις. Οι γραμμές αδειάζουν και δεν σβήνονται
+ * απλώς: μια σβησμένη γραμμή μένει στον server με ό,τι έγραφε.
+ */
+export async function forgetBody(): Promise<void> {
+  const uid = getCurrentUserId();
+  const t = now();
+  await db.transaction(
+    'rw',
+    [db.body_metrics, db.exercises, db.workouts, db.sets, db.personal_records, db.app_settings],
+    async () => {
+      await db.body_metrics
+        .where('user_id')
+        .equals(uid)
+        .modify((row) => {
+          const { id, user_id, date, created_at } = row;
+          const empty = Object.fromEntries(Object.keys(row).map((key) => [key, null]));
+          Object.assign(row, empty, { id, user_id, date, created_at });
+          Object.assign(row, { updated_at: t, deleted_at: t });
+        });
+      // Κάθε σετ θυμάται πόσο ζύγιζε τότε.
+      const workouts = await db.workouts.where('user_id').equals(uid).primaryKeys();
+      await db.sets
+        .where('workout_id')
+        .anyOf(workouts)
+        .and((set) => set.bodyweight_kg != null)
+        .modify({ bodyweight_kg: null, updated_at: t });
+      // Και τα ρεκόρ των ασκήσεων με το σώμα, μαζί με τον όγκο τους: το βάρος του είναι μέσα
+      // στον αριθμό. Ξαναβγαίνουν παρακάτω χωρίς αυτό.
+      const withBody = new Set(
+        (await db.exercises.toArray()).filter((e) => e.is_bodyweight).map((e) => e.id),
+      );
+      await db.personal_records
+        .where('user_id')
+        .equals(uid)
+        .and((r) => r.bodyweight_kg != null || withBody.has(r.exercise_id ?? ''))
+        .modify({ bodyweight_kg: null, value: 0, updated_at: t, deleted_at: t });
+      await db.app_settings
+        .where('user_id')
+        .equals(uid)
+        .modify({ body_consent_at: null, updated_at: t });
+    },
+  );
+  await recomputeBodyweightExercisePRs();
+}
 
 export interface WipeResult {
   counts: Record<string, number>;

@@ -52,6 +52,8 @@ export interface Account {
   has_billing?: boolean;
   /** Έκπτωση από κωδικό, για την επόμενη αγορά. */
   discount?: Discount | null;
+  /** Πότε δήλωσε ότι είναι 16 και πάνω και δέχτηκε τους Όρους. `null` = δεν τον ρωτήσαμε ακόμα. */
+  agreed_at?: string | null;
 }
 
 export interface Discount {

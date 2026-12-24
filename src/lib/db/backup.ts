@@ -216,6 +216,17 @@ function claimOwnership(data: Record<string, AnyRow[]>, me: string): Record<stri
   );
 }
 
+/** Τα ρεκόρ δεν χάνονται: ξαναβγαίνουν από τα σετ μετά την επαναφορά. */
+function stripBody(data: Record<string, AnyRow[]>): Record<string, AnyRow[]> {
+  const sets = Array.isArray(data.sets) ? data.sets : [];
+  return {
+    ...data,
+    body_metrics: [],
+    personal_records: [],
+    sets: sets.map((set) => ({ ...set, bodyweight_kg: null })),
+  };
+}
+
 /** Ο λογαριασμός έχει ένα όνομα: το δικό του αν υπάρχει στο αρχείο, αλλιώς το πιο πρόσφατο. */
 function ownProfile(rows: AnyRow[], me: string): AnyRow[] {
   const newestFirst = [...rows].sort(
@@ -288,13 +299,18 @@ export async function previewImport(json: string): Promise<ImportPreview> {
  * rows, και οι μοναδικοί δείκτες δεν ρίχνουν την επαναφορά. Όλο το import σε ΜΙΑ
  * transaction: ή όλα ή τίποτα.
  */
-export async function importAll(json: string): Promise<ImportResult> {
+/** `withoutBody`: δεν συμφώνησε να κρατάμε βάρος και μετρήσεις, περνούν όλα τα άλλα. */
+export async function importAll(
+  json: string,
+  { withoutBody = false } = {},
+): Promise<ImportResult> {
   const parsed = parseBackup(json);
   if (!parsed.ok) return { ok: false, message: parsed.error };
   let stats: TableStats = {};
   try {
     await db.transaction('rw', Object.values(USER_DATA_TABLES()), async () => {
-      stats = await applyBackup(claimOwnership(parsed.backup.data, getCurrentUserId()));
+      const data = claimOwnership(parsed.backup.data, getCurrentUserId());
+      stats = await applyBackup(withoutBody ? stripBody(data) : data);
     });
   } catch (err) {
     console.error('[import]', err);

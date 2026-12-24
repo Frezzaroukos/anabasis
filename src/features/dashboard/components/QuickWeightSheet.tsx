@@ -9,6 +9,7 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { parseWeightToKg } from '@/lib/units';
 import { WeightStepper } from '@/features/body/WeightStepper';
 import { formatDisplayWeight, parseDisplayWeight } from '@/features/body/weightEntry';
+import { askBodyConsent } from '@/features/body/bodyConsent';
 
 /**
  * Βάρος από την Αρχική: ανοίγει με την τελευταία τιμή ήδη μέσα.
@@ -52,7 +53,7 @@ export function QuickWeightSheet({ open, onClose }: { open: boolean; onClose: ()
 
   const save = async () => {
     const display = parseDisplayWeight(value);
-    if (display == null) return;
+    if (display == null || !(await askBodyConsent())) return;
     await saveBodyMetric(today, { weight_kg: parseWeightToKg(display, unit) });
     setSuggested(false);
     setSaved(true);

@@ -395,6 +395,10 @@ export const api = {
     });
   },
 
+  agree(terms: string): Promise<Account> {
+    return request<Account>('/auth/agree', { method: 'POST', body: { terms } });
+  },
+
   billingConfig(): Promise<BillingConfig> {
     return request<BillingConfig>('/billing/config');
   },

@@ -31,6 +31,7 @@ import {
 } from '../lib/app.mjs';
 import {
   addExercise,
+  agreeToBody,
   chooseAction,
   expectGone,
   expectText,
@@ -114,12 +115,13 @@ async function until(what, check, ms = 10_000) {
 }
 
 /** Οι γραμμές ενός πίνακα όπως τις έχει ο server για αυτόν τον λογαριασμό. */
-const cloudRows = (email, table) =>
+const cloudRows = (email, table, { deleted = false } = {}) =>
   sql(
     `SELECT payload FROM sync_rows JOIN accounts ON accounts.id = account_id
-     WHERE email = ? AND tbl = ? AND deleted = 0`,
+     WHERE email = ? AND tbl = ? AND deleted = ?`,
     email,
     table,
+    Number(deleted),
   ).map((row) => JSON.parse(row.payload));
 
 /** Πάει την εγγραφή `days` μέρες πίσω, αντί να περιμένουμε να λήξει η δοκιμή. */
@@ -168,10 +170,25 @@ async function submitPassword(page, email, button) {
   await page.getByRole('button', { name: button, exact: true }).click();
 }
 
+/** Μία φορά ανά λογαριασμό, πριν ανοίξει η εφαρμογή. */
+async function agree(page) {
+  const box = page.getByRole('checkbox', { name: /16 or older/ });
+  const go = page.getByRole('button', { name: 'Continue', exact: true });
+  await box.waitFor();
+  if (await box.isChecked()) throw new Error('the box was already ticked');
+  await go.click();
+  await expectText(page, 'Tick the box to continue.');
+  await box.check();
+  await go.click();
+  await box.waitFor({ state: 'detached' });
+}
+
 async function signUp(page, email) {
   await goto(page, '/login');
   await submitPassword(page, email, 'Create account');
-  await page.getByRole('button', { name: 'I understand, start', exact: true }).click();
+  await agree(page);
+  const setup = page.getByRole('dialog', { name: 'Set up your log' });
+  await setup.getByRole('button', { name: 'Start', exact: true }).click();
   await expectGone(page, 'Set up your log');
 }
 
@@ -206,10 +223,14 @@ async function visitor({ phone: { page } }) {
 
 async function firstSignUp({ phone: { page }, shot }) {
   await submitPassword(page, ME, 'Create account');
+  await expectText(page, 'Before you start');
+  await shot('agree');
+  await agree(page);
   await expectText(page, 'Set up your log');
   await shot('setup');
   await page.getByRole('button', { name: /^Upper/ }).click();
-  await page.getByRole('button', { name: 'I understand, start', exact: true }).click();
+  const setup = page.getByRole('dialog', { name: 'Set up your log' });
+  await setup.getByRole('button', { name: 'Start', exact: true }).click();
   await expectGone(page, 'Set up your log');
   // Γυρίζει εκεί που πήγαινε πριν του ζητηθεί λογαριασμός.
   await page.waitForURL('**/exercises');
@@ -233,8 +254,10 @@ async function secondDevice({ phone, laptop, shot }) {
   await laptop.page.waitForURL('**/history');
   await expectText(laptop.page, 'From the phone');
   // Ο λογαριασμός έχει ήδη στηθεί: η δεύτερη συσκευή δεν ρωτά ξανά τίποτα.
-  if (await laptop.page.getByText('Set up your log').isVisible()) {
-    throw new Error('the second device asked for the first setup again');
+  for (const question of ['Set up your log', 'Before you start']) {
+    if (await laptop.page.getByText(question).isVisible()) {
+      throw new Error(`the second device asked again: ${question}`);
+    }
   }
 
   // Μια προπόνηση που ξεκινά στον υπολογιστή φαίνεται στο κινητό χωρίς να το σκεπάζει.
@@ -261,6 +284,7 @@ async function offlineWork({ phone, laptop }) {
   await phone.context.setOffline(true);
   await phone.page.getByRole('textbox', { name: /^Weight/ }).fill('81.5');
   await phone.page.getByRole('button', { name: 'Save', exact: true }).first().click();
+  await agreeToBody(phone.page);
   await expectText(phone.page, '81.5 kg');
   await pocket(phone.page);
   if (cloudRows(ME, 'body_metrics').length > 0) throw new Error('it was sent while offline');
@@ -270,6 +294,26 @@ async function offlineWork({ phone, laptop }) {
   await goto(laptop.page, '/body');
   await expectText(laptop.page, '81.5 kg');
   return 'a weight logged with no signal reaches the other device';
+}
+
+/** Παίρνει πίσω το «συμφωνώ»: ούτε ο server ούτε η άλλη συσκευή κρατούν πόσο ζύγιζε. */
+async function bodyDeleted({ phone, laptop }) {
+  await goto(laptop.page, '/settings/data');
+  await laptop.page.getByRole('button', { name: 'Stop and delete them', exact: true }).click();
+  const ask = laptop.page.getByRole('dialog', { name: 'Delete weight and measurements?' });
+  await ask.getByRole('button', { name: 'Stop and delete them', exact: true }).click();
+  await expectText(laptop.page, 'We do not keep them.');
+  await pocket(laptop.page);
+  // Και η σβησμένη γραμμή μένει στον server: πρέπει να είναι άδεια.
+  await until('an empty, deleted measurement in the cloud', () => {
+    const [row] = cloudRows(ME, 'body_metrics', { deleted: true });
+    return row && row.weight_kg == null && cloudRows(ME, 'body_metrics').length === 0;
+  });
+  const weighed = cloudRows(ME, 'sets').filter((set) => set.bodyweight_kg != null);
+  if (weighed.length > 0) throw new Error('a set still remembers the body weight');
+  await goto(phone.page, '/body');
+  await expectGone(phone.page, '81.5 kg');
+  return 'taking the consent back empties the account and the other device';
 }
 
 /** Οι έτοιμες ασκήσεις υπάρχουν σε κάθε συσκευή· ό,τι αλλάζει κάποιος σε αυτές είναι δικό του. */
@@ -597,6 +641,7 @@ async function deleteAccount({ phone, laptop, shot }) {
   const longAgo = new Date(Date.now() - 30 * DAY_MS).toISOString();
   sql('UPDATE trial_starts SET started_at = ? RETURNING email_key', longAgo);
   await submitPassword(page, ME, 'Create account');
+  await agree(page);
   await expectText(page, 'Your free trial has ended');
   return 'it asks for the password, nothing is left on the server, and no second free trial';
 }
@@ -606,6 +651,7 @@ const FLOWS = [
   ['2-sign-up', firstSignUp],
   ['3-second-device', secondDevice],
   ['4-offline', offlineWork],
+  ['4b-body-deleted', bodyDeleted],
   ['5-own-library', ownLibrary],
   ['6-trial-ends', trialEnds],
   ['7-payment', payment],
