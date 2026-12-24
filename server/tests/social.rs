@@ -1019,7 +1019,7 @@ async fn deleting_an_account_takes_its_friends_and_blocks_along() {
 
 #[tokio::test]
 async fn control_over_your_own_data_outlives_the_plan() {
-    let (mut state, _dir) = test_state(None, None, None, None).await;
+    let (mut state, _dir) = test_state(None, None, None).await;
     state.access.require_plan = true;
     let app = anabasis_api::app::router(state.clone());
     let me = climber(&app, "me_").await;

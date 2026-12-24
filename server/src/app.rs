@@ -116,9 +116,6 @@ pub struct AppState {
     pub db_path: PathBuf,
     /// Lowercase-normalized· πρώτο signup με αυτό το email παίρνει role 'admin'.
     pub admin_email: Option<String>,
-    /// Μυστικός κωδικός που προάγει ΟΠΟΙΟΝΔΗΠΟΤΕ λογαριασμό σε admin
-    /// (POST /api/auth/claim_admin) — συγκρίνεται μέσω sha256, όχι raw.
-    pub admin_code_hash: Option<String>,
     /// Προ-υπολογισμένο valid PHC hash — verify_password πάνω σε αυτό όταν το
     /// email δεν υπάρχει, ώστε το login να έχει ίδιο timing με λάθος password
     /// (no user enumeration μέσω timing).
@@ -168,7 +165,6 @@ const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub async fn build_state(
     db_path: PathBuf,
     admin_email: Option<String>,
-    admin_code: Option<String>,
     google_oauth: Option<GoogleOAuthConfig>,
     email: Option<EmailConfig>,
 ) -> Result<AppState, sqlx::Error> {
@@ -196,10 +192,6 @@ pub async fn build_state(
         epoch,
         trial_key,
         trust_cf_ip: true,
-        admin_code_hash: admin_code
-            .map(|c| c.trim().to_string())
-            .filter(|c| !c.is_empty())
-            .map(|c| crate::auth::sha256_hex(&c)),
         dummy_hash,
         started_at: OffsetDateTime::now_utc(),
         google_oauth,

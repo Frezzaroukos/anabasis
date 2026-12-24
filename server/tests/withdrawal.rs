@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 const ADMIN: &str = "owner@example.com";
 
 async fn app_with_admin() -> (Router, AppState, tempfile::TempDir) {
-    let (mut state, dir) = test_state(Some(ADMIN), None, None, Some(email_config())).await;
+    let (mut state, dir) = test_state(Some(ADMIN), None, Some(email_config())).await;
     state.outbox = Some(Default::default());
     (router(state.clone()), state, dir)
 }

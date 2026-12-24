@@ -11,8 +11,6 @@ const SERVER = resolve(process.cwd(), 'server/src');
 
 /** Μόνο από λάθος του κώδικα ή στη Διαχείριση· το γενικό μήνυμα φτάνει. */
 const NEVER_SHOWN = new Set([
-  'admin_code_not_set',
-  'bad_code',
   'current_session',
   'forbidden',
   'internal',

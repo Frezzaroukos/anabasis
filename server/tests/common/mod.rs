@@ -26,7 +26,6 @@ pub const PASSWORD: &str = "correcthorsebattery";
 
 pub async fn test_state(
     admin_email: Option<&str>,
-    admin_code: Option<&str>,
     google: Option<GoogleOAuthConfig>,
     email: Option<EmailConfig>,
 ) -> (AppState, tempfile::TempDir) {
@@ -34,7 +33,6 @@ pub async fn test_state(
     let mut state = build_state(
         dir.path().join("anabasis-test.db"),
         admin_email.map(str::to_string),
-        admin_code.map(str::to_string),
         google,
         email,
     )
@@ -45,14 +43,7 @@ pub async fn test_state(
 }
 
 pub async fn test_app(admin_email: Option<&str>) -> (Router, AppState, tempfile::TempDir) {
-    test_app_full(admin_email, Some("test-admin-code")).await
-}
-
-pub async fn test_app_full(
-    admin_email: Option<&str>,
-    admin_code: Option<&str>,
-) -> (Router, AppState, tempfile::TempDir) {
-    let (state, dir) = test_state(admin_email, admin_code, None, None).await;
+    let (state, dir) = test_state(admin_email, None, None).await;
     (router(state.clone()), state, dir)
 }
 
@@ -69,7 +60,7 @@ pub fn email_config() -> EmailConfig {
 
 /// Server που «στέλνει» email: μαζεύονται στο `state.outbox`.
 pub async fn test_app_with_email() -> (Router, AppState, tempfile::TempDir) {
-    let (mut state, dir) = test_state(None, None, None, Some(email_config())).await;
+    let (mut state, dir) = test_state(None, None, Some(email_config())).await;
     state.outbox = Some(Default::default());
     (router(state.clone()), state, dir)
 }
@@ -361,7 +352,7 @@ async fn stripe_api(
 
 /// Server με πληρωμές, υποχρεωτική συνδρομή και δοκιμή 14 ημερών.
 pub async fn test_app_with_billing() -> (Router, AppState, FakeStripe, tempfile::TempDir) {
-    let (mut state, dir) = test_state(Some("admin@example.com"), None, None, None).await;
+    let (mut state, dir) = test_state(Some("admin@example.com"), None, None).await;
     let stripe = FakeStripe::default();
     let plan = |id: &str, kind, amount| PlanConfig {
         id: id.into(),

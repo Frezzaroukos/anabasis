@@ -172,7 +172,7 @@ async fn resend_waits_a_minute_and_the_day_has_a_limit() {
 
 #[tokio::test]
 async fn a_failed_send_is_reported_and_leaves_no_code_behind() {
-    let (state, _dir) = test_state(None, None, None, Some(email_config())).await;
+    let (state, _dir) = test_state(None, None, Some(email_config())).await;
     let app = router(state.clone()); // χωρίς outbox: πραγματικό SMTP σε κλειστή θύρα
     let (status, body) = start(&app, "nomail@example.com").await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
@@ -298,7 +298,7 @@ async fn bad_addresses_and_missing_smtp_are_refused() {
 /// πραγματικός κάτοχος, ο κωδικός και οι συνδέσεις του πρώτου πεθαίνουν.
 #[tokio::test]
 async fn proving_the_email_locks_out_whoever_squatted_it() {
-    let (mut state, _dir) = test_state(None, None, None, None).await;
+    let (mut state, _dir) = test_state(None, None, None).await;
     let before = router(state.clone());
     let (squatter, account_id) = new_account(&before, "owner@example.com").await;
 
@@ -401,7 +401,7 @@ async fn wait_for_mail(state: &AppState, count: usize) {
 
 #[tokio::test]
 async fn reset_link_changes_the_password_and_unlocks_the_account() {
-    let (mut state, _dir) = test_state(None, None, None, None).await;
+    let (mut state, _dir) = test_state(None, None, None).await;
     let (old_session, _) = new_account(&router(state.clone()), "reset@example.com").await;
     state.email = Some(email_config());
     state.outbox = Some(Default::default());
@@ -730,7 +730,7 @@ async fn after_a_change_of_email_the_old_address_opens_nothing() {
 
 #[tokio::test]
 async fn the_admin_can_move_an_account_whose_mailbox_was_lost() {
-    let (mut state, _dir) = test_state(Some("admin@example.com"), None, None, None).await;
+    let (mut state, _dir) = test_state(Some("admin@example.com"), None, None).await;
     let before = router(state.clone());
     let (admin, _) = new_account(&before, "admin@example.com").await;
     let (user, id) = new_account(&before, "lost@example.com").await;
@@ -780,7 +780,7 @@ async fn google_config(userinfo: Value) -> GoogleOAuthConfig {
 
 async fn google_app(userinfo: Value) -> (Router, AppState, tempfile::TempDir) {
     let config = google_config(userinfo).await;
-    let (state, dir) = test_state(None, None, Some(config), None).await;
+    let (state, dir) = test_state(None, Some(config), None).await;
     (router(state.clone()), state, dir)
 }
 

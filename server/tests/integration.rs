@@ -891,7 +891,7 @@ async fn migrations_roll_back_one_by_one_and_forward_again() {
     }
 
     let db_path = dir.path().join("anabasis-test.db");
-    let again = build_state(db_path, None, None, None, None)
+    let again = build_state(db_path, None, None, None)
         .await
         .expect("ξανά μπροστά");
     let (status, _) = login(&router(again), "rollback@example.com", PASSWORD).await;
@@ -912,7 +912,7 @@ async fn older_blocks_keep_the_name_they_showed() {
         sqlx::raw_sql(script).execute(&state.pool).await.unwrap();
     }
     let db_path = dir.path().join("anabasis-test.db");
-    let again = build_state(db_path, None, None, None, None).await.unwrap();
+    let again = build_state(db_path, None, None, None).await.unwrap();
     let names: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT blocker_id || blocked_id, username, display_name FROM blocks ORDER BY 1",
     )
@@ -937,12 +937,10 @@ async fn older_blocks_keep_the_name_they_showed() {
 async fn epoch_present_and_stable_across_restarts() {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("epoch-test.db");
-    let s1 = build_state(db_path.clone(), None, None, None, None)
+    let s1 = build_state(db_path.clone(), None, None, None)
         .await
         .expect("s1");
-    let s2 = build_state(db_path, None, None, None, None)
-        .await
-        .expect("s2");
+    let s2 = build_state(db_path, None, None, None).await.expect("s2");
     // Ίδιο αρχείο βάσης = ίδιο epoch· νέο αρχείο θα έδινε νέο.
     assert_eq!(s1.epoch, s2.epoch);
     assert!(!s1.epoch.is_empty());
@@ -1430,7 +1428,7 @@ async fn program_day_update_then_soft_delete_round_trips() {
 async fn test_app_with_quota(quota: i64) -> (Router, AppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("anabasis-test.db");
-    let mut state = build_state(db_path, None, None, None, None)
+    let mut state = build_state(db_path, None, None, None)
         .await
         .expect("build_state");
     state.max_rows_per_account = quota;

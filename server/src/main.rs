@@ -26,8 +26,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(8121);
     let admin_email = std::env::var("ANABASIS_ADMIN_EMAIL").ok();
 
-    let admin_code = std::env::var("ANABASIS_ADMIN_CODE").ok();
-
     // Σύνδεση με Google μόνο όταν έχουν οριστεί ΚΑΙ τα δύο.
     let google_client_id = std::env::var("ANABASIS_GOOGLE_CLIENT_ID").ok();
     let google_client_secret = std::env::var("ANABASIS_GOOGLE_CLIENT_SECRET").ok();
@@ -63,7 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| std::net::IpAddr::from([127, 0, 0, 1]));
 
-    let mut state = build_state(db_path, admin_email, admin_code, google_oauth, email).await?;
+    let mut state = build_state(db_path, admin_email, google_oauth, email).await?;
     state.trust_cf_ip = std::env::var("ANABASIS_TRUST_CF_IP")
         .ok()
         .and_then(|v| match v.trim().to_ascii_lowercase().as_str() {

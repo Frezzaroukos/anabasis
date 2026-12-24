@@ -34,17 +34,19 @@ accounts(
   password_hash TEXT NOT NULL,   -- argon2id PHC string
   role TEXT NOT NULL DEFAULT 'user',  -- 'user' | 'admin'
   disabled INTEGER NOT NULL DEFAULT 0,
-  failed_logins INTEGER NOT NULL DEFAULT 0,
-  locked_until TEXT,         -- exponential lockout
   last_seq INTEGER NOT NULL DEFAULT 0,  -- per-account sync counter
   gc_floor INTEGER NOT NULL DEFAULT 0,  -- max seq με GC-αρισμένο tombstone (0006)
   created_at TEXT NOT NULL,
   last_sync_at TEXT,
   auth_provider TEXT,        -- 'password' | 'google' | 'email' (0003)
   password_set INTEGER NOT NULL DEFAULT 0, -- 0 = random unusable hash (0009)
-  plan TEXT NOT NULL DEFAULT 'free',       -- 'free' | 'pro' (0010)
-  plan_expires_at TEXT,      -- NULL για free· ISO expiry για pro
-  plan_source TEXT,          -- 'admin' (και κωδικός δώρου) | 'stripe' | 'refund'
+  plan TEXT NOT NULL DEFAULT 'free',       -- τι πληρώθηκε: 'free' | 'pro' (0010)
+  plan_expires_at TEXT,      -- ως πότε είναι πληρωμένο· NULL με 'pro' = για πάντα
+  plan_source TEXT,          -- 'stripe' ή NULL
+  gift_open INTEGER NOT NULL DEFAULT 0,    -- τι χαρίστηκε, χωριστά (0021): χωρίς λήξη
+  gift_until TEXT,                         --   ή ως τότε
+  trial_from TEXT,           -- αρχή της δοκιμής, αν ο ίδιος είχε ξανάρθει (0021)
+  google_sub TEXT UNIQUE,    -- ο λογαριασμός Google, και μετά από αλλαγή email (0021)
   email_verified_at TEXT,    -- πότε αποδείχθηκε το email (0018)· NULL = ποτέ
   stripe_customer_id TEXT    -- ένας πελάτης Stripe ανά λογαριασμό (0018)
 )
@@ -90,14 +92,22 @@ billing_subscriptions(       -- migration 0012· Stripe subscription → account
   current_period_end TEXT,
   cancel_at_period_end INTEGER NOT NULL DEFAULT 0,  -- (0018)
   plan TEXT NOT NULL DEFAULT 'monthly',             -- 'monthly' | 'yearly' (0019)
+  paid_through TEXT,                                -- ως πότε είναι πληρωμένη (0021)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 )
 email_codes(                 -- migration 0018· εξαψήφιοι κωδικοί σύνδεσης
   id TEXT PK, email TEXT, code_hash TEXT, attempts INTEGER,
   created_at TEXT, expires_at TEXT, consumed_at TEXT,
-  account_id TEXT            -- (0019) μόνο στην αλλαγή email· τέτοιος κωδικός δεν συνδέει
+  account_id TEXT,           -- (0019) όποιος ζητήθηκε από συνδεδεμένο δεν συνδέει κανέναν
+  purpose TEXT,              -- (0021) 'sign_in' | 'new_email' | 'confirm'
+  network TEXT, provider TEXT -- (0021) από πού ζητήθηκε, για τα όρια
 )
+stripe_events(event_id PK, handled_at)               -- (0021) ό,τι χειριστήκαμε ήδη
+refunded_payments(payment_intent PK, refunded_at)    -- (0021) και όσες ήρθαν πριν από την αγορά
+trial_starts(email_key PK, started_at, forget_after) -- (0021) αποτύπωμα email, όχι το email
+login_failures(who, network, failures, last_at, locked_until)  -- (0021)
+sent_mail(kind, recipient, created_at)               -- (0021) τα email της τελευταίας μέρας
 friendships(requester_id, addressee_id, status 'pending'|'accepted', …)  -- migration 0004
 blocks(blocker_id, blocked_id, created_at, username, display_name)      -- migrations 0019, 0022
 oauth_exchanges(             -- migration 0018· από το Google στο session, μία χρήση
@@ -151,7 +161,8 @@ custom_tracker_entries, scheduled_sessions.
 ## Πρόσβαση
 
 Ο server αποφασίζει ποιος χρησιμοποιεί την εφαρμογή (`src/access.rs`)· ο client μόνο
-το ζωγραφίζει. Κάθε απάντηση με λογαριασμό έχει `access: { allowed, level, until }`:
+το ζωγραφίζει. Κάθε απάντηση με λογαριασμό έχει `access: { allowed, level, until, gift }`
+(`gift` = τη χάρισε ο διαχειριστής):
 
 | `level` | Πότε |
 |---|---|
@@ -165,8 +176,13 @@ custom_tracker_entries, scheduled_sessions.
 - `ANABASIS_REQUIRE_PLAN` (`1`/`0`)· χωρίς τιμή, ενεργό όπου υπάρχουν πληρωμές.
 - `ANABASIS_PLANS_FROM=2027-02-01` — πότε ανοίγουν οι συνδρομές. Ως τότε όλοι
   χρησιμοποιούν την εφαρμογή και δεν πουλιέται τίποτα· εκείνη τη μέρα αρχίζει η δοκιμή
-  και για όσους έχουν ήδη λογαριασμό. `later` (ή ό,τι δεν διαβάζεται ως ημερομηνία) =
-  δεν έχει οριστεί ακόμα. Χωρίς τιμή = ανοιχτές.
+  και για όσους έχουν ήδη λογαριασμό. `later` = δεν έχει οριστεί ακόμα, `always` = ανοιχτές.
+  Όπου απαιτείται συνδρομή, χωρίς μία από τις τρεις τιμές ο server **δεν ξεκινά**.
+- **Μία δοκιμή ανά άνθρωπο.** Το ίδιο email, το `+κάτι` του και, στο Gmail, οι τελείες του
+  συνεχίζουν την πρώτη δοκιμή, και μετά από διαγραφή. Μένει μόνο ένα αποτύπωμα (HMAC) του
+  email, και σβήνεται έναν χρόνο μετά τη διαγραφή.
+- Το πληρωμένο και το χαρισμένο κρατιούνται χωριστά και ισχύει το μεγαλύτερο. Επιστροφή
+  χρημάτων αφαιρεί μόνο ό,τι είχε πληρωθεί, το τέλος ενός δώρου μόνο το δώρο.
 - Τρεις μέρες πριν τελειώσει η δοκιμή φεύγει ένα email σε όποιον δεν έχει πακέτο.
 - **Κλείνουν με 402 `plan_required`:** `sync/push` (3 μέρες μετά τη λήξη, για να ανέβει
   ό,τι γράφτηκε offline) και, από τα κοινωνικά, `stats`, `friends`, `requests`,
@@ -178,15 +194,29 @@ custom_tracker_entries, scheduled_sessions.
 
 ### POST /api/auth/email/start
 Body: `{ email, lang?: "en"|"el" }`. Στέλνει εξαψήφιο κωδικό· ίδια ροή για νέο και παλιό
-λογαριασμό. 200 `{ ok, resend_in }` (δευτερόλεπτα ως τον επόμενο). Μέσα στο λεπτό δεν
-στέλνει δεύτερο, απαντά όσα δευτερόλεπτα μένουν. 400 `invalid_email` /
-`email_login_unavailable`, 429 `too_many_codes` (12 τη μέρα ανά διεύθυνση, 400 συνολικά),
-502 `email_send_failed`.
+λογαριασμό. 200 `{ request_id, resend_in }`: το `request_id` συνοδεύει τον κωδικό στον έλεγχο,
+και `resend_in` είναι τα δευτερόλεπτα ως τον επόμενο. Μέσα στο λεπτό δεν στέλνει δεύτερο,
+ακόμα κι αν τα αιτήματα έρθουν μαζί. 400 `invalid_email` / `email_login_unavailable`,
+429 `too_many_codes`, 502 `email_send_failed`.
+
+Όρια κωδικών: 12 τη μέρα ανά διεύθυνση και δίκτυο, 30 ανά διεύθυνση, 40 την ώρα ανά πάροχο
+IPv6 (/48). Όλα τα email μαζί έχουν όριο 480 τη μέρα (ο πάροχος δέχεται 500): ως 250 πάνε σε
+διευθύνσεις χωρίς λογαριασμό, και από τα 400 και μετά φεύγουν μόνο ειδοποιήσεις ασφαλείας.
 
 ### POST /api/auth/email/verify
-Body: `{ email, code }`. 200 `{ token, account, is_new }`. 400 `wrong_code`, `expired_code`
-(10 λεπτά, 5 προσπάθειες, μία χρήση), 403 `disabled`. Αν ο λογαριασμός υπήρχε με
-αναπόδεικτο email, ο παλιός κωδικός και οι παλιές συνδέσεις του σβήνονται.
+Body: `{ email, code, request_id }`. 200 `{ token, account, is_new }`. 400 `wrong_code`,
+`expired_code` (10 λεπτά, 5 προσπάθειες, μία χρήση, ή άλλο `request_id`), 403 `disabled`. Αν ο
+λογαριασμός υπήρχε με αναπόδεικτο email, ο παλιός κωδικός και οι παλιές συνδέσεις του σβήνονται.
+
+### POST /api/auth/confirm/start  (auth)
+Χωρίς body. Κωδικός στο email του λογαριασμού → `{ request_id, resend_in }`. Δεν συνδέει
+κανέναν· είναι για το `proof` παρακάτω.
+
+### Απόδειξη (`proof`)
+Ό,τι δεν γυρίζει πίσω θέλει τον κάτοχο, όχι όποιον βρήκε ανοιχτή τη συσκευή του. Το `proof`
+είναι `{ password }` ή `{ code, request_id }` από το `confirm/start`. 400 `proof_required`,
+`wrong_password`, `wrong_code`, `expired_code`· 423 `locked` μετά από 5 λάθος κωδικούς
+πρόσβασης, μόνο σε αυτή τη σύνδεση.
 
 ### GET /api/auth/oauth/providers
 `{ google, email_code, password_signup }` — τι προσφέρει αυτός ο server.
@@ -198,22 +228,23 @@ Body: `{ email, code }`. 200 `{ token, account, is_new }`. 400 `wrong_code`, `ex
 body) δίνει `{ token, account, is_new }` ή 400 `invalid_state`. Το token δεν μπαίνει σε URL.
 
 ### POST /api/auth/signup
-Body: `{ email, password }`. Μόνο όταν ο server δεν έχει ούτε email ούτε Google· αλλιώς
-403 `signup_needs_email`. Password ≥ 8 chars. Αν το email == env `ANABASIS_ADMIN_EMAIL` →
-role 'admin' (ισχύει σε κάθε τρόπο εγγραφής). 200 `{ token, account, is_new }`,
-409 `email_taken`.
+Body: `{ email, password }`. Μόνο με `ANABASIS_PASSWORD_SIGNUP=1` και όταν ο server δεν έχει ούτε
+email ούτε Google· αλλιώς 403 `signup_needs_email`. Password ≥ 8 chars. Αν το email == env
+`ANABASIS_ADMIN_EMAIL` → role 'admin' (ισχύει σε κάθε τρόπο εγγραφής). 200 `{ token, account,
+is_new }`, 409 `email_taken`.
 
 ### POST /api/auth/login
 Body: `{ email, password }`. 200 ίδιο σχήμα με signup.
 401 `bad_credentials` (ίδιο μήνυμα για άγνωστο email/λάθος pass — no user enumeration).
-423 `locked` όταν locked_until στο μέλλον (exponential: 2^n λεπτά μετά τα 5 failures).
-403 `disabled`.
+423 `locked` μετά από 5 λάθη, ανά email **και δίκτυο**: 1 λεπτό, μετά 2, 4, ως μία ώρα. Απαντά
+ίδια σε σωστό, λάθος και άγνωστο. Πάνω από 50 λάθη τη μέρα από όλα τα δίκτυα μαζί, μπαίνει
+κανείς μόνο με κωδικό στο email ή Google. 403 `disabled`.
 
 ### POST /api/auth/logout  (auth)
 Σβήνει το session row. 200 `{}`.
 
 ### POST /api/auth/delete_account  (auth)
-Body: `{ confirm_email }`. Το email πρέπει να ταιριάζει με του session
+Body: `{ confirm_email, proof }`. Το email πρέπει να ταιριάζει με του session
 (case-insensitive). Διαγράφει μόνιμα account, sessions, sync rows, το
 gc_graveyard ίχνος του χρήστη, social profile/friendships και κωδικούς email σε μία
 transaction (GDPR). Πρώτα ακυρώνει τη συνδρομή στο Stripe· αν δεν γίνει, 502
@@ -223,28 +254,29 @@ transaction (GDPR). Πρώτα ακυρώνει τη συνδρομή στο Str
 ### GET /api/me  (auth)
 200 `{ id, email, username, display_name, avatar_url, friend_requests, role, created_at,
 last_sync_at, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active,
-access, subscription, has_billing }` — το ίδιο `account` που δίνουν όλες οι συνδέσεις.
+access, subscription, has_billing, discount, server_time }` — το ίδιο `account` που δίνουν όλες οι
+συνδέσεις. `server_time`: από εκεί μετρά μια συσκευή χωρίς δίκτυο, όχι από το ρολόι της.
 `subscription` = `{ plan: "monthly"|"yearly", status, cancel_at_period_end,
 current_period_end }` ή `null`. `has_billing` = υπάρχει πελάτης Stripe, άρα και portal.
 Με `Accept-Language: el` ή `en` κρατά τη γλώσσα της εφαρμογής για τα email.
 
 ### POST /api/auth/email/change/start  (auth)
-Body: `{ email, password?, lang? }`. Στέλνει κωδικό στη νέα διεύθυνση, με τα όρια του
-`email/start`. Λογαριασμός με κωδικό θέλει και τον τωρινό (400 `wrong_password`). Δεν
-λέει αν η διεύθυνση έχει ήδη λογαριασμό.
+Body: `{ email, proof, lang? }` → `{ request_id, resend_in }`. Στέλνει κωδικό στη νέα διεύθυνση,
+με τα όρια του `email/start`. Δεν λέει αν η διεύθυνση έχει ήδη λογαριασμό.
 
 ### POST /api/auth/email/change/verify  (auth)
-Body: `{ email, code }` → το `account` με το νέο email. Ειδοποιεί την παλιά διεύθυνση.
+Body: `{ email, code, request_id }` → το `account` με το νέο email. Ειδοποιεί την παλιά
+διεύθυνση, και κλείνει τις άλλες συνδέσεις και κάθε σύνδεσμο που είχε σταλεί εκεί.
 400 `wrong_code` / `expired_code`, 409 `email_taken`.
 
 ### POST /api/auth/change_password  (auth)
 Body: `{ current_password, new_password }`. Ακυρώνει όλα τα ΑΛΛΑ sessions.
-400 `password_not_set` αν ο λογαριασμός είναι passwordless — χρησιμοποίησε
+Κάθε νέος κωδικός ανακοινώνεται με email. 400 `password_not_set` αν ο λογαριασμός είναι passwordless — χρησιμοποίησε
 `/set_password` πρώτα. 400 `wrong_password` για λάθος τωρινό κωδικό (όχι 401: το session
 είναι ζωντανό).
 
 ### POST /api/auth/set_password  (auth)
-Body: `{ new_password }`. Μόνο για λογαριασμούς χωρίς κωδικό (Google/email).
+Body: `{ new_password, proof }`. Μόνο για λογαριασμούς χωρίς κωδικό (Google/email).
 200 `{}`· 400 `password_already_set` αν υπάρχει ήδη κωδικός (τότε θέλει
 `change_password` με τον τρέχοντα). Ακυρώνει τα άλλα sessions.
 
@@ -380,9 +412,12 @@ payload (που ήδη κουβαλά deleted_at).
   400 `self_disable` (δεν απενεργοποιείς τον εαυτό σου) / `last_admin` (δεν αδειάζει ποτέ η λίστα admins) — μόνο στο `disabled: true`.
 - POST /api/admin/users/:id/reset_password body `{}` → 200 `{ temp_password }` (τυχαίο, ο χρήστης το αλλάζει μετά)
 - POST /api/admin/users/:id/plan body `{ plan: "free" }` ή `{ plan: "pro", days | until: "YYYY-MM-DD" | indefinite: true }`
-  → 200 `{ plan, plan_expires_at, plan_active }`. Δωρεάν πρόσβαση: οι μέρες μπαίνουν μετά από ό,τι
-  έχει ήδη, το `until` ορίζει την τελευταία μέρα όσο κι αν είχε πριν, το `free` την τελειώνει αμέσως.
-  409 `paid_plan` όταν θα έκοβε κάτι πληρωμένο, `already_lifetime` για μέρες πάνω σε «για πάντα».
+  → 200 `{ access }`. Αγγίζει μόνο τα δώρα: οι μέρες μπαίνουν μετά από ό,τι έχει ήδη, το `until`
+  ορίζει την τελευταία μέρα, το `free` τελειώνει το δώρο αμέσως, το `indefinite` ακυρώνει και τη
+  συνδρομή που τρέχει. 409 `already_lifetime` για μέρες πάνω σε «για πάντα», `subscription_active`
+  για δώρο με λήξη σε όποιον έχει συνδρομή που ανανεώνεται.
+- POST /api/admin/users/:id/email body `{ email }` → `{ email }`. Για όποιον έχασε το παλιό του email.
+  Ειδοποιεί την παλιά διεύθυνση και κλείνει όλες τις συνδέσεις. 400 `invalid_email`, 409 `email_taken`.
 - GET  /api/admin/codes → οι 200 νεότεροι κωδικοί: `[{ id, prefix, offer, note, redeem_by, max_uses, uses,
   created_at, revoked, live, used_by: [{ account_id, email, used_at, spent }] }]`.
 - POST /api/admin/codes body `{ offer, note?, max_uses?: 1..10000, redeem_by?: "YYYY-MM-DD" }` → 200, ο
@@ -429,6 +464,7 @@ payload (που ήδη κουβαλά deleted_at).
   όταν τελειώσει η δοκιμή ή το δώρο που τρέχει (αν μένουν πάνω από 49 ώρες). 503
   `billing_not_configured`, 400 `unknown_plan`, 409 `payments_closed`,
   `subscription_exists` (→ portal), `already_lifetime` ή `founding_sold_out`.
+  Η σελίδα πληρωμής κλείνει σε 32 λεπτά.
 - POST /api/billing/portal (auth) → `{ url }` Stripe Billing Portal, και για όσους
   αγόρασαν για πάντα (αποδείξεις). 409 `no_billing_account` χωρίς καμία πληρωμή.
 - POST /api/billing/webhook — υπογραφή πάνω στο RAW body, αλλιώς 400
@@ -439,8 +475,13 @@ payload (που ήδη κουβαλά deleted_at).
   - `invoice.paid`, `customer.subscription.created|updated|deleted|paused|resumed` — η
     κατάσταση διαβάζεται κάθε φορά από το Stripe, άρα η σειρά άφιξης δεν μετρά. Χρόνο
     προσθέτει μόνο πληρωμένη περίοδος (ή δοκιμή του Stripe).
-  - `charge.refunded` (πλήρης), `charge.dispute.closed` (χαμένη) — σταματούν τη συνδρομή
-    και την πρόσβαση, εκτός αν υπάρχει νεότερη πληρωμή.
+  - `charge.refunded` (πλήρης), `charge.dispute.closed` (χαμένη) — αφαιρούν ό,τι έδινε αυτή η
+    πληρωμή, και σταματούν τη συνδρομή αν ήταν η τελευταία της.
+- Κάθε event μετρά μία φορά. Κάθε ώρα, και πριν από αγορά, portal και διαγραφή, ο server ζητά
+  ο ίδιος τα events που δεν του ήρθαν (`GET /v1/events`), και ξαναδιαβάζει όσες συνδρομές
+  πέρασαν την ημερομηνία τους.
+- Δεύτερη συνδρομή στον ίδιο λογαριασμό, ή σε λογαριασμό που δεν υπάρχει, ακυρώνεται μόνη της και
+  ο διαχειριστής παίρνει email. Συνδρομή για άλλο προϊόν του ίδιου Stripe αγνοείται.
 
 ### Υπαναχώρηση  (Ν. 2251/1994, άρθρο 3ζα)
 - POST /api/billing/withdrawal (χωρίς auth) body `{ name, email, plan: "monthly"|"yearly"|"lifetime",
@@ -450,7 +491,8 @@ payload (που ήδη κουβαλά deleted_at).
   μέρα ανά διεύθυνση, 100 συνολικά. 400 `invalid_name` (κενό ή πάνω από 100 χαρακτήρες),
   `invalid_email`.
 - GET  /api/admin/withdrawals (admin) → `[{ id, name, email, plan, created_at, done_at,
-  last_payment_at }]`, οι ανοιχτές πρώτες.
+  last_payment_at, confirmed }]`, οι ανοιχτές πρώτες. `confirmed` = την έστειλε συνδεδεμένος με
+  αυτό το email· αλλιώς ο διαχειριστής ρωτά πρώτα.
 - POST /api/admin/withdrawals/:id/done (admin) → `{ ok: true }`. Μόνο σημειώνει ότι έγινε· η
   επιστροφή των χρημάτων γίνεται στο Stripe, και το `charge.refunded` κλείνει την πρόσβαση.
 
@@ -466,8 +508,7 @@ tower_governor ανά `CF-Connecting-IP` (IPv6: ανά /64· fallback η IP τη
 | Τι | Burst | Ρυθμός |
 |---|---|---|
 | `/api/auth/*` | 30 | 2 s |
-| `email/start`, `password/reset/request`, `billing/withdrawal` | 8 | 10 λεπτά |
-| `claim_admin` | 5 | 12 λεπτά |
+| `email/start`, `confirm/start`, `email/change/start`, `password/reset/request`, `billing/withdrawal` | 30 | 1 λεπτό |
 | `/api/me`, `/api/sync/*` | 120 | 0,5 s |
 | `/api/social/*`, `/api/admin/*` | 60 | 1 s |
 | avatars | 300 | 1 s |
@@ -475,8 +516,8 @@ tower_governor ανά `CF-Connecting-IP` (IPv6: ανά /64· fallback η IP τη
 | `billing/webhook` | 300 | 0,1 s |
 
 Το `CF-Connecting-IP` γίνεται trusted μόνο σε loopback bind· σε άλλο bind απαιτεί ρητό
-`ANABASIS_TRUST_CF_IP=1` (μόνο πίσω από trusted proxy). Συν το persistent failed-login
-lockout στο accounts (πιο πάνω).
+`ANABASIS_TRUST_CF_IP=1` (μόνο πίσω από trusted proxy). Ένα ολόκληρο γυμναστήριο βγαίνει από την
+ίδια IP, γι' αυτό τα στενά όρια για κωδικούς και email είναι μέσα στη βάση (πιο πάνω).
 
 ## Client-side συμβόλαιο (frontend)
 
