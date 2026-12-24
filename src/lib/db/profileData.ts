@@ -77,7 +77,9 @@ export async function reopenProfile(id: string): Promise<void> {
   await db.transaction('rw', Object.values(tables), async () => {
     const edits = (await db.users.get(id))?.builtin_edits;
     if (!edits) return;
-    for (const [name, rows] of Object.entries(edits)) await mergeRows(name, tables[name]!, rows);
+    for (const [name, rows] of Object.entries(edits)) {
+      if (tables[name] && Array.isArray(rows)) await mergeRows(name, tables[name], rows);
+    }
     await db.users.update(id, { builtin_edits: undefined });
   });
 }

@@ -285,6 +285,11 @@ export function DataSettingsPage() {
               <li>{t('settings.importAdd', { count: pending.preview.add })}</li>
               <li>{t('settings.importUpdate', { count: pending.preview.update })}</li>
               <li>{t('settings.importKeepNewer', { count: pending.preview.skip })}</li>
+              {pending.preview.broken > 0 && (
+                <li className="text-foreground">
+                  {t('settings.importBroken', { count: pending.preview.broken })}
+                </li>
+              )}
             </ul>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button loading={busy === 'import'} onClick={() => void onConfirmImport()}>

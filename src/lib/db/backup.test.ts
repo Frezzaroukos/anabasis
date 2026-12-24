@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from './schema';
 import { setCurrentUserId } from './session';
 import {
@@ -75,17 +75,19 @@ describe('backup round-trip', () => {
     expect((await db.scheduled_sessions.toArray()).some((s) => s.title === 'Planner Backup')).toBe(true);
   });
 
-  it('rolls back atomically when a row in the file is unusable', async () => {
+  it('rolls back atomically when the database refuses a write', async () => {
+    await createExercise({ name: 'Zercher Squat' });
     await createGoal({ metric: 'sessions', target: 4, period: 'week' });
     const json = await exportAll();
-    const parsed = JSON.parse(json);
-    // Row χωρίς primary key: το bulkPut σκάει — ΤΙΠΟΤΑ δεν πρέπει να έχει γραφτεί.
-    parsed.data.goals = [...parsed.data.goals, { not_an_id: true }];
+    await db.exercises.clear();
     await db.goals.clear();
+    // Οι στόχοι γράφονται μετά τις ασκήσεις: δεν πρέπει να μείνουν ούτε αυτές.
+    const refuse = vi.spyOn(db.goals, 'bulkPut').mockRejectedValue(new Error('disk full'));
 
-    const res = await importAll(JSON.stringify(parsed));
-    expect(res.ok).toBe(false);
-    expect(res.message).toBe('importFailed');
+    const res = await importAll(json);
+    refuse.mockRestore();
+    expect(res).toMatchObject({ ok: false, message: 'importFailed' });
+    expect(await db.exercises.count()).toBe(0);
     expect(await db.goals.count()).toBe(0);
   });
 
@@ -291,7 +293,7 @@ describe('import policy — version gate, LWW, preview', () => {
       data: {
         exercises: [
           { ...existing, name: 'Would Update', updated_at: '2999-01-01T00:00:00.000Z' },
-          { id: 'brand-new-id', updated_at: '2999-01-01T00:00:00.000Z' },
+          { id: 'brand-new-id', name: 'New', updated_at: '2999-01-01T00:00:00.000Z' },
         ],
       },
     });

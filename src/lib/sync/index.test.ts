@@ -77,6 +77,15 @@ function body(call: FetchCall): Record<string, unknown> {
   return JSON.parse(call.init?.body as string) as Record<string, unknown>;
 }
 
+/** Ό,τι έφυγε από έναν πίνακα, σε όλα τα αιτήματα ενός κύκλου. */
+function pushedIds(calls: FetchCall[], tbl: string): unknown[] {
+  return calls
+    .filter((call) => call.url.includes('/sync/push'))
+    .flatMap((call) => body(call).changes as { tbl: string; rows: { id: unknown }[] }[])
+    .filter((change) => change.tbl === tbl)
+    .flatMap((change) => change.rows.map((row) => row.id));
+}
+
 /**
  * Αυτό το vitest env δεν έχει globalThis.localStorage (Node 26 experimental
  * global, jsdom δεν το γεμίζει χωρίς `url`) — ίδιος λόγος που session.ts/
@@ -348,25 +357,14 @@ describe('backfill νέου πίνακα στο push set', () => {
 
     const { calls } = stubFetch({});
     await syncNow();
-
-    const changes = body(calls.find((c) => c.url.includes('/sync/push'))!).changes as Array<{
-      tbl: string;
-      rows: Array<Record<string, unknown>>;
-    }>;
-    const days = changes.find((c) => c.tbl === 'program_days');
-    expect(days!.rows.some((r) => r.id === day.id)).toBe(true);
-    const planned = changes.find((c) => c.tbl === 'scheduled_sessions');
-    expect(planned!.rows.some((r) => r.id === scheduled.id)).toBe(true);
+    expect(pushedIds(calls, 'program_days')).toContain(day.id);
+    expect(pushedIds(calls, 'scheduled_sessions')).toContain(scheduled.id);
 
     // Δεύτερο sync: το backfill έγινε, γυρνάμε σε incremental.
     const second = stubFetch({});
     await syncNow();
-    const secondChanges = body(second.calls.find((c) => c.url.includes('/sync/push'))!)
-      .changes as Array<{ tbl: string; rows: Array<Record<string, unknown>> }>;
-    const secondDays = secondChanges.find((c) => c.tbl === 'program_days');
-    expect(secondDays?.rows.some((r) => r.id === day.id) ?? false).toBe(false);
-    const secondPlanned = secondChanges.find((c) => c.tbl === 'scheduled_sessions');
-    expect(secondPlanned?.rows.some((r) => r.id === scheduled.id) ?? false).toBe(false);
+    expect(pushedIds(second.calls, 'program_days')).not.toContain(day.id);
+    expect(pushedIds(second.calls, 'scheduled_sessions')).not.toContain(scheduled.id);
   });
 });
 

@@ -143,6 +143,8 @@ export interface ImportResult {
   counts?: Record<string, number>;
   /** Πόσα rows αγνοήθηκαν επειδή η βάση είχε ΝΕΟΤΕΡΗ έκδοσή τους (LWW). */
   skipped?: number;
+  /** Πόσα έμειναν έξω επειδή δεν διαβάζονται. */
+  broken?: number;
 }
 
 /** Στεγνή προεπισκόπηση του τι θα κάνει ένα import, χωρίς καμία εγγραφή. */
@@ -160,6 +162,8 @@ export interface ImportPreview {
   update: number;
   /** rows που θα κρατηθούν ως έχουν (η τοπική έκδοση είναι νεότερη/ίδια) */
   skip: number;
+  /** rows που δεν διαβάζονται και θα μείνουν έξω */
+  broken: number;
   perTable?: Record<string, { add: number; update: number; skip: number }>;
 }
 
@@ -223,7 +227,9 @@ function ownProfile(rows: AnyRow[], me: string): AnyRow[] {
 
 type TableStats = Record<string, MergeStats>;
 
-/** Rows χωρίς έγκυρο `id` ρίχνουν το `put` και μαζί του ΟΛΟ το import. */
+const total = (stats: TableStats, key: keyof MergeStats) =>
+  Object.values(stats).reduce((n, s) => n + s[key], 0);
+
 async function applyBackup(data: Record<string, AnyRow[]>): Promise<TableStats> {
   const tables = USER_DATA_TABLES() as unknown as Record<string, AnyTable>;
   const perTable: TableStats = {};
@@ -243,7 +249,7 @@ class DryRun extends Error {}
  */
 export async function previewImport(json: string): Promise<ImportPreview> {
   const parsed = parseBackup(json);
-  if (!parsed.ok) return { ok: false, message: parsed.error, add: 0, update: 0, skip: 0 };
+  if (!parsed.ok) return { ok: false, message: parsed.error, add: 0, update: 0, skip: 0, broken: 0 };
   const b = parsed.backup;
   let stats: TableStats = {};
   try {
@@ -253,7 +259,7 @@ export async function previewImport(json: string): Promise<ImportPreview> {
     });
   } catch (err) {
     if (!(err instanceof DryRun)) {
-      return { ok: false, message: 'importFailed', add: 0, update: 0, skip: 0 };
+      return { ok: false, message: 'importFailed', add: 0, update: 0, skip: 0, broken: 0 };
     }
   }
   const perTable = Object.fromEntries(
@@ -262,15 +268,15 @@ export async function previewImport(json: string): Promise<ImportPreview> {
       { add: s.added, update: s.updated, skip: s.skipped },
     ]),
   );
-  const sum = (key: keyof MergeStats) => Object.values(stats).reduce((n, s) => n + s[key], 0);
   return {
     ok: true,
     version: typeof b.version === 'number' ? b.version : 1,
     scope: b.scope,
     profileId: typeof b.profile_id === 'string' ? b.profile_id : undefined,
-    add: sum('added'),
-    update: sum('updated'),
-    skip: sum('skipped'),
+    add: total(stats, 'added'),
+    update: total(stats, 'updated'),
+    skip: total(stats, 'skipped'),
+    broken: total(stats, 'broken'),
     perTable,
   };
 }
@@ -304,6 +310,7 @@ export async function importAll(json: string): Promise<ImportResult> {
     counts: Object.fromEntries(
       Object.entries(stats).map(([name, s]) => [name, s.added + s.updated]),
     ),
-    skipped: Object.values(stats).reduce((n, s) => n + s.skipped, 0),
+    skipped: total(stats, 'skipped'),
+    broken: total(stats, 'broken'),
   };
 }
