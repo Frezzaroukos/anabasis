@@ -6,6 +6,7 @@ use anabasis_api::app::AppState;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
+use base64::Engine;
 use common::*;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -190,6 +191,119 @@ async fn the_picture_has_a_secret_address_that_changes() {
     assert_eq!(fetch(first).await.status(), StatusCode::NOT_FOUND);
     let none = me.profile(&app, json!({ "avatar_url": "" })).await;
     assert_eq!(none["avatar_url"], Value::Null);
+}
+
+fn data_url(mime: &str, image: &[u8]) -> String {
+    let image = base64::engine::general_purpose::STANDARD.encode(image);
+    format!("data:{mime};base64,{image}")
+}
+
+/// Αντίγραφο της εικόνας με άλλα bytes στη θέση `at`.
+fn patched(image: &[u8], at: usize, bytes: &[u8]) -> Vec<u8> {
+    let mut image = image.to_vec();
+    image[at..at + bytes.len()].copy_from_slice(bytes);
+    image
+}
+
+const AVATAR_PNG: &[u8] = include_bytes!("images/avatar.png");
+const AVATAR_JPG: &[u8] = include_bytes!("images/avatar.jpg");
+const AVATAR_WEBP: &[u8] = include_bytes!("images/avatar.webp");
+const ALPHA_WEBP: &[u8] = include_bytes!("images/alpha.webp");
+const LOSSLESS_WEBP: &[u8] = include_bytes!("images/lossless.webp");
+
+#[tokio::test]
+async fn a_picture_is_a_real_image_of_a_size_everyone_can_open() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let mut url = Value::Null;
+    for (mime, image) in [
+        ("image/png", AVATAR_PNG),
+        ("image/jpeg", AVATAR_JPG),
+        ("image/jpg", AVATAR_JPG),
+        ("image/webp", ALPHA_WEBP),
+        ("image/webp", LOSSLESS_WEBP),
+        ("image/webp", AVATAR_WEBP),
+    ] {
+        let patch = json!({ "avatar_url": data_url(mime, image) });
+        url = me.profile(&app, patch).await["avatar_url"].clone();
+    }
+
+    let sof = AVATAR_JPG
+        .windows(2)
+        .position(|marker| marker == b"\xff\xc0")
+        .unwrap();
+    // Ένα περιττό 0xff πριν από το αληθινό μέγεθος, και ένα ψεύτικο εκεί όπου θα κατέληγε
+    // όποιος το διάβαζε ως τμήμα. Οι browsers βλέπουν 9000×9000.
+    let mut padded = patched(AVATAR_JPG, sof + 5, &[0x23, 0x28, 0x23, 0x28]);
+    padded.insert(sof, 0xff);
+    padded.resize(sof + 2 + 0xc000, 0);
+    padded.extend(b"\xff\xc0\x00\x0b\x08\x01\x00\x01\x00\x01\x01\x11\x00");
+
+    for (what, mime, image) in [
+        (
+            "11500 px",
+            "image/png",
+            &patched(AVATAR_PNG, 16, &[0, 0, 0x2c, 0xec])[..],
+        ),
+        (
+            "513 px",
+            "image/png",
+            &patched(AVATAR_PNG, 20, &[0, 0, 2, 1]),
+        ),
+        ("0 px", "image/png", &patched(AVATAR_PNG, 16, &[0; 4])),
+        (
+            "9000 px",
+            "image/jpeg",
+            &patched(AVATAR_JPG, sof + 5, &[0x23, 0x28]),
+        ),
+        ("κρυμμένα 9000 px", "image/jpeg", &padded),
+        (
+            "16383 px",
+            "image/webp",
+            &patched(AVATAR_WEBP, 26, &[0xff, 0x3f]),
+        ),
+        (
+            "16383 px",
+            "image/webp",
+            &patched(LOSSLESS_WEBP, 21, &[0xff, 0xff]),
+        ),
+        (
+            "65536 px",
+            "image/webp",
+            &patched(ALPHA_WEBP, 24, &[0xff, 0xff]),
+        ),
+        ("JPEG ως PNG", "image/png", AVATAR_JPG),
+        ("PNG ως WebP", "image/webp", AVATAR_PNG),
+        ("κείμενο", "image/png", b"<script>alert(1)</script>"),
+        ("μισή κεφαλίδα", "image/jpeg", &AVATAR_JPG[..sof + 4]),
+        ("τίποτα", "image/webp", b""),
+    ] {
+        let patch = json!({ "avatar_url": data_url(mime, image) });
+        let (status, body) = me.post(&app, "/api/social/profile", patch).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{what}");
+        assert_eq!(body["error"], "invalid_avatar", "{what}");
+    }
+    let (_, profile) = me.get(&app, "/api/social/me").await;
+    assert_eq!(profile["avatar_url"], url, "η παλιά εικόνα μένει");
+
+    // Ό,τι είχε περάσει πριν από τον έλεγχο δεν σερβίρεται πια.
+    let request = || {
+        Request::get(url.as_str().unwrap())
+            .body(Body::empty())
+            .unwrap()
+    };
+    let served = app.clone().oneshot(request()).await.unwrap();
+    assert_eq!(served.headers()["content-type"], "image/webp");
+    sqlx::query("UPDATE accounts SET avatar_url = ?")
+        .bind(data_url(
+            "image/png",
+            &patched(AVATAR_PNG, 16, &[0, 0, 0x2c, 0xec]),
+        ))
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let served = app.clone().oneshot(request()).await.unwrap();
+    assert_eq!(served.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

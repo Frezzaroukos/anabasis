@@ -32,6 +32,7 @@ const NAME_MAX_CHARS: usize = 40;
 const BIO_MAX_CHARS: usize = 160;
 /// Η εφαρμογή στέλνει 256×256 px, που χωρά άνετα εδώ.
 const AVATAR_MAX_CHARS: usize = 120_000;
+const AVATAR_MAX_SIDE: u32 = 512;
 const XP_MAX: i64 = 100_000_000;
 const MAX_LADDERS: usize = 20;
 // Ένα ολόκληρο γυμναστήριο μπορεί να ζητήσει τον ίδιο προπονητή, ή εκείνος να ζητήσει όλους.
@@ -287,7 +288,7 @@ pub async fn update_profile(
         Some(_) => {
             return Err(AppError::bad_request(
                 "invalid_avatar",
-                "Η εικόνα προφίλ πρέπει να είναι αρχείο εικόνας έως 120KB.",
+                "Η εικόνα προφίλ πρέπει να είναι PNG, JPEG ή WebP έως 512×512 και 120KB.",
             ))
         }
     };
@@ -967,5 +968,76 @@ fn decode_avatar(raw: &str) -> Option<(&'static str, Vec<u8>)> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(payload)
         .ok()?;
-    Some((normalized, bytes))
+    let (width, height) = image_size(normalized, &bytes)?;
+    let fits = |side| (1..=AVATAR_MAX_SIDE).contains(&side);
+    (fits(width) && fits(height)).then_some((normalized, bytes))
+}
+
+/// Πλάτος και ύψος από την κεφαλίδα, χωρίς να ανοίξει η εικόνα: λίγα KB γίνονται εύκολα
+/// ένα GB στη μνήμη όποιου τη δει. Ό,τι δεν έχει τη συνηθισμένη μορφή απορρίπτεται, γιατί
+/// ένας browser ίσως διάβαζε εκεί άλλο μέγεθος από εμάς.
+fn image_size(mime: &str, bytes: &[u8]) -> Option<(u32, u32)> {
+    match mime {
+        "image/png" => png_size(bytes),
+        "image/jpeg" => jpeg_size(bytes),
+        _ => webp_size(bytes),
+    }
+}
+
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let header = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")?;
+    Some((big_endian(header.get(..4)?), big_endian(header.get(4..8)?)))
+}
+
+/// Προχωρά από τμήμα σε τμήμα ως εκείνο που γράφει το μέγεθος.
+fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut rest = bytes.strip_prefix(b"\xff\xd8")?;
+    loop {
+        let (marker, segment) = rest.split_first_chunk::<2>()?;
+        let length = big_endian(segment.get(..2)?) as usize;
+        let data = segment.get(2..length)?;
+        match marker {
+            [0xff, 0xc0..=0xc2] => {
+                return Some((big_endian(data.get(3..5)?), big_endian(data.get(1..3)?)));
+            }
+            [0xff, 0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe] => rest = &segment[length..],
+            _ => return None,
+        }
+    }
+}
+
+fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let chunk = bytes.strip_prefix(b"RIFF")?.get(4..)?;
+    let (kind, data) = chunk.strip_prefix(b"WEBP")?.split_first_chunk::<4>()?;
+    let data = data.get(4..)?;
+    match kind {
+        b"VP8X" => Some((
+            little_endian(data.get(4..7)?) + 1,
+            little_endian(data.get(7..10)?) + 1,
+        )),
+        b"VP8L" => {
+            let sides = little_endian(data.strip_prefix(b"\x2f")?.get(..4)?);
+            Some(((sides & 0x3fff) + 1, (sides >> 14 & 0x3fff) + 1))
+        }
+        b"VP8 " => {
+            let sides = data.get(3..)?.strip_prefix(b"\x9d\x01\x2a")?;
+            Some((
+                little_endian(sides.get(..2)?) & 0x3fff,
+                little_endian(sides.get(2..4)?) & 0x3fff,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Έως τέσσερα bytes.
+fn big_endian(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0, |n, byte| n << 8 | u32::from(*byte))
+}
+
+fn little_endian(bytes: &[u8]) -> u32 {
+    bytes
+        .iter()
+        .rev()
+        .fold(0, |n, byte| n << 8 | u32::from(*byte))
 }

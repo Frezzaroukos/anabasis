@@ -298,7 +298,8 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
 - `POST /api/social/profile` body `{ username?, display_name?, avatar_url?, bio?,
   share_profile?, moderation_seen? }` — ό,τι λείπει μένει, το `""` σβήνει. Όλα ή τίποτα.
   Όνομα έως 40 χαρακτήρες, βιογραφικό έως 160, μία γραμμή. 409 `username_taken`· 400
-  `invalid_username` (3–20, `a-z 0-9 _`), `invalid_avatar` (data URL webp/jpeg/png έως 120KB).
+  `invalid_username` (3–20, `a-z 0-9 _`), `invalid_avatar` (data URL έως 120KB με αληθινό webp/jpeg/png,
+  όπως δηλώνεται, έως 512×512).
 - `GET /api/social/avatar/<token>` (χωρίς auth, 300/min) → η εικόνα. Το token αλλάζει με
   κάθε νέα εικόνα.
 - `POST /api/social/stats` body `{ xp, week_xp, streak_days, longest_streak_days, badges,
