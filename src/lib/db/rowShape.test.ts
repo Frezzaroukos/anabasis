@@ -119,6 +119,8 @@ const BROKEN: [string, string, Record<string, unknown>][] = [
   ['τίτλος προπόνησης που δεν είναι κείμενο', 'workouts', { id: 'x', started_at: AT, workout_type: { a: 1 } }],
   ['όνομα χρήστη που δεν είναι κείμενο', 'users', { id: 'x', display_name: { a: 1 } }],
   ['κάρτες αρχικής που δεν είναι λίστα', 'app_settings', { id: 'x', dashboard_cards: 5 }],
+  ['διάθεση έξω από την κλίμακα', 'workouts', { id: 'x', started_at: AT, feel: 9 }],
+  ['άγνωστη περίοδος στόχου', 'goals', { id: 'x', metric: 'sessions', target: 3, period: 'zz' }],
   ['ημερομηνία που δεν διαβάζεται', 'workouts', { id: 'x', started_at: 'χθες' }],
   ['id που είναι αριθμός', 'exercises', { id: 7, name: 'Dip' }],
   ['κενό id', 'exercises', { id: '', name: 'Dip' }],

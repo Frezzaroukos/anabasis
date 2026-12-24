@@ -4,6 +4,7 @@
  * Ο server κρατά τις γραμμές χωρίς να τις διαβάζει, και ένα αρχείο το γράφει ο καθένας:
  * μία άσκηση χωρίς όνομα έριχνε την Αρχική, και με το sync σε κάθε συσκευή.
  */
+import { BUILTIN_GOAL_PERIODS, type GoalPeriod } from './types';
 import type { AnyRow } from './uniqueMerge';
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -19,6 +20,9 @@ const CHECKS = {
   day: (value: unknown) => isDate(value) && /^\d{4}-\d\d-\d\d$/.test(String(value)),
   texts: listOf(isText),
   numbers: listOf(Number.isFinite),
+  /** Από 1 ως 5· το 0 δεν δείχνει τίποτα. */
+  feel: (value: unknown) => [0, 1, 2, 3, 4, 5].includes(value as number),
+  period: (value: unknown) => BUILTIN_GOAL_PERIODS.includes(value as GoalPeriod),
   cards: listOf((card) => isText((card as { key?: unknown } | null)?.key)),
 };
 
@@ -38,7 +42,8 @@ export const SHAPES: Record<string, Shape> = {
     text: 'user_id activity_kind',
     date: 'started_at',
     'date?': 'ended_at',
-    'number?': 'duration_seconds distance_km feel',
+    'number?': 'duration_seconds distance_km',
+    'feel?': 'feel',
     'text?': 'workout_type program_id program_day_id notes',
   },
   sets: {
@@ -110,7 +115,8 @@ export const SHAPES: Record<string, Shape> = {
     'text?': 'user_id icon dot_class',
   },
   goals: {
-    text: 'user_id metric period period_anchor',
+    text: 'user_id metric period_anchor',
+    period: 'period',
     'number?': 'target target_weight target_reps manual_value display_order',
     'text?': 'label activity_key exercise_id skill_id load_mode custom_tracker_id',
   },
