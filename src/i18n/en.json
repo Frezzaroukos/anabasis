@@ -665,6 +665,7 @@
     "volume": "Volume",
     "sessions": "sessions",
     "needMore": "Log this exercise at least twice to see a trend.",
+    "sparseRange": "Too few workouts for a chart in this period. Try a longer one.",
     "noMatch": "No exercise matches.",
     "activities": "Activities",
     "distance": "Distance",

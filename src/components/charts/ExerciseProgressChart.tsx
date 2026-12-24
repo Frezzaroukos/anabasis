@@ -81,6 +81,8 @@ export function resolveMetrics(
 interface ExerciseProgressChartProps {
   /** Ωμά σημεία σε kg (getExerciseProgress) — η μετατροπή μονάδας γίνεται εδώ. */
   rawPoints: ExercisePoint[];
+  /** Έχει γίνει έστω μία φορά, ακόμα κι αν είναι έξω από το διάστημα που φαίνεται. */
+  hasHistory?: boolean;
   /** PRs ΗΔΗ φιλτραρισμένα στην τρέχουσα άσκηση. */
   prs: PersonalRecord[];
   unit: WeightUnit;
@@ -105,6 +107,7 @@ interface ExerciseProgressChartProps {
  */
 export function ExerciseProgressChart({
   rawPoints,
+  hasHistory = false,
   prs,
   unit,
   metrics,
@@ -191,8 +194,15 @@ export function ExerciseProgressChart({
       </div>
 
       {withData.length < 2 ? (
-        <div className="mt-3 rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-          {withData.length === 0 ? t('exercises.detail.noHistory') : t('progress.needMore')}
+        <div className="mt-3 rounded-2xl bg-card p-4.5 text-center text-sm text-muted-foreground">
+          <p className="py-1.5">
+            {hasHistory && range !== 'ALL'
+              ? t('progress.sparseRange')
+              : t(withData.length === 0 ? 'exercises.detail.noHistory' : 'progress.needMore')}
+          </p>
+          {hasHistory && onRangeChange && (
+            <TimeRangeSelector value={range} onChange={onRangeChange} className="mt-3 justify-between" />
+          )}
         </div>
       ) : (
         <div className="mt-3 rounded-2xl bg-card p-4.5 shadow-elevated">

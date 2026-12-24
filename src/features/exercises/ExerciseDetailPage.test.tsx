@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { chooseAction } from '@/test/menu';
 import { recordScreens } from '@/test/screens';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -8,7 +8,7 @@ import { I18nextProvider } from 'react-i18next';
 import en from '@/i18n/en.json';
 import { ExerciseDetailPage } from './ExerciseDetailPage';
 import { setCurrentUserId } from '@/lib/db/session';
-import { addSet, createExercise, endWorkout, startWorkout } from '@/lib/db/queries';
+import { addSet, createExercise, endWorkout, localDay, startWorkout } from '@/lib/db/queries';
 
 beforeAll(async () => {
   await i18next.init({
@@ -74,6 +74,28 @@ describe('ExerciseDetailPage', () => {
     // «last performed» δείχνει το ΤΕΛΕΥΤΑΙΟ σετ (70kg), διαφορετικό από το best
     expect(await screen.findByText(/Last performed/)).toBeTruthy();
     expect(screen.getByText(/70 kg/)).toBeTruthy();
+  });
+
+  it('άσκηση που έχεις να κάνεις πάνω από χρόνο δείχνει το ιστορικό της, όχι «δεν έχει»', async () => {
+    const ex = await createExercise({ name: 'Old Machine', category: 'core' });
+    for (const [monthsAgo, weight_kg] of [[15, 90], [14, 110]] as const) {
+      const day = new Date();
+      day.setMonth(day.getMonth() - monthsAgo);
+      const w = await startWorkout('strength', localDay(day));
+      await addSet({
+        workout_id: w.id, exercise_id: ex.id, weight_kg, bodyweight_kg: null, reps: 5, hold_seconds: null,
+      });
+      await endWorkout(w.id);
+    }
+    renderAt(ex.id);
+    expect(await screen.findByText(/2 sessions/)).toBeTruthy();
+    expect(screen.queryByText(en.exercises.detail.noHistory)).toBeNull();
+
+    // Σε μικρότερο διάστημα εξηγεί γιατί είναι άδειο, και ο δρόμος πίσω μένει.
+    fireEvent.click(screen.getByRole('button', { name: en.progress.range['3m'] }));
+    expect(await screen.findByText(en.progress.sparseRange)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: en.progress.range.all }));
+    expect(await screen.findByText(/2 sessions/)).toBeTruthy();
   });
 
   it('άσκηση που σβήστηκε: το λέει, δεν μένει στη «φόρτωση»', async () => {

@@ -31,6 +31,8 @@ import { CSV, downloadText } from '@/lib/download';
 
 const DETAIL_METRICS: ChartMetric[] = ['reps', 'topWeight', 'e1rm', 'volume', 'hold'];
 
+const YEAR_MS = CHART_RANGE_DAYS['1Y'] * 86_400_000;
+
 /** Η πρόοδος μιας άσκησης: ένα γράφημα, με ό,τι μέτρο διαλέξεις. */
 export function ExerciseDetailPage() {
   const { t } = useTranslation();
@@ -38,23 +40,22 @@ export function ExerciseDetailPage() {
   const settings = useAppSettings();
   const unit = settings?.weight_unit ?? 'kg';
   const [metric, setMetric] = useState<ChartMetric>('topWeight');
-  // Προεπιλογή 1Y — ίδιο παράθυρο με πριν (365 σταθερά), τώρα με πραγματικό
-  // selector αντί να είναι κλειδωμένο.
-  const [range, setRange] = useState<ChartRangeKey>('1Y');
+  const [picked, setPicked] = useState<ChartRangeKey | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
   const exercise = useLiveQuery(async () => (await getExercise(exerciseId)) ?? null, [exerciseId]);
-  const rangeDays = CHART_RANGE_DAYS[range];
-  const rawPoints = useLiveQuery(
-    () => getExerciseProgress(exerciseId, rangeDays),
-    [exerciseId, rangeDays],
-  );
+  const history = useLiveQuery(async () => {
+    const last = await getLastPerformance(exerciseId);
+    // Χωρίς επιλογή, ο τελευταίος χρόνος. Αν την έχεις να την κάνεις πιο πολύ, όλα.
+    const old = last != null && Date.now() - Date.parse(last.achieved_at) > YEAR_MS;
+    const range = picked ?? (old ? 'ALL' : '1Y');
+    return { last, range, points: await getExerciseProgress(exerciseId, CHART_RANGE_DAYS[range]) };
+  }, [exerciseId, picked]);
   const prs = useLiveQuery(
     () => getPRsByExercise(),
     [],
     new Map<string, PersonalRecord[]>(),
   );
-  const last = useLiveQuery(() => getLastPerformance(exerciseId), [exerciseId]);
   const categories = useLiveQuery(() => listExerciseCategories(), [], []);
   const exercisePRs = prs.get(exerciseId) ?? [];
 
@@ -64,9 +65,8 @@ export function ExerciseDetailPage() {
   };
 
   if (exercise === null) return <MissingState label={t('exercises.notFound')} />;
-  if (!exercise || !rawPoints || last === undefined) {
-    return <LoadingState label={t('common.loading')} />;
-  }
+  if (!exercise || !history) return <LoadingState label={t('common.loading')} />;
+  const { last, range, points } = history;
 
   return (
     <div className="animate-page-enter space-y-6">
@@ -115,19 +115,20 @@ export function ExerciseDetailPage() {
       </header>
 
       <ExerciseProgressChart
-        rawPoints={rawPoints}
+        rawPoints={points}
+        hasHistory={last != null}
         prs={exercisePRs}
         unit={unit}
         metrics={DETAIL_METRICS}
         metric={metric}
         onMetricChange={setMetric}
         range={range}
-        onRangeChange={setRange}
+        onRangeChange={setPicked}
         isBodyweight={exercise.is_bodyweight}
       />
 
       {exercise.is_bodyweight && (
-        <BodyVsStrengthChart points={rawPoints} unit={unit} range={range} />
+        <BodyVsStrengthChart points={points} unit={unit} range={range} />
       )}
 
       <ExerciseFormSheet
