@@ -239,3 +239,53 @@ Leg raises : 9+5+5+3
     expect(sessions[2]!.lines[4]!.sets.map((s) => [s.weightKg, s.reps])).toEqual([[10, 8], [10, 8], [10, 6]]);
   });
 });
+
+describe('«Upper» με drop sets, γύρους και max', () => {
+  const [day] = parseWorkoutNoteSessions(
+    `Τρίτη 22-12-2026
+Bw muscle up: 4+2+2+2+2+1
+Pull ups:45kg 2+1+1+ 30kg 4+2
+Bench press: 85kg 2 + 100kg 1+1+1+1 (85kg 4)
+Bicep curls:30kg 2+1+1(d.set 22kg 8kg )+ 6
+Me d.set Tricep one arm πάνω από κεφάλι με βαράκια :15kg 2+2+2 + 10kg 8+6
+Me d.set  βαράκια όρθιο ίσχυα χέρια για Sat: 25kg 3+3+2 + 18kg 4
+Me d.set Tricep two arms πάνω από κεφάλι με βαράκι  :22kg 10+6
+Shadow boxing (jabs + crose + upper cuts ):  rounds max reps its cycle me 8kg + 1 round with no dumbbells
+Μόνο πήχη Sam Sulek exercise cable :45kg 5xmax sets
+Πήχη πάνω και κάτω σε cable 4xmax reps me 20kg 4rounds`,
+    customExercises,
+    'kg',
+    {},
+    undefined,
+    '2026-12-24',
+  );
+  const written = (line: number) =>
+    day!.lines[line]!.sets
+      .map((s) => `${s.weightKg ?? 'bw'}x${s.reps ?? 'max'}${s.setType === 'dropset' ? '↓' : ''}`)
+      .join(' ');
+
+  it.each([
+    [0, 'bwx4 bwx2 bwx2 bwx2 bwx2 bwx1'],
+    [1, '45x2 45x1 45x1 30x4 30x2'],
+    [2, '85x2 100x1 100x1 100x1 100x1 85x4↓'],
+    // «22kg 8kg» = 22 κιλά για 8, και το «+ 6» μένει στα ίδια κιλά.
+    [3, '30x2 30x1 30x1 22x8↓ 22x6'],
+    [4, '15x2 15x2 15x2 10x8↓ 10x6↓'],
+    [5, '25x3 25x3 25x2 18x4↓'],
+    [6, '22x10↓ 22x6↓'],
+    [7, '8xmax bwxmax'],
+    [8, '45xmax 45xmax 45xmax 45xmax 45xmax'],
+    [9, '20xmax 20xmax 20xmax 20xmax'],
+  ])('γραμμή %i', (line, sets) => {
+    expect(written(line)).toBe(sets);
+  });
+
+  it('οι γύροι και το «χωρίς βάρος» δεν μπερδεύουν τις συνηθισμένες γραφές', () => {
+    const sets = (text: string) =>
+      parseWorkoutNotes(text, customExercises)[0]!.sets.map((s) => [s.weightKg, s.reps]);
+    expect(sets('Push ups: 3 rounds of 10')).toEqual([[null, 10], [null, 10], [null, 10]]);
+    expect(sets('Pull ups: 20kg 5 + 8 χωρίς βάρος')).toEqual([[20, 5], [null, 8]]);
+    expect(sets('Bench press: 80kg 5 + 60kg 8')).toEqual([[80, 5], [60, 8]]);
+    expect(sets('Bench press: 80kg 60kg 8')).toEqual([[60, 8]]);
+  });
+});

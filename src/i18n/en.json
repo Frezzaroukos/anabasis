@@ -33,8 +33,12 @@
     "discard": "Discard",
     "typePlaceholder": "Workout name",
     "noExercises": "No exercises yet. Tap below to add one.",
-    "weighted": "Weighted",
     "bodyweight": "Bodyweight",
+    "addedWeight": "Added",
+    "superset": {
+      "open": "Superset open: the next superset sets join it",
+      "end": "Close"
+    },
     "setBodyweightHint": "Add your bodyweight to track total load",
     "addSet": "Add set",
     "reps": "Reps",
@@ -69,10 +73,6 @@
     },
     "activityKind": "Activity",
     "setType": "Set type",
-    "chain": {
-      "activeBanner": "{{type}} chain active",
-      "end": "End chain"
-    },
     "distanceKm": "Distance (km)",
     "pace": "Pace",
     "feel": "How did you feel?",
@@ -816,8 +816,10 @@
       "movementType": "Movement type",
       "equipment": "Equipment",
       "equipmentPlaceholder": "Type and press Enter…",
-      "isWeighted": "Weighted",
-      "isBodyweight": "Bodyweight",
+      "load": "What you lift",
+      "loadWeights": "Weights",
+      "loadBody": "My body",
+      "loadBodyHint": "If you add weight, you write it on each set.",
       "defaultUnit": "Default unit",
       "notes": "Notes",
       "notesPlaceholder": "Cues, form notes…",
@@ -1302,7 +1304,7 @@
       "library": {
         "title": "Exercises, programs and goals",
         "intro": "Set up your library once; you use it in every workout.",
-        "step1": "“New exercise” asks for a name, a category and “Weighted” or “Bodyweight”. The “⋯” next to an exercise has “Edit exercise” and “Archive”. Archiving hides it and keeps its history.",
+        "step1": "“New exercise” asks for a name, a category and what you lift, “Weights” or “My body”. The “⋯” next to an exercise has “Edit exercise” and “Archive”. Archiving hides it and keeps its history.",
         "step2": "Narrow a long list with “Show”, “Category” and “Sort by”. “Show” has “Trained”, “Never trained”, “Mine” and “Archived”.",
         "step3": "The same exercise under two names? Open “Edit exercise” and use “Merge into another exercise”: its sets, records and goals move over. The library also points out possible duplicates.",
         "step4": "A “New program” has days with targets for sets, reps and weight. Start a day from the program or from the “+”. “Duplicate”, in its “⋯”, makes an identical one.",

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { hapticTick } from '@/lib/touch';
 import { queries } from '@/lib/db';
 import { getLastPerformance } from '@/lib/db/queries';
-import { addQuickSets, duplicateSet } from '@/lib/db/workoutHelpers';
+import { addQuickSets, duplicateSet, groupForDropSet } from '@/lib/db/workoutHelpers';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { formatWeight } from '@/lib/units';
 import { buildLastPerformance, suggestNextForExercise } from '@/lib/domain/coach';
@@ -15,13 +15,12 @@ import { formatMove } from '@/features/coach/format';
 import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import type { Exercise, ProgramExercise, SetEntry, SetType } from '@/lib/db/types';
-import { resolveSetGroup, suggestDropWeightKg, type SetChain } from '../utils';
+import { suggestDropWeightKg } from '../utils';
 import { isRestTimerEnabled, startRest } from '../restTimer';
 import type { QuickSet } from '../quickLog';
 import type { SetIntensity } from './AddSetInline';
 import { SetRow } from './SetRow';
 import { AddSetInline } from './AddSetInline';
-import { LoadToggle } from './LoadToggle';
 import { QuickSetsForm } from './QuickSetsForm';
 
 interface ExerciseCardProps {
@@ -30,10 +29,9 @@ interface ExerciseCardProps {
   sets: SetEntry[];
   /** Σωματικό βάρος τη μέρα του workout (snapshot) — φορτίο = bw + πρόσθετο. */
   bodyweightKg: number | null;
-  weighted: boolean;
-  onWeightedChange: (next: boolean) => void;
-  chain: SetChain | null;
-  onChainChange: (next: SetChain | null) => void;
+  /** Το ανοιχτό superset: περνά από άσκηση σε άσκηση μέχρι να το κλείσεις. */
+  supersetId: string | null;
+  onSupersetChange: (id: string) => void;
   /** Η γραμμή του προγράμματος για αυτή την άσκηση — `null` εκτός πλάνου. */
   target?: ProgramExercise | null;
   /** Ξεκίνα κλειστή παρόλο που δεν έχει σετ (άσκηση πλάνου, όχι δική σου επιλογή τώρα). */
@@ -54,10 +52,8 @@ export function ExerciseCard({
   workoutId,
   sets,
   bodyweightKg,
-  weighted,
-  onWeightedChange,
-  chain,
-  onChainChange,
+  supersetId,
+  onSupersetChange,
   target = null,
   startCollapsed = false,
   onNeedBodyweight,
@@ -123,9 +119,6 @@ export function ExerciseCard({
   };
 
   const isHold = exercise.default_unit === 'sec'; // skill/isometric άσκηση — reps γίνεται hold σε δευτερόλεπτα
-  // Οποιαδήποτε μη-hold άσκηση επιτρέπει BW ↔ Weighted toggle, ώστε μια custom
-  // άσκηση (π.χ. Muscle Up) να μη σε κλειδώνει ποτέ σε υποχρεωτικά κιλά.
-  const supportsToggle = !isHold;
   const visibleSets = sets;
   const latestSet = visibleSets[visibleSets.length - 1] ?? null;
   const setBodyweight = exercise.is_bodyweight ? bodyweightKg : null;
@@ -137,6 +130,9 @@ export function ExerciseCard({
     () => getLastPerformance(exercise.id, { excludeWorkoutId: workoutId }),
     [exercise.id, workoutId],
   );
+
+  // Αν σήμερα έκανες ήδη ένα σετ χωρίς κιλά, δεν επιστρέφουν τα κιλά της προηγούμενης φοράς.
+  const previous = latestSet ?? last;
 
   // Coach hint: ίδιος κανόνας double-progression με το Next Moves panel
   // (coach.ts), localized. Κενό όταν coach OFF ή χωρίς ιστορικό (no invented data).
@@ -159,6 +155,14 @@ export function ExerciseCard({
     ? formatMove(coachMove, t, (kg) => formatWeight(kg, unit, { withUnit: true }))
     : null;
 
+  const groupOfNewSet = async () => {
+    if (setType === 'dropset') return groupForDropSet(workoutId, exercise.id);
+    if (setType !== 'superset') return null;
+    const id = supersetId ?? crypto.randomUUID();
+    onSupersetChange(id);
+    return id;
+  };
+
   const onSave = async (
     weightKg: number | null,
     reps: number | null,
@@ -166,8 +170,7 @@ export function ExerciseCard({
     intensity: SetIntensity,
     restPauseReps: number[],
   ) => {
-    const { groupId, chain: nextChain } = resolveSetGroup(setType, chain, crypto.randomUUID());
-    if (nextChain !== chain) onChainChange(nextChain);
+    const groupId = await groupOfNewSet();
     const res = await queries.addSet({
       workout_id: workoutId,
       exercise_id: exercise.id,
@@ -247,25 +250,17 @@ export function ExerciseCard({
     }
   };
 
-  /** 1-tap έναρξη drop set: συνδέει το τελευταίο σετ αν δεν έχει ήδη group_id και ανοίγει τη φόρμα. */
-  const onStartDropSet = async () => {
-    // Πρώτα το UI (σύγχρονα) — αλλιώς το remount της φόρμας μετά το await
-    // θα έσβηνε ό,τι πρόλαβε να πληκτρολογήσει ο χρήστης.
-    const groupId = latestSet ? (latestSet.group_id ?? crypto.randomUUID()) : null;
-    if (latestSet && groupId) onChainChange({ id: groupId, type: 'dropset' });
-    onWeightedChange(true);
+  /** 1-tap έναρξη drop set, με το βάρος ήδη χαμηλωμένο. */
+  const onStartDropSet = () => {
     setDropSeedKg(suggestDropWeightKg(latestSet?.weight_kg ?? null));
     setFormKey((k) => k + 1);
     setSetType('dropset');
     setQuickMode(false);
     setAdding(true);
-    if (latestSet && groupId && !latestSet.group_id) {
-      await queries.updateSet(latestSet.id, { group_id: groupId });
-    }
   };
 
   const onQuickSubmit = async (parsed: QuickSet[]) => {
-    const res = await addQuickSets({ workoutId, exercise, parsed, weighted, bodyweightKg });
+    const res = await addQuickSets({ workoutId, exercise, parsed, bodyweightKg });
     logged(res.newPRs.length);
     setQuickMode(false);
     setAdding(false);
@@ -279,7 +274,7 @@ export function ExerciseCard({
           {
             label: t('workout.addDropSet'),
             Icon: TrendingDown,
-            onSelect: () => void onStartDropSet(),
+            onSelect: onStartDropSet,
           },
         ]
       : []),
@@ -362,7 +357,7 @@ export function ExerciseCard({
             <SetRow
               key={s.id}
               set={s}
-              weighted={weighted}
+              bodyweight={exercise.is_bodyweight}
               holdMode={isHold}
               onDuplicated={logged}
               onMoveToExercise={onMoveSet ? () => onMoveSet(s.id) : undefined}
@@ -372,15 +367,9 @@ export function ExerciseCard({
       )}
 
       <div className="border-t border-border/40 p-2">
-        {(adding || quickMode) && supportsToggle && (
-          <div className="mb-2 flex">
-            <LoadToggle weighted={weighted} onChange={onWeightedChange} />
-          </div>
-        )}
         {quickMode ? (
           <QuickSetsForm
-            weighted={weighted}
-            isHold={isHold}
+            exercise={exercise}
             unit={unit}
             onSubmit={onQuickSubmit}
             onCancel={() => setQuickMode(false)}
@@ -389,12 +378,12 @@ export function ExerciseCard({
           <>
             <AddSetInline
               key={formKey}
-              weighted={weighted}
+              bodyweight={exercise.is_bodyweight}
               holdMode={isHold}
               unit={unit}
-              initialWeight={dropSeedKg ?? latestSet?.weight_kg ?? last?.weight_kg ?? null}
-              initialReps={latestSet?.reps ?? last?.reps ?? null}
-              initialHoldSeconds={latestSet?.hold_seconds ?? last?.hold_seconds ?? null}
+              initialWeight={dropSeedKg ?? previous?.weight_kg ?? null}
+              initialReps={previous?.reps ?? null}
+              initialHoldSeconds={previous?.hold_seconds ?? null}
               lastLabel={
                 last && (last.weight_kg != null || last.reps != null || last.hold_seconds != null)
                   ? `${t('workout.previous')}: ${

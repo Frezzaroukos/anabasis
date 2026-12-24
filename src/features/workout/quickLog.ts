@@ -32,6 +32,8 @@ export interface QuickSet {
 }
 
 const MAX_MULTIPLIER_SETS = 30;
+/** Πάνω από τόσα, το «80kg 60kg» είναι όντως δύο βάρη. */
+const MAX_REPS_BY_MISTAKE = 30;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -304,7 +306,12 @@ function parsePlainChunkWithState(
       // «80kg x 8 x 3» = 3 σετ των 8, όπως και το «80x8x3».
       const chain = repSlice.match(/^\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+)$/i);
       const reps = parseRepTokens(chain ? `${chain[2]}x${chain[1]}` : repSlice);
-      if (reps.length === 0 && i === matches.length - 1) {
+      const before = matches[i - 1];
+      if (reps.length === 0 && before && weightVal <= MAX_REPS_BY_MISTAKE && !raw.slice(before.index + before[0].length, m.index).trim()) {
+        // «22kg 8kg»: δύο βάρη στη σειρά δεν γίνονται, το δεύτερο είναι επαναλήψεις.
+        lastWeightKg = unitToKg(Number(before[1]!.replace(',', '.')), normalizeExplicitUnit(before[2]!), unit);
+        out.push(makeSet(lastWeightKg, { reps: weightVal }));
+      } else if (reps.length === 0 && i === matches.length - 1) {
         pendingWeightKg = wKg;
       } else {
         for (const tok of reps) out.push(makeSet(wKg, tok));

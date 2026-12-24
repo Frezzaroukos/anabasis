@@ -20,7 +20,7 @@ import { getCurrentUserId } from '@/lib/db/session';
 import type { Exercise, PersonalRecord, Workout } from '@/lib/db/types';
 import { useWorkoutSets, useWorkoutExerciseIds } from '@/hooks/useWorkoutSets';
 import { getWorkoutPlan } from '@/lib/db/schedule';
-import { isEmptyDraftWorkout, isSetLoggedActivity, type SetChain } from '../utils';
+import { isEmptyDraftWorkout, isSetLoggedActivity } from '../utils';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   getActivity,
@@ -135,8 +135,7 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
   // Memory-only by design: refresh discards them (sets persist).
   const [pending, setPending] = useState<Exercise[]>([]);
   const [dismissedPlanIds, setDismissedPlanIds] = useState<Set<string>>(new Set());
-  const [weightedById, setWeightedById] = useState<Record<string, boolean>>({});
-  const [chain, setChain] = useState<SetChain | null>(null);
+  const [supersetId, setSupersetId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   /** Το σετ που περιμένει να διαλέξεις σε ποια άσκηση ανήκει. */
   const [movingSet, setMovingSet] = useState<string | null>(null);
@@ -219,10 +218,6 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
     }
     if (orderedIds.includes(ex.id)) return;
     setPending((cur) => [...cur, ex]);
-    setWeightedById((cur) => ({
-      ...cur,
-      [ex.id]: !ex.is_bodyweight, // BW exercises default to bodyweight mode
-    }));
   };
 
   const onRemoveEmptyExercise = (id: string) => {
@@ -251,11 +246,6 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
       ...cur,
       ...seeded.filter((ex) => !orderedIds.includes(ex.id) && !cur.some((p) => p.id === ex.id)),
     ]);
-    setWeightedById((cur) => {
-      const next = { ...cur };
-      for (const ex of seeded) if (!(ex.id in next)) next[ex.id] = !ex.is_bodyweight;
-      return next;
-    });
     // Μία φορά: με refresh ή «πίσω» θα ξαναγύριζαν και όσες αφαίρεσε ο χρήστης.
     navigate(location.pathname, { replace: true });
   }, [exercises, location.pathname, location.state, navigate, orderedIds]);
@@ -299,11 +289,6 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
       .filter((ex): ex is Exercise => ex != null);
     if (loaded.length === 0) return;
     setPending((cur) => [...cur, ...loaded.filter((ex) => !cur.some((p) => p.id === ex.id))]);
-    setWeightedById((cur) => {
-      const next = { ...cur };
-      for (const ex of loaded) if (!(ex.id in next)) next[ex.id] = !ex.is_bodyweight;
-      return next;
-    });
   }, [exerciseById, exercises.length, workout.id]);
 
   useEffect(() => {
@@ -439,19 +424,19 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
 
         {isSetLogged ? (
           <>
-            {chain && (
+            {supersetId && (
               <div className="mb-3 flex items-center justify-between gap-2 rounded-md border border-dashed border-primary/50 bg-primary/5 px-3 py-2 text-xs">
                 <span className="flex items-center gap-1.5 font-medium text-primary">
                   <Link2 className="h-3.5 w-3.5" aria-hidden />
-                  {t('workout.chain.activeBanner', { type: t(`setType.${chain.type}`) })}
+                  {t('workout.superset.open')}
                 </span>
                 <Button
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2 text-xs tap:min-h-11"
-                  onClick={() => setChain(null)}
+                  onClick={() => setSupersetId(null)}
                 >
-                  {t('workout.chain.end')}
+                  {t('workout.superset.end')}
                 </Button>
               </div>
             )}
@@ -472,10 +457,6 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
                   const ex = exerciseById.get(id);
                   if (!ex) return null;
                   const exSets = setsByExercise.get(id) ?? [];
-                  const latestExSet = exSets[exSets.length - 1];
-                  const weightedDefault =
-                    latestExSet != null ? latestExSet.weight_kg != null : !ex.is_bodyweight;
-                  const weighted = weightedById[id] ?? weightedDefault;
                   return (
                     <ExerciseCard
                       key={id}
@@ -483,12 +464,8 @@ export function ActiveWorkoutView({ workout, visible = true, onMinimize }: Activ
                       workoutId={workout.id}
                       sets={exSets}
                       bodyweightKg={bodyweightKg}
-                      weighted={weighted}
-                      onWeightedChange={(next) =>
-                        setWeightedById((cur) => ({ ...cur, [id]: next }))
-                      }
-                      chain={chain}
-                      onChainChange={setChain}
+                      supersetId={supersetId}
+                      onSupersetChange={setSupersetId}
                       target={planByExerciseId.get(id) ?? null}
                       // Οι ασκήσεις του πλάνου ξεκινούν κλειστές: αλλιώς ένα
                       // πρόγραμμα 10 ασκήσεων άνοιγε 10 φόρμες μαζί.

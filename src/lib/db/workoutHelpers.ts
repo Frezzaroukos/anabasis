@@ -16,6 +16,7 @@ import {
   localDay,
   saveBodyMetric,
   startWorkout,
+  updateSet,
 } from './queries';
 import type { BodyMetric, Exercise, PRType, SetEntry } from './types';
 import { inferExerciseDefaults } from '@/lib/domain/exerciseDefaults';
@@ -30,11 +31,10 @@ export async function addQuickSets(opts: {
   workoutId: string;
   exercise: Exercise;
   parsed: QuickSet[];
-  weighted: boolean;
   bodyweightKg: number | null;
   noteFallback?: string | null;
 }): Promise<{ setsAdded: number; newPRs: PRType[] }> {
-  const { workoutId, exercise, parsed, weighted, bodyweightKg, noteFallback = null } = opts;
+  const { workoutId, exercise, parsed, bodyweightKg, noteFallback = null } = opts;
   const isHold = exercise.default_unit === 'sec';
   const setBodyweight = exercise.is_bodyweight ? bodyweightKg : null;
   const groupIds = new Map<number, string>();
@@ -51,14 +51,13 @@ export async function addQuickSets(opts: {
       groupId = existing;
     }
 
-    const weightKg = s.weightKg != null ? s.weightKg : weighted ? null : null;
     const setType = s.setType ?? 'normal';
     const notes = s.notes ?? noteFallback;
 
     const res = await addSet({
       workout_id: workoutId,
       exercise_id: exercise.id,
-      weight_kg: weightKg,
+      weight_kg: s.weightKg,
       bodyweight_kg: setBodyweight,
       reps: isHold ? null : s.reps,
       hold_seconds: isHold ? s.reps : null,
@@ -72,6 +71,26 @@ export async function addQuickSets(opts: {
   }
 
   return { setsAdded: parsed.length, newPRs };
+}
+
+/**
+ * Το drop set ανήκει στο σετ που προηγήθηκε, στην ίδια άσκηση: παίρνουν κοινό group_id.
+ * `before` = ο αριθμός του, όταν υπάρχει ήδη και απλώς άλλαξε τύπο.
+ */
+export async function groupForDropSet(
+  workoutId: string,
+  exerciseId: string,
+  before = Infinity,
+): Promise<string> {
+  const earlier = await db.sets
+    .where('workout_id')
+    .equals(workoutId)
+    .and((s) => s.exercise_id === exerciseId && s.deleted_at == null && s.set_number < before)
+    .sortBy('set_number');
+  const previous = earlier.at(-1);
+  const groupId = previous?.group_id ?? crypto.randomUUID();
+  if (previous && previous.group_id == null) await updateSet(previous.id, { group_id: groupId });
+  return groupId;
 }
 
 /** Αντιγράφει ένα υπάρχον σετ με ένα tap («+1 ίδιο σετ»). */
@@ -167,7 +186,6 @@ export async function savePastedWorkout(opts: {
       workoutId: targetWorkoutId,
       exercise: ex,
       parsed: line.sets,
-      weighted: line.sets.some((s) => s.weightKg != null),
       bodyweightKg,
       noteFallback: line.noteHint ?? null,
     });

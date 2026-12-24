@@ -5,7 +5,6 @@ import { BottomSheet } from '@/components/ui/sheet';
 import { Field, FieldGroup, Input, Textarea } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { SuggestInput } from '@/components/ui/suggest-input';
-import { SwitchRow } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { createExercise, updateExercise, listExercises, deleteExercise } from '@/lib/db/queries';
 import { getMergeImpact, mergeExercises } from '@/lib/db/exerciseMerge';
@@ -31,7 +30,6 @@ interface FormState {
   category: string;
   movement_type: MovementType;
   equipment: string[];
-  is_weighted: boolean;
   is_bodyweight: boolean;
   default_unit: DefaultUnit;
   notes: string;
@@ -43,7 +41,6 @@ function stateFromExercise(exercise: Exercise | undefined): FormState {
     category: exercise?.category ?? '',
     movement_type: exercise?.movement_type ?? 'compound',
     equipment: exercise?.equipment ?? [],
-    is_weighted: exercise?.is_weighted ?? true,
     is_bodyweight: exercise?.is_bodyweight ?? false,
     default_unit: exercise?.default_unit ?? 'kg',
     notes: exercise?.notes ?? '',
@@ -139,7 +136,7 @@ export function ExerciseFormSheet({
         category: form.category.trim() || 'other',
         movement_type: form.movement_type,
         equipment: form.equipment,
-        is_weighted: form.is_weighted,
+        is_weighted: !form.is_bodyweight || (exercise?.is_weighted ?? true),
         is_bodyweight: form.is_bodyweight,
         default_unit: form.default_unit,
         notes: form.notes.trim() || null,
@@ -203,16 +200,20 @@ export function ExerciseFormSheet({
           placeholder={t('exercises.form.equipmentPlaceholder')}
         />
 
-        <SwitchRow
-          label={t('exercises.form.isWeighted')}
-          checked={form.is_weighted}
-          onChange={(is_weighted) => patch({ is_weighted })}
-        />
-        <SwitchRow
-          label={t('exercises.form.isBodyweight')}
-          checked={form.is_bodyweight}
-          onChange={(is_bodyweight) => patch({ is_bodyweight })}
-        />
+        <FieldGroup label={t('exercises.form.load')}>
+          <Segmented
+            label={t('exercises.form.load')}
+            value={form.is_bodyweight ? 'body' : 'weights'}
+            options={[
+              { value: 'weights', label: t('exercises.form.loadWeights') },
+              { value: 'body', label: t('exercises.form.loadBody') },
+            ]}
+            onChange={(load) => patch({ is_bodyweight: load === 'body' })}
+          />
+          {form.is_bodyweight && (
+            <p className="text-xs text-muted-foreground">{t('exercises.form.loadBodyHint')}</p>
+          )}
+        </FieldGroup>
 
         {/* Ελεύθερη μονάδα (μέτρα, θερμίδες, όροφοι…): οι έτοιμες είναι προτάσεις, όχι όρια. */}
         <SuggestInput

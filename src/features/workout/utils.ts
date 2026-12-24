@@ -69,47 +69,9 @@ export interface SetFormValues {
   tempo: string | null;
 }
 
-/** Τύποι σετ που ενώνονται σε αλυσίδα μέσω κοινού group_id. */
-export const CHAIN_SET_TYPES: SetType[] = ['dropset', 'superset'];
-
-export type ChainType = 'dropset' | 'superset';
-
-export function isChainSetType(t: SetType): t is ChainType {
-  return (CHAIN_SET_TYPES as SetType[]).includes(t);
-}
-
-/** Ενεργή αλυσίδα σετ (dropset/superset) στο τρέχον workout. */
-export interface SetChain {
-  id: string;
-  type: ChainType;
-}
-
-export interface ResolvedSetGroup {
-  groupId: string | null;
-  chain: SetChain | null;
-}
-
-/**
- * Αποφασίζει το group_id ενός νέου σετ δεδομένου του τύπου του και της
- * τρέχουσας ενεργής αλυσίδας. Ίδιος τύπος chain όσο είναι ήδη ενεργή →
- * ξαναχρησιμοποιεί το group_id (συνέχεια της αλυσίδας). Διαφορετικός
- * chain-τύπος (ή καμία ενεργή αλυσίδα) → ανοίγει καινούρια με το `newId`
- * που παράγεται απ' έξω (crypto.randomUUID), ώστε η συνάρτηση να μένει pure.
- * Μη-chain τύποι (normal/warmup/rest_pause/amrap/failure) δεν αγγίζουν την αλυσίδα.
- */
-export function resolveSetGroup(
-  setType: SetType,
-  activeChain: SetChain | null,
-  newId: string,
-): ResolvedSetGroup {
-  if (!isChainSetType(setType)) {
-    return { groupId: null, chain: activeChain };
-  }
-  if (activeChain && activeChain.type === setType) {
-    return { groupId: activeChain.id, chain: activeChain };
-  }
-  const chain: SetChain = { id: newId, type: setType };
-  return { groupId: chain.id, chain };
+/** Τύποι σετ που πάνε μαζί με άλλα, με κοινό group_id. */
+export function isGroupedSetType(type: SetType): boolean {
+  return type === 'dropset' || type === 'superset';
 }
 
 /*

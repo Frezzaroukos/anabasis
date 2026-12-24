@@ -3,18 +3,19 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Copy, Link2, Pencil, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { queries } from '@/lib/db';
-import { duplicateSet } from '@/lib/db/workoutHelpers';
+import { duplicateSet, groupForDropSet } from '@/lib/db/workoutHelpers';
 import { restoreSet } from '@/lib/db/workoutRestore';
 import { ActionMenu } from '@/components/ui/ActionMenu';
 import { useToast } from '@/components/ui/toast-context';
 import { BUILTIN_SET_TYPES, type SetEntry, type SetType } from '@/lib/db/types';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { AddSetInline, type SetIntensity } from './AddSetInline';
-import { formatSet, groupColorClass, isChainSetType } from '../utils';
+import { formatSet, groupColorClass, isGroupedSetType } from '../utils';
 
 interface SetRowProps {
   set: SetEntry;
-  weighted: boolean;
+  /** Άσκηση με το σώμα: τα κιλά είναι πρόσθετα. */
+  bodyweight?: boolean;
   /** Άσκηση skill/isometric — δείχνει hold (δευτ) αντί για reps στο edit. */
   holdMode?: boolean;
   /** Ενεργοποιεί τη σύντομη λάμψη καταγραφής (true στο active workout, false στο history view). */
@@ -37,7 +38,7 @@ const COMMIT_GLOW_MS = 300;
  */
 export function SetRow({
   set,
-  weighted,
+  bodyweight = false,
   holdMode = false,
   animateCommit = true,
   onDuplicated,
@@ -144,10 +145,14 @@ export function SetRow({
   // Αλλαγή set_type σε ήδη καταγεγραμμένο σετ (π.χ. διόρθωση σε dropset εκ
   // των υστέρων) — commit άμεσα, δεν περιμένει το «Αποθήκευση» της φόρμας.
   const onChangeSetType = async (nextType: SetType) => {
+    const newGroup = () =>
+      nextType === 'dropset'
+        ? groupForDropSet(set.workout_id, set.exercise_id, set.set_number)
+        : crypto.randomUUID();
     await queries.updateSet(set.id, {
       set_type: nextType,
       ...(nextType === 'rest_pause' ? {} : { rest_pause_reps: [] }),
-      group_id: isChainSetType(nextType) ? (set.group_id ?? crypto.randomUUID()) : null,
+      group_id: isGroupedSetType(nextType) ? (set.group_id ?? (await newGroup())) : null,
     });
   };
 
@@ -155,7 +160,8 @@ export function SetRow({
     return (
       <div className="bg-elevated p-2">
         <AddSetInline
-          weighted={set.weight_kg != null || weighted}
+          // Παλιό σετ με βάρη που γράφτηκε χωρίς κιλά: διορθώνεται και χωρίς να τα θυμάσαι.
+          bodyweight={bodyweight || set.weight_kg == null}
           holdMode={holdMode}
           unit={unit}
           initialWeight={set.weight_kg}

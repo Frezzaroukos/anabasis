@@ -110,7 +110,9 @@ export function ProgramExerciseRow({ item, exercise, actions }: ProgramExerciseR
         )}
 
         {showWeight ? (
-          <Field label={`${t('common.weight')} (${t(`common.${unit}`)})`}>
+          <Field
+            label={`${t(exercise.is_bodyweight ? 'workout.addedWeight' : 'common.weight')} (${t(`common.${unit}`)})`}
+          >
             <Input
               inputMode="decimal"
               type="number"

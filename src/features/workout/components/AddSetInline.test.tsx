@@ -23,7 +23,7 @@ const SAVE = en.workout.addSet; // "Add set"
 
 describe('AddSetInline — hold vs reps flow', () => {
   it('wires aria-invalid + aria-describedby to the field error message', () => {
-    render(wrap(<AddSetInline weighted initialWeight={100} onSave={() => {}} />));
+    render(wrap(<AddSetInline initialWeight={100} onSave={() => {}} />));
 
     const reps = screen.getByLabelText(REPS_LABEL);
     fireEvent.change(reps, { target: { value: '0' } });
@@ -42,7 +42,7 @@ describe('AddSetInline — hold vs reps flow', () => {
   });
 
   it('links the weight validation error with aria-describedby', () => {
-    render(wrap(<AddSetInline weighted initialWeight={100} initialReps={5} onSave={() => {}} />));
+    render(wrap(<AddSetInline initialWeight={100} initialReps={5} onSave={() => {}} />));
     const weight = screen.getByLabelText(/Weight/);
     fireEvent.change(weight, { target: { value: '5000' } });
     expect(weight.getAttribute('aria-invalid')).toBe('true');
@@ -52,7 +52,7 @@ describe('AddSetInline — hold vs reps flow', () => {
 
   it('accepts half/partial repetitions like 2.5 and rejects zero or >2-decimal reps', () => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted={false} onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight onSave={onSave} />));
 
     for (const bad of ['0', '2.555']) {
       fireEvent.change(screen.getByLabelText(REPS_LABEL), { target: { value: bad } });
@@ -67,7 +67,7 @@ describe('AddSetInline — hold vs reps flow', () => {
   });
 
   it('το «−» δεν μπαίνει καν στο πεδίο', () => {
-    render(wrap(<AddSetInline weighted={false} onSave={vi.fn()} />));
+    render(wrap(<AddSetInline bodyweight onSave={vi.fn()} />));
     const reps = screen.getByLabelText<HTMLInputElement>(REPS_LABEL);
     fireEvent.change(reps, { target: { value: '-5' } });
     expect(reps.value).toBe('5');
@@ -78,7 +78,6 @@ describe('AddSetInline — hold vs reps flow', () => {
     render(
       wrap(
         <AddSetInline
-          weighted
           initialWeight={18}
           setType="amrap"
           onSetTypeChange={() => {}}
@@ -100,7 +99,7 @@ describe('AddSetInline — hold vs reps flow', () => {
 
   it.each([['11', '0'], ['0', '0'], ['8', '1.5']])('rejects invalid intensity RPE=%s, RIR=%s', (rpe, rir) => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted={false} initialReps={8} onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight initialReps={8} onSave={onSave} />));
     fireEvent.click(screen.getByRole('button', { name: en.workout.intensityShow }));
     fireEvent.change(screen.getByLabelText(en.workout.rpe), { target: { value: rpe } });
     fireEvent.change(screen.getByLabelText(en.workout.rir), { target: { value: rir } });
@@ -110,7 +109,7 @@ describe('AddSetInline — hold vs reps flow', () => {
 
   it('rejects absurd magnitudes (stuck-zero typo) but accepts large-but-plausible loads', () => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted initialWeight={100} onSave={onSave} />));
+    render(wrap(<AddSetInline initialWeight={100} onSave={onSave} />));
 
     // 250 reps — σχεδόν σίγουρα κολλημένο μηδέν, απορρίπτεται
     fireEvent.change(screen.getByLabelText(REPS_LABEL), { target: { value: '2500' } });
@@ -128,7 +127,7 @@ describe('AddSetInline — hold vs reps flow', () => {
 
   it('keeps values and announces failed writes, then allows an explicit retry', async () => {
     const onSave = vi.fn().mockRejectedValueOnce(new Error('disk error')).mockResolvedValue(undefined);
-    render(wrap(<AddSetInline weighted initialWeight={40} initialReps={8} onSave={onSave} />));
+    render(wrap(<AddSetInline initialWeight={40} initialReps={8} onSave={onSave} />));
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(en.workout.saveFailed));
     expect(screen.getByLabelText(REPS_LABEL)).toHaveProperty('value', '8');
@@ -143,7 +142,7 @@ describe('AddSetInline — hold vs reps flow', () => {
 
   it('μετά από επιτυχές save κρατά βάρος+reps αλλά καθαρίζει RPE/RIR/σημείωση', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    render(wrap(<AddSetInline weighted initialWeight={60} initialReps={8} onSave={onSave} />));
+    render(wrap(<AddSetInline initialWeight={60} initialReps={8} onSave={onSave} />));
     fireEvent.click(screen.getByText(en.workout.intensityShow));
     fireEvent.change(screen.getByLabelText(en.workout.rpe), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
@@ -158,22 +157,22 @@ describe('AddSetInline — hold vs reps flow', () => {
 
   it('γεμίζει τα προηγούμενα όταν φτάνουν ΜΕΤΑ το πρώτο render, αλλά δεν πατά ό,τι πληκτρολόγησε ο χρήστης', () => {
     const onSave = vi.fn();
-    const { rerender } = render(wrap(<AddSetInline weighted onSave={onSave} />));
+    const { rerender } = render(wrap(<AddSetInline onSave={onSave} />));
     expect(screen.getByLabelText(REPS_LABEL)).toHaveProperty('value', '');
     // Το IndexedDB απάντησε: «την προηγούμενη φορά 70kg × 6».
-    rerender(wrap(<AddSetInline weighted initialWeight={70} initialReps={6} onSave={onSave} />));
+    rerender(wrap(<AddSetInline initialWeight={70} initialReps={6} onSave={onSave} />));
     expect(screen.getByLabelText(/Weight/)).toHaveProperty('value', '70');
     expect(screen.getByLabelText(REPS_LABEL)).toHaveProperty('value', '6');
     // Ο χρήστης αλλάζει τα reps· νέο initial (π.χ. άλλο latestSet) δεν τα ξαναγράφει.
     fireEvent.change(screen.getByLabelText(REPS_LABEL), { target: { value: '9' } });
-    rerender(wrap(<AddSetInline weighted initialWeight={70} initialReps={7} onSave={onSave} />));
+    rerender(wrap(<AddSetInline initialWeight={70} initialReps={7} onSave={onSave} />));
     expect(screen.getByLabelText(REPS_LABEL)).toHaveProperty('value', '9');
   });
 
   it('serializes rapid keyboard saves until the first write finishes', async () => {
     let resolve!: () => void;
     const onSave = vi.fn(() => new Promise<void>((done) => { resolve = done; }));
-    render(wrap(<AddSetInline weighted={false} initialReps={8} onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight initialReps={8} onSave={onSave} />));
     const input = screen.getByLabelText(REPS_LABEL);
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -187,7 +186,7 @@ describe('AddSetInline — hold vs reps flow', () => {
     const onSave = vi.fn<
       (w: number | null, r: number | null, h: number | null, i: SetIntensity) => void
     >();
-    render(wrap(<AddSetInline weighted={false} onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight onSave={onSave} />));
 
     expect(screen.getByLabelText(REPS_LABEL)).toBeTruthy();
     expect(screen.queryByLabelText(HOLD_LABEL)).toBeNull();
@@ -200,7 +199,7 @@ describe('AddSetInline — hold vs reps flow', () => {
 
   it('holdMode: δείχνει Hold (sec), σώζει hold χωρίς reps', () => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted={false} holdMode onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight holdMode onSave={onSave} />));
 
     expect(screen.getByLabelText(HOLD_LABEL)).toBeTruthy();
     expect(screen.queryByLabelText(REPS_LABEL)).toBeNull();
@@ -212,14 +211,14 @@ describe('AddSetInline — hold vs reps flow', () => {
   });
 
   it('set type isometric → hold field ακόμη κι όταν holdMode=false', () => {
-    render(wrap(<AddSetInline weighted={false} setType="isometric" onSetTypeChange={() => {}} onSave={() => {}} />));
+    render(wrap(<AddSetInline bodyweight setType="isometric" onSetTypeChange={() => {}} onSave={() => {}} />));
     expect(screen.getByLabelText(HOLD_LABEL)).toBeTruthy();
     expect(screen.queryByLabelText(REPS_LABEL)).toBeNull();
   });
 
-  it('weighted: σώζει βάρος (kg) + reps', () => {
+  it('με βάρη: σώζει βάρος (kg) + reps', () => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted onSave={onSave} />));
+    render(wrap(<AddSetInline onSave={onSave} />));
 
     fireEvent.change(screen.getByLabelText(/Weight/), { target: { value: '40' } });
     fireEvent.change(screen.getByLabelText(REPS_LABEL), { target: { value: '5' } });
@@ -229,14 +228,14 @@ describe('AddSetInline — hold vs reps flow', () => {
   });
 
   it('save disabled χωρίς reps', () => {
-    render(wrap(<AddSetInline weighted={false} onSave={() => {}} />));
+    render(wrap(<AddSetInline bodyweight onSave={() => {}} />));
     expect(screen.getByRole('button', { name: SAVE })).toHaveProperty('disabled', true);
   });
 
   it('εναλλαγή σε hold type καθαρίζει stale reps (polish)', () => {
     function Controlled() {
       const [st, setSt] = useState<SetType>('normal');
-      return <AddSetInline weighted={false} setType={st} onSetTypeChange={setSt} onSave={() => {}} />;
+      return <AddSetInline bodyweight setType={st} onSetTypeChange={setSt} onSave={() => {}} />;
     }
     render(wrap(<Controlled />));
 
@@ -257,7 +256,7 @@ describe('AddSetInline — hold vs reps flow', () => {
     render(
       wrap(
         <AddSetInline
-          weighted={false}
+          bodyweight
           setType="rest_pause"
           onSetTypeChange={() => {}}
           onSave={onSave}
@@ -279,7 +278,7 @@ describe('AddSetInline — hold vs reps flow', () => {
 describe('AddSetInline — one-thumb steppers', () => {
   it('weight ±2.5 kg and reps ±1 without the keyboard, then saves the stepped values', () => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted initialWeight={60} initialReps={8} onSave={onSave} />));
+    render(wrap(<AddSetInline initialWeight={60} initialReps={8} onSave={onSave} />));
 
     fireEvent.click(screen.getByRole('button', { name: '+2.5 kg' }));
     fireEvent.click(screen.getByRole('button', { name: '+2.5 kg' }));
@@ -296,7 +295,7 @@ describe('AddSetInline — one-thumb steppers', () => {
 
   it('lb steps by 5 and the save still stores kilograms', () => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted unit="lb" initialReps={5} onSave={onSave} />));
+    render(wrap(<AddSetInline unit="lb" initialReps={5} onSave={onSave} />));
     fireEvent.click(screen.getByRole('button', { name: '+5 lb' }));
     expect(screen.getByLabelText(/Weight/)).toHaveProperty('value', '5');
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
@@ -304,7 +303,7 @@ describe('AddSetInline — one-thumb steppers', () => {
   });
 
   it('reps never step below 1; blank + «+1» starts at 1', () => {
-    render(wrap(<AddSetInline weighted={false} onSave={() => {}} />));
+    render(wrap(<AddSetInline bodyweight onSave={() => {}} />));
     const reps = screen.getByLabelText(REPS_LABEL);
     fireEvent.click(screen.getByRole('button', { name: en.workout.stepRepsDown }));
     expect(reps).toHaveProperty('value', '');
@@ -316,7 +315,7 @@ describe('AddSetInline — one-thumb steppers', () => {
 
   it('holds step by 5 seconds and never below 1', () => {
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted={false} holdMode initialHoldSeconds={5} onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight holdMode initialHoldSeconds={5} onSave={onSave} />));
     const down = en.workout.stepHoldDown.replace('{{n}}', '5');
     const up = en.workout.stepHoldUp.replace('{{n}}', '5');
     fireEvent.click(screen.getByRole('button', { name: down }));
@@ -329,9 +328,9 @@ describe('AddSetInline — one-thumb steppers', () => {
   });
 
   it('a stepper tap counts as an edit: late "last time" values do not overwrite it', () => {
-    const { rerender } = render(wrap(<AddSetInline weighted onSave={() => {}} />));
+    const { rerender } = render(wrap(<AddSetInline onSave={() => {}} />));
     fireEvent.click(screen.getByRole('button', { name: '+2.5 kg' }));
-    rerender(wrap(<AddSetInline weighted initialWeight={80} onSave={() => {}} />));
+    rerender(wrap(<AddSetInline initialWeight={80} onSave={() => {}} />));
     expect(screen.getByLabelText(/Weight/)).toHaveProperty('value', '2.5');
   });
 });
@@ -348,7 +347,7 @@ describe('AddSetInline — focus after save on touch screens', () => {
   it('a tap on «Add set» does not re-open the soft keyboard', async () => {
     setPointer(true);
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted={false} initialReps={8} onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight initialReps={8} onSave={onSave} />));
     const button = screen.getByRole('button', { name: SAVE });
     button.focus();
     fireEvent.click(button);
@@ -361,7 +360,7 @@ describe('AddSetInline — focus after save on touch screens', () => {
   it('Enter/«Done» keeps the keyboard flow: focus returns to reps', async () => {
     setPointer(true);
     const onSave = vi.fn();
-    render(wrap(<AddSetInline weighted={false} initialReps={8} onSave={onSave} />));
+    render(wrap(<AddSetInline bodyweight initialReps={8} onSave={onSave} />));
     const reps = screen.getByLabelText(REPS_LABEL);
     fireEvent.keyDown(reps, { key: 'Enter' });
     await waitFor(() => expect(document.activeElement).toBe(reps));
@@ -370,7 +369,7 @@ describe('AddSetInline — focus after save on touch screens', () => {
 
   it('with a mouse, a click still returns focus to reps (desktop typing flow)', async () => {
     setPointer(false);
-    render(wrap(<AddSetInline weighted={false} initialReps={8} onSave={() => {}} />));
+    render(wrap(<AddSetInline bodyweight initialReps={8} onSave={() => {}} />));
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(REPS_LABEL)));
     vi.unstubAllGlobals();
@@ -385,7 +384,7 @@ describe('AddSetInline — focus after save on touch screens', () => {
       const saving = new Promise<void>((resolve) => {
         finish = resolve;
       });
-      render(wrap(<AddSetInline weighted initialWeight={40} initialReps={5} onSave={() => saving} />));
+      render(wrap(<AddSetInline initialWeight={40} initialReps={5} onSave={() => saving} />));
       const fields = screen.getByRole('group');
       const weight = screen.getByLabelText<HTMLInputElement>('Weight (kg)');
       fireEvent.click(screen.getByRole('button', { name: SAVE }));

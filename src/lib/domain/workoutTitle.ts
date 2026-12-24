@@ -24,3 +24,11 @@ export function nextTitles(recent: readonly string[], limit: number): string[] {
   }
   return [...kinds.values()].slice(0, limit).map((k) => k.title);
 }
+
+/** Το όνομα για την επόμενη φορά ενός προγράμματος: με αριθμό μόνο αν τον γράφει ο χρήστης. */
+export function nextTitleOf(program: string, done: readonly string[]): string {
+  const numbered = done.filter(
+    (title) => fold(NUMBERED.exec(title.trim())?.[1] ?? '') === fold(program),
+  );
+  return nextTitles(numbered, 1)[0] ?? program;
+}

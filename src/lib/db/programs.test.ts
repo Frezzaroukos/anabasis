@@ -132,6 +132,17 @@ describe('έναρξη προπόνησης από πρόγραμμα', () => {
     await endWorkout(res.workout.id);
   });
 
+  it('συνεχίζει την αρίθμηση που έχει το όνομα της τελευταίας', async () => {
+    const p = await createProgram('Upper', 'strength');
+    await addProgramExercise(p.id, { exercise_id: squat().id });
+    const first = (await startWorkoutFromProgram(p.id))!;
+    await db.workouts.update(first.workout.id, { workout_type: 'Upper (44)' });
+    await endWorkout(first.workout.id);
+    const next = (await startWorkoutFromProgram(p.id))!;
+    expect(next.workout.workout_type).toBe('Upper (45)');
+    await endWorkout(next.workout.id);
+  });
+
   it('επιστρέφει null για ανύπαρκτο πρόγραμμα', async () => {
     expect(await startWorkoutFromProgram('δεν-υπάρχει')).toBeNull();
   });

@@ -2,9 +2,10 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import type { WeightUnit } from '@/lib/db/types';
+import type { Exercise, WeightUnit } from '@/lib/db/types';
 import { formatWeight } from '@/lib/units';
-import { parseQuickSets, type QuickSet } from '../quickLog';
+import { readSets } from '../parseWorkoutNotes';
+import type { QuickSet } from '../quickLog';
 
 const MARKS: Record<string, string> = { dropset: ' ↓', amrap: ' AMRAP', failure: ' FAIL' };
 
@@ -20,14 +21,12 @@ function describe(set: QuickSet, unit: WeightUnit, isHold: boolean): string {
  * Κάτω από το πεδίο φαίνονται παραδείγματα, και μόλις διαβαστεί κάτι, τα σετ του.
  */
 export function QuickSetsForm({
-  weighted,
-  isHold,
+  exercise,
   unit,
   onSubmit,
   onCancel,
 }: {
-  weighted: boolean;
-  isHold: boolean;
+  exercise: Exercise;
   unit: WeightUnit;
   onSubmit: (sets: QuickSet[]) => Promise<void>;
   onCancel: () => void;
@@ -36,7 +35,8 @@ export function QuickSetsForm({
   const hintId = useId();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const sets = parseQuickSets(text, weighted, unit);
+  const isHold = exercise.default_unit === 'sec';
+  const { sets } = readSets(text, exercise, exercise.name, unit);
 
   const submit = async () => {
     if (busy || sets.length === 0) return;
@@ -61,9 +61,9 @@ export function QuickSetsForm({
         placeholder={t(
           isHold
             ? 'workout.quickPlaceholderHold'
-            : weighted
-              ? 'workout.quickPlaceholder'
-              : 'workout.quickPlaceholderBw',
+            : exercise.is_bodyweight
+              ? 'workout.quickPlaceholderBw'
+              : 'workout.quickPlaceholder',
         )}
         aria-label={t('workout.quickLog')}
         aria-describedby={hintId}

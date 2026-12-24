@@ -3,14 +3,13 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowUpDown, Plus, SlidersHorizontal, Trash2, X, Zap } from 'lucide-react';
 import { addSet, type WorkoutDetailExercise } from '@/lib/db/queries';
-import { addQuickSets } from '@/lib/db/workoutHelpers';
+import { addQuickSets, groupForDropSet } from '@/lib/db/workoutHelpers';
 import type { SetType, WeightUnit } from '@/lib/db/types';
 import { formatWeight } from '@/lib/units';
 import { ActionMenu, type MenuAction } from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/Section';
 import { AddSetInline, type SetIntensity } from '@/features/workout/components/AddSetInline';
-import { LoadToggle } from '@/features/workout/components/LoadToggle';
 import { QuickSetsForm } from '@/features/workout/components/QuickSetsForm';
 import { SetRow } from '@/features/workout/components/SetRow';
 import type { QuickSet } from '@/features/workout/quickLog';
@@ -46,9 +45,6 @@ export function HistoryExerciseCard({
   const { t } = useTranslation();
   const isHold = exercise?.default_unit === 'sec';
   const lastSet = sets.at(-1) ?? null;
-  const [weighted, setWeighted] = useState(
-    lastSet ? lastSet.weight_kg != null : !exercise?.is_bodyweight,
-  );
   const [mode, setMode] = useState<'idle' | 'set' | 'quick'>(sets.length === 0 ? 'set' : 'idle');
   const [setType, setSetType] = useState<SetType>('normal');
 
@@ -68,7 +64,12 @@ export function HistoryExerciseCard({
       rest_pause_reps: restPauseReps,
       hold_seconds: holdSeconds,
       set_type: setType,
-      group_id: setType === 'dropset' || setType === 'superset' ? crypto.randomUUID() : null,
+      group_id:
+        setType === 'dropset'
+          ? await groupForDropSet(workoutId, exerciseId)
+          : setType === 'superset'
+            ? crypto.randomUUID()
+            : null,
       is_warmup: setType === 'warmup',
       is_failure: setType === 'failure',
       rpe: intensity.rpe,
@@ -81,7 +82,7 @@ export function HistoryExerciseCard({
 
   const onQuickSubmit = async (parsed: QuickSet[]) => {
     if (!exercise) return;
-    await addQuickSets({ workoutId, exercise, parsed, weighted, bodyweightKg });
+    await addQuickSets({ workoutId, exercise, parsed, bodyweightKg });
     setMode('idle');
   };
 
@@ -133,7 +134,7 @@ export function HistoryExerciseCard({
             <SetRow
               key={s.id}
               set={s}
-              weighted={weighted}
+              bodyweight={exercise?.is_bodyweight}
               holdMode={isHold}
               animateCommit={false}
               onMoveToExercise={onMoveSet ? () => onMoveSet(s.id) : undefined}
@@ -143,22 +144,16 @@ export function HistoryExerciseCard({
       )}
 
       <div className="border-t border-border/50 bg-muted/15 p-2">
-        {mode !== 'idle' && !isHold && (
-          <div className="mb-2 flex">
-            <LoadToggle weighted={weighted} onChange={setWeighted} />
-          </div>
-        )}
-        {mode === 'quick' ? (
+        {mode === 'quick' && exercise ? (
           <QuickSetsForm
-            weighted={weighted}
-            isHold={isHold}
+            exercise={exercise}
             unit={unit}
             onSubmit={onQuickSubmit}
             onCancel={() => setMode('idle')}
           />
         ) : mode === 'set' ? (
           <AddSetInline
-            weighted={weighted}
+            bodyweight={exercise?.is_bodyweight}
             holdMode={isHold}
             unit={unit}
             initialWeight={lastSet?.weight_kg ?? null}

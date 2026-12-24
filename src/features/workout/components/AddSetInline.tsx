@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Plus } from 'lucide-react';
 import { Field, Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
@@ -39,7 +40,8 @@ function setTypeLabel(st: SetType, t: (k: string) => string): string {
 }
 
 interface AddSetInlineProps {
-  weighted: boolean;
+  /** Άσκηση με το σώμα: τα κιλά είναι πρόσθετα και προαιρετικά. */
+  bodyweight?: boolean;
   /** Άσκηση skill/isometric (exercise.default_unit === 'sec') — reps γίνεται hold σε δευτερόλεπτα. */
   holdMode?: boolean;
   /** Μονάδα εμφάνισης/εισαγωγής βάρους — η αποθήκευση (onSave) μένει ΠΑΝΤΑ σε kg. */
@@ -70,7 +72,7 @@ interface AddSetInlineProps {
 }
 
 export function AddSetInline({
-  weighted,
+  bodyweight = false,
   holdMode = false,
   unit = 'kg',
   initialWeight,
@@ -92,6 +94,10 @@ export function AddSetInline({
   const [weight, setWeight] = useState<string>(
     initialWeight != null ? String(toDisplayWeight(initialWeight, unit)) : '',
   );
+  const [adding, setAdding] = useState<'none' | 'asked' | 'known'>(
+    initialWeight != null ? 'known' : 'none',
+  );
+  const showWeight = !bodyweight || adding !== 'none';
   const [reps, setReps] = useState<string>(
     initialReps != null ? String(initialReps) : '',
   );
@@ -170,8 +176,9 @@ export function AddSetInline({
   // Όριο στο display unit: kg → 1000, lb → ≈2205 (ίδιο φυσικό όριο).
   const maxWeightDisplay = unit === 'lb' ? 2205 : MAX_WEIGHT_KG;
   const weightValid =
-    !weighted ||
-    (weightNum != null && Number.isFinite(weightNum) && weightNum >= 0 && weightNum <= maxWeightDisplay);
+    weightNum == null
+      ? bodyweight && weight.trim() === ''
+      : weightNum >= 0 && weightNum <= maxWeightDisplay;
   // Hold-based logging όταν ο caller το ζητά (skill/isometric exercise) Ή όταν
   // ο χρήστης διαλέξει set type που μετριέται σε δευτερόλεπτα (isometric/half_hold).
   const holdActive = holdMode || setType === 'isometric' || setType === 'half_hold';
@@ -209,6 +216,7 @@ export function AddSetInline({
   useEffect(() => {
     if (!weightDirty.current && initialWeight != null) {
       setWeight(String(toDisplayWeight(initialWeight, unit)));
+      setAdding('known');
     }
   }, [initialWeight, unit]);
   useEffect(() => {
@@ -226,6 +234,7 @@ export function AddSetInline({
   };
 
   const weightStep = unit === 'lb' ? 5 : 2.5;
+  const weightLabel = `${t(bodyweight ? 'workout.addedWeight' : 'common.weight')} (${t(`common.${unit}`)})`;
 
   /** ±1 επανάληψη· ποτέ κάτω από 1 (0 reps δεν είναι σετ). Κενό + «+» → 1. */
   const bumpReps = (direction: -1 | 1) => {
@@ -256,7 +265,9 @@ export function AddSetInline({
     try {
       const trimmedNotes = notes.trim();
       await onSave(
-        weighted && weightNum != null ? weightFromField(weightNum, unit, initialWeight) : null,
+        weightNum == null || (bodyweight && weightNum === 0)
+          ? null
+          : weightFromField(weightNum, unit, initialWeight),
         holdActive ? null : reps.trim() === '' ? null : Math.round((repsNum ?? 0) * 100) / 100,
         holdActive ? holdNum : null,
         {
@@ -364,9 +375,21 @@ export function AddSetInline({
         </div>
       )}
       <div className="flex flex-wrap items-start gap-2">
-        {weighted && (
+        {!showWeight && (
+          <Button
+            variant="outline"
+            onClick={() => setAdding('asked')}
+            // Στο ύψος του πεδίου, κάτω από τη γραμμή με τις ετικέτες.
+            className="mt-6 h-11 shrink-0 border-dashed px-3 text-muted-foreground"
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            {t('common.weight')}
+          </Button>
+        )}
+        {showWeight && (
           <StepperField
-            label={`${t('common.weight')} (${t(`common.${unit}`)})`}
+            autoFocus={adding === 'asked'}
+            label={weightLabel}
             decText={`−${weightStep}`}
             incText={`+${weightStep}`}
             decLabel={`−${weightStep} ${t(`common.${unit}`)}`}
@@ -383,7 +406,8 @@ export function AddSetInline({
             }}
             enterKeyHint="next"
             onFocus={(e) => e.currentTarget.select()}
-            aria-label={`${t('common.weight')} (${t(`common.${unit}`)})`}
+            placeholder={bodyweight ? '0' : undefined}
+            aria-label={weightLabel}
             aria-invalid={weight.trim() !== '' && !weightValid}
             aria-describedby={weight.trim() !== '' && !weightValid ? weightErrId : undefined}
             onKeyDown={(e) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextTitles } from './workoutTitle';
+import { nextTitleOf, nextTitles } from './workoutTitle';
 
 describe('όνομα της επόμενης προπόνησης', () => {
   it('συνεχίζει την αρίθμηση όπως τη γράφει ο χρήστης', () => {
@@ -20,5 +20,14 @@ describe('όνομα της επόμενης προπόνησης', () => {
 
   it('κρατά τις πιο πρόσφατες', () => {
     expect(nextTitles(['A', 'B', 'C'], 2)).toEqual(['A', 'B']);
+  });
+});
+
+describe('όνομα προπόνησης από πρόγραμμα', () => {
+  it('συνεχίζει τον αριθμό που γράφει ο χρήστης, αλλιώς μένει το όνομα', () => {
+    expect(nextTitleOf('Upper', ['Upper', 'Upper (44)', 'upper (43)', 'Legs (60)'])).toBe('Upper (45)');
+    expect(nextTitleOf('Upper', ['Upper', 'Upper body #9'])).toBe('Upper');
+    expect(nextTitleOf('Φάση (2)', ['Φάση (2)'])).toBe('Φάση (2)');
+    expect(nextTitleOf('Upper', [])).toBe('Upper');
   });
 });

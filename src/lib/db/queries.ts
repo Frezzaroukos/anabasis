@@ -28,6 +28,7 @@ import { isWorkingSet } from '../domain/setFilters';
 import { e1rm } from '../domain/e1rm';
 import { inferExerciseDefaults } from '../domain/exerciseDefaults';
 import { findByName } from '../domain/exerciseNames';
+import { nextTitleOf } from '../domain/workoutTitle';
 import { hideCoveredBuiltins } from './coveredBuiltins';
 import { getWorkoutStarts } from './workoutDates';
 import { BUILTIN_EXERCISE_CATEGORIES } from './types';
@@ -2735,12 +2736,14 @@ export async function startWorkoutFromProgram(programId: string, onDate?: string
   return withWorkoutStartGuard(async () => {
     const data = await getProgramWithExercises(programId);
     if (!data) return null;
+    const done = await db.workouts.where('program_id').equals(programId).toArray();
+    const titles = done.filter((w) => w.deleted_at == null).map((w) => w.workout_type ?? '');
     const w = await startWorkout(
       data.program.activity_kind,
       onDate,
       programId,
       null,
-      data.program.name,
+      nextTitleOf(data.program.name, titles),
     );
     return { workout: w, plan: data.exercises };
   });

@@ -3,9 +3,8 @@ import {
   formatLoad,
   formatPaceMinPerKm,
   groupColorClass,
-  isChainSetType,
   isEmptyDraftWorkout,
-  resolveSetGroup,
+  isGroupedSetType,
   suggestDropWeightKg,
 } from './utils';
 
@@ -45,46 +44,15 @@ describe('isEmptyDraftWorkout', () => {
   });
 });
 
-describe('resolveSetGroup', () => {
-  it('δεν ανοίγει αλυσίδα για normal/warmup/amrap/failure', () => {
-    expect(resolveSetGroup('normal', null, 'new-id')).toEqual({ groupId: null, chain: null });
-    expect(resolveSetGroup('warmup', null, 'new-id')).toEqual({ groupId: null, chain: null });
-    expect(resolveSetGroup('amrap', null, 'new-id')).toEqual({ groupId: null, chain: null });
-    expect(resolveSetGroup('failure', null, 'new-id')).toEqual({ groupId: null, chain: null });
-  });
-
-  it('ανοίγει νέα αλυσίδα όταν δεν υπάρχει ενεργή', () => {
-    const result = resolveSetGroup('dropset', null, 'group-1');
-    expect(result).toEqual({ groupId: 'group-1', chain: { id: 'group-1', type: 'dropset' } });
-  });
-
-  it('συνεχίζει την ίδια αλυσίδα (ίδιο group_id) όταν ο τύπος ταιριάζει', () => {
-    const active = { id: 'group-1', type: 'superset' as const };
-    const result = resolveSetGroup('superset', active, 'ignored-new-id');
-    expect(result.groupId).toBe('group-1');
-    expect(result.chain).toBe(active); // ίδια instance — δεν δημιουργεί νέα
-  });
-
-  it('ανοίγει νέα αλυσίδα όταν ο τύπος chain αλλάζει (π.χ. superset → dropset)', () => {
-    const active = { id: 'group-1', type: 'superset' as const };
-    const result = resolveSetGroup('dropset', active, 'group-2');
-    expect(result).toEqual({ groupId: 'group-2', chain: { id: 'group-2', type: 'dropset' } });
-  });
-
-  it('rest_pause είναι ένα parent set με mini-sets, όχι αλυσίδα', () => {
-    expect(resolveSetGroup('rest_pause', null, 'ignored')).toEqual({ groupId: null, chain: null });
-  });
-});
-
-describe('isChainSetType', () => {
+describe('isGroupedSetType', () => {
   it('αναγνωρίζει μόνο dropset/superset', () => {
-    expect(isChainSetType('dropset')).toBe(true);
-    expect(isChainSetType('superset')).toBe(true);
-    expect(isChainSetType('rest_pause')).toBe(false);
-    expect(isChainSetType('normal')).toBe(false);
-    expect(isChainSetType('warmup')).toBe(false);
-    expect(isChainSetType('amrap')).toBe(false);
-    expect(isChainSetType('failure')).toBe(false);
+    expect(isGroupedSetType('dropset')).toBe(true);
+    expect(isGroupedSetType('superset')).toBe(true);
+    expect(isGroupedSetType('rest_pause')).toBe(false);
+    expect(isGroupedSetType('normal')).toBe(false);
+    expect(isGroupedSetType('warmup')).toBe(false);
+    expect(isGroupedSetType('amrap')).toBe(false);
+    expect(isGroupedSetType('failure')).toBe(false);
   });
 });
 

@@ -56,10 +56,17 @@ const WEIGHT_UNIT = '(?:kgs?|kilos?|κιλ(?:ά|α|ό|ο)|κ\\.?)';
 const KILOS = re(`(\\d)\\s*${WEIGHT_UNIT}(?!\\p{L})`);
 const POUNDS = re('(\\d)\\s*lbs?(?=x|(?!\\p{L}))');
 const HAS_WEIGHT = re(`${NUM}(?:kg|lb)`, 'iu');
+const SETS = '(?:sets?|σετ|rounds?|γύρ(?:ος|οι|ους|ο)|γυρ(?:ος|οι|ους|ο))';
 const MULTIPLE_SETS = re(
-  `(?:x\\s*)?(\\d+)\\s*(?:sets?|σετ)\\s*(?:of|x|των|με|από|απο|by|/)?\\s*(${NUM}s?)(?![\\d.,]|\\s*(?:kg|lb))`,
+  `(?:x\\s*)?(\\d+)\\s*${SETS}\\s*(?:of|x|των|με|από|απο|by|/)?\\s*(${NUM}s?)(?![\\d.,]|\\s*(?:kg|lb))`,
 );
-const COUNT_BEFORE_LIST = re('(?<![\\d.,x])\\d+\\s*(?:sets?|σετ)\\s*:?\\s*(?=\\d+\\s*[,+/-]\\s*\\d)');
+const COUNT_BEFORE_LIST = re(`(?<![\\d.,x])\\d+\\s*${SETS}\\s*:?\\s*(?=\\d+\\s*[,+/-]\\s*\\d)`);
+/** «1 round», «3 γύροι» χωρίς επαναλήψεις: όσες βγήκαν. */
+const ROUNDS = re(`(?<![\\d.,x])(\\d+)\\s*(?:rounds?|γύρ(?:ος|οι|ους|ο)|γυρ(?:ος|οι|ους|ο))(?!\\p{L})(?!\\s*\\d)`);
+/** «+ 6 χωρίς βάρος», «+ 1 round with no dumbbells»: δικά του σετ, με το σώμα. */
+const WITHOUT_WEIGHT = re(
+  '[+,;]\\s*([^+,;()]*?\\d[^+,;()]*?)\\s*(?:(?:with|με|me)\\s+)?(?:no|without|χωρίς|χωρις)\\s+(?:any\\s+)?(?:weights?|dumb?bells?|kilos?|kg|βάρος|βαρος|βάρη|βαρη|κιλά|κιλα|βαράκια|βαρακια|αλτήρες|αλτηρες)(?!\\p{L})',
+);
 const REPS_BY_SETS = re('(\\d+)\\s*(?:reps?|επ\\p{L}*\\.?)?\\s*(?:x|for|για)\\s*(\\d+)\\s*(?:sets?|σετ)(?!\\p{L})');
 const PAIR_OF_DUMBBELLS = re(`(?<![\\d.,x]\\s*)2\\s*x\\s*(${NUM}(?:kg|lb))(?=.*\\d)`);
 const TO_FAILURE = re('\\s*(?:to|till|until|μέχρι|μεχρι)\\s+(?:failure|fail|αποτυχία|αποτυχια)(?!\\p{L})');
@@ -80,6 +87,7 @@ export function canonicalSets(input: string, unit: WeightUnit = 'kg'): string {
   s = s.replace(re(`(?<![\\d.,x])(${NUM})\\s*(rpe|rir)${END}`), ' $2$1 ');
   s = s.replace(TO_FAILURE, ' to-failure');
   s = s.replace(REPS_BY_SETS, '$2x$1').replace(COUNT_BEFORE_LIST, '').replace(MULTIPLE_SETS, '$1x$2');
+  s = s.replace(ROUNDS, '$1xmax').replace(WITHOUT_WEIGHT, '; bw $1');
   // «@8» δίπλα σε γραμμένο βάρος είναι RPE, όχι οκτώ κιλά.
   if (HAS_WEIGHT.test(s)) s = s.replace(re(`@\\s*((?:10|[5-9])(?:[.,]5)?)(?![\\d.,]|\\s*(?:kg|lb))`), ' rpe$1 ');
   // Πρώτα το βάρος: «3x5 @80», «3x5x100kg», «5x100kg».

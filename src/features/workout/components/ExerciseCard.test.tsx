@@ -51,10 +51,8 @@ describe('ExerciseCard — set-by-set logging stays calm', () => {
           workoutId={workout.id}
           sets={[]}
           bodyweightKg={null}
-          weighted
-          onWeightedChange={vi.fn()}
-          chain={null}
-          onChainChange={vi.fn()}
+          supersetId={null}
+          onSupersetChange={vi.fn()}
         />,
       ),
     );
@@ -100,10 +98,8 @@ describe('ExerciseCard — set-by-set logging stays calm', () => {
           workoutId={workout.id}
           sets={[]}
           bodyweightKg={null}
-          weighted
-          onWeightedChange={vi.fn()}
-          chain={null}
-          onChainChange={vi.fn()}
+          supersetId={null}
+          onSupersetChange={vi.fn()}
         />,
       ),
     );
@@ -128,10 +124,8 @@ describe('ExerciseCard — entry friction', () => {
           workoutId={workoutId}
           sets={sets}
           bodyweightKg={null}
-          weighted
-          onWeightedChange={vi.fn()}
-          chain={null}
-          onChainChange={vi.fn()}
+          supersetId={null}
+          onSupersetChange={vi.fn()}
           onRemove={onRemove}
         />
         </ToastProvider>,
@@ -266,7 +260,6 @@ describe('ExerciseCard — entry friction', () => {
             workoutId={workout.id}
             sets={[]}
             bodyweightKg={null}
-            weighted
             startCollapsed
             target={{
               id: 'pe-1',
@@ -284,9 +277,8 @@ describe('ExerciseCard — entry friction', () => {
               created_at: '',
               updated_at: '',
             }}
-            onWeightedChange={vi.fn()}
-            chain={null}
-            onChainChange={vi.fn()}
+            supersetId={null}
+            onSupersetChange={vi.fn()}
           />
         </ToastProvider>,
       ),
@@ -304,5 +296,102 @@ describe('ExerciseCard — entry friction', () => {
       expect(sets[0]!.weight_kg).toBe(115);
       expect(sets[0]!.reps).toBe(2);
     });
+  });
+});
+
+describe('ExerciseCard — κιλά μόνο όπου έχουν νόημα', () => {
+  const pullUps = SEED_EXERCISES.find((e) => e.name === 'Pull-ups')!;
+  const show = async (exercise: typeof squat, workoutId: string) => {
+    const sets = await db.sets
+      .where('workout_id')
+      .equals(workoutId)
+      .and((s) => s.exercise_id === exercise.id)
+      .sortBy('set_number');
+    return render(
+      wrap(
+        <ToastProvider>
+          <ExerciseCard
+            exercise={exercise}
+            workoutId={workoutId}
+            sets={sets}
+            bodyweightKg={80}
+            supersetId={null}
+            onSupersetChange={vi.fn()}
+          />
+        </ToastProvider>,
+      ),
+    );
+  };
+  const addButton = () => screen.queryByRole('button', { name: 'Weight' });
+  const save = async (count: number, workoutId: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add set' }));
+    await waitFor(async () =>
+      expect(await db.sets.where('workout_id').equals(workoutId).count()).toBe(count),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add set' })).toHaveProperty('disabled', false),
+    );
+    return (await db.sets.where('workout_id').equals(workoutId).sortBy('set_number')).at(-1)!;
+  };
+
+  it('με βάρη: κιλά και επαναλήψεις, και τα κιλά χρειάζονται', async () => {
+    const workout = await startWorkout('strength');
+    await show(squat, workout.id);
+    expect(screen.getByLabelText('Weight (kg)')).toBeTruthy();
+    expect(addButton()).toBeNull();
+    expect(screen.queryByText('Bodyweight')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Reps'), { target: { value: '5' } });
+    expect(screen.getByRole('button', { name: 'Add set' })).toHaveProperty('disabled', true);
+  });
+
+  it('με το σώμα: φτάνουν οι επαναλήψεις, και προσθέτεις κιλά όποτε θέλεις', async () => {
+    const workout = await startWorkout('strength');
+    await show(pullUps, workout.id);
+    expect(screen.queryByLabelText('Added (kg)')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Reps'), { target: { value: '8' } });
+    expect(await save(1, workout.id)).toMatchObject({ weight_kg: null, bodyweight_kg: 80, reps: 8 });
+
+    fireEvent.click(addButton()!);
+    const added = screen.getByLabelText('Added (kg)');
+    expect(document.activeElement).toBe(added);
+    fireEvent.change(added, { target: { value: '20' } });
+    expect(await save(2, workout.id)).toMatchObject({ weight_kg: 20, bodyweight_kg: 80 });
+    for (const [n, none] of ['0', ''].entries()) {
+      fireEvent.change(screen.getByLabelText('Added (kg)'), { target: { value: none } });
+      expect((await save(3 + n, workout.id)).weight_kg).toBeNull();
+    }
+  });
+
+  it('τα κιλά της προηγούμενης φοράς ανοίγουν μόνα τους, μέχρι να κάνεις σετ χωρίς', async () => {
+    const prior = await startWorkout('strength');
+    const set = { exercise_id: pullUps.id, bodyweight_kg: 80, reps: 5, hold_seconds: null };
+    await addSet({ ...set, workout_id: prior.id, weight_kg: 30 });
+    await endWorkout(prior.id);
+    const workout = await startWorkout('strength');
+    const { unmount } = await show(pullUps, workout.id);
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>('Added (kg)').value).toBe('30'),
+    );
+    unmount();
+
+    await addSet({ ...set, workout_id: workout.id, weight_kg: null });
+    await show(pullUps, workout.id);
+    fireEvent.click(await screen.findByRole('button', { name: /Add set/ }));
+    expect(addButton()).toBeTruthy();
+    expect(screen.queryByLabelText('Added (kg)')).toBeNull();
+  });
+
+  it('η γρήγορη γραμμή διαβάζεται όπως η άσκηση: «8,6,5» είναι επαναλήψεις στις έλξεις', async () => {
+    const workout = await startWorkout('strength');
+    const { unmount } = await show(pullUps, workout.id);
+    await chooseAction(pullUps.name, en.workout.quickLog);
+    const line = () => screen.findByLabelText(en.workout.quickLog);
+    fireEvent.change(await line(), { target: { value: '8,6,5' } });
+    expect(screen.getByText('BW×8 · BW×6 · BW×5')).toBeTruthy();
+    unmount();
+    await show(squat, workout.id);
+    await chooseAction(squat.name, en.workout.quickLog);
+    fireEvent.change(await line(), { target: { value: '80 5,4' } });
+    expect(screen.getByText('80×5 · 80×4')).toBeTruthy();
   });
 });
