@@ -271,6 +271,8 @@ pub struct AccountView {
     has_billing: bool,
     /// Έκπτωση από κωδικό, για την επόμενη αγορά.
     discount: Option<Discount>,
+    /// Η ώρα του server: χωρίς σύνδεση, η συσκευή μετρά από εδώ και όχι από το ρολόι της.
+    server_time: String,
 }
 
 #[derive(Serialize)]
@@ -399,6 +401,7 @@ pub(crate) async fn find_account(
         last_sync_at: row.last_sync_at,
         auth_provider: row.auth_provider,
         password_set: row.password_set,
+        server_time: now_iso(),
     }))
 }
 
