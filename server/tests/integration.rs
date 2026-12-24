@@ -862,6 +862,7 @@ async fn migrations_roll_back_one_by_one_and_forward_again() {
     let block = format!("/api/social/blocks/{other}");
     call(&app, "POST", &block, Some(&token), Some(json!({}))).await;
     let steps = [
+        (22, include_str!("../rollback/0023_agreement.sql")),
         (21, include_str!("../rollback/0022_block_names.sql")),
         (
             20,

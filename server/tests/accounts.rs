@@ -331,6 +331,49 @@ async fn proving_the_email_locks_out_whoever_squatted_it() {
 }
 
 #[tokio::test]
+async fn the_agreement_is_kept_with_its_date() {
+    let (app, state, _dir) = test_app(None).await;
+    let (token, id) = new_account(&app, "climber@example.com").await;
+    let (other, _) = new_account(&app, "friend@example.com").await;
+    assert_eq!(me(&app, &token).await["agreed_at"], Value::Null);
+
+    let agree = |token: Option<String>, terms: &'static str| {
+        let app = app.clone();
+        async move {
+            let body = json!({ "terms": terms });
+            call(
+                &app,
+                "POST",
+                "/api/auth/agree",
+                token.as_deref(),
+                Some(body),
+            )
+            .await
+        }
+    };
+    let (status, _) = agree(None, "2026-12-24").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    for wrong in ["", "σήμερα", "2026-13-40", "2026-12-24T00:00:00Z"] {
+        let (status, body) = agree(Some(token.clone()), wrong).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}");
+        assert_eq!(body["error"], "invalid_terms");
+    }
+    assert_eq!(me(&app, &token).await["agreed_at"], Value::Null);
+
+    let (status, account) = agree(Some(token.clone()), "2026-12-24").await;
+    assert_eq!(status, StatusCode::OK, "{account}");
+    assert_eq!(account["agreed_at"], me(&app, &token).await["agreed_at"]);
+    assert!(account["agreed_at"].as_str().unwrap() >= "2026-12-24T");
+    let terms: String = sqlx::query_scalar("SELECT agreed_terms FROM accounts WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(terms, "2026-12-24");
+    assert_eq!(me(&app, &other).await["agreed_at"], Value::Null);
+}
+
+#[tokio::test]
 async fn a_disabled_account_stays_out() {
     let (app, state, _dir) = test_app_with_email().await;
     start(&app, "banned@example.com").await;

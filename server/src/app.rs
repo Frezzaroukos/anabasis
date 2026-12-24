@@ -295,6 +295,7 @@ pub fn router(state: AppState) -> Router {
         .route("/login", post(auth::login))
         .route("/logout", post(auth::logout))
         .route("/logout_others", post(auth::logout_others))
+        .route("/agree", post(auth::agree))
         .route("/delete_account", post(auth::delete_account))
         .route("/change_password", post(auth::change_password))
         .route("/set_password", post(auth::set_password))
@@ -308,12 +309,17 @@ pub fn router(state: AppState) -> Router {
         .route("/sessions/{id}/revoke", post(auth::revoke_session))
         .route("/email/verify", post(email_code::verify))
         .route("/email/change/verify", post(email_code::change_verify))
-        .route("/oauth/providers", get(oauth::providers))
         .route("/oauth/google/start", get(oauth::google_start))
         .route("/oauth/google/callback", get(oauth::google_callback))
         .route("/oauth/exchange", post(oauth::exchange))
         .layer(limit!(state, 30, secs(2)))
         .merge(mail_routes);
+
+    // Τα ζητά κάθε άνοιγμα σελίδας: με τα όρια της σύνδεσης, ένα γυμναστήριο τα ξεπερνούσε.
+    let page_routes = Router::new()
+        .route("/api/auth/oauth/providers", get(oauth::providers))
+        .route("/api/billing/config", get(billing::config))
+        .layer(limit!(state, 300, Duration::from_millis(200)));
 
     let sync_routes = Router::new()
         .route("/push", post(sync::push))
@@ -359,7 +365,6 @@ pub fn router(state: AppState) -> Router {
         .route("/withdrawal", post(withdrawal::submit))
         .layer(limit!(state, 8, secs(600)));
     let billing_routes = Router::new()
-        .route("/config", get(billing::config))
         .route("/checkout", post(billing::checkout))
         .route("/portal", post(billing::portal))
         .layer(limit!(state, 30, secs(2)))
@@ -405,6 +410,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .merge(account_routes)
+        .merge(page_routes)
         .nest("/api/auth", auth_routes)
         .nest("/api/sync", sync_routes)
         .nest("/api/social", social_routes)

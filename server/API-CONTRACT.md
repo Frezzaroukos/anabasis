@@ -254,7 +254,7 @@ transaction (GDPR). Πρώτα ακυρώνει τη συνδρομή στο Str
 ### GET /api/me  (auth)
 200 `{ id, email, username, display_name, avatar_url, friend_requests, role, created_at,
 last_sync_at, auth_provider, password_set, plan, plan_expires_at, plan_source, plan_active,
-access, subscription, has_billing, discount, server_time }` — το ίδιο `account` που δίνουν όλες οι
+access, subscription, has_billing, discount, agreed_at, server_time }` — το ίδιο `account` που δίνουν όλες οι
 συνδέσεις. `server_time`: από εκεί μετρά μια συσκευή χωρίς δίκτυο, όχι από το ρολόι της.
 `subscription` = `{ plan: "monthly"|"yearly", status, cancel_at_period_end,
 current_period_end }` ή `null`. `has_billing` = υπάρχει πελάτης Stripe, άρα και portal.
@@ -291,6 +291,11 @@ Body: `{ token, password }` (password ≥8, ≤1024). 200 `{ ok: true }`· 400
 `invalid_reset` για ληγμένο/άκυρο/χρησιμοποιημένο token. Αλλάζει password hash,
 `password_set=1`, **ακυρώνει όλα τα sessions** και ξεκλειδώνει τον λογαριασμό· δεν
 εκδίδει session.
+
+### POST /api/auth/agree  (auth)
+Body: `{ terms: "YYYY-MM-DD" }`, η ημερομηνία των Όρων που είδε. Κρατά πότε δήλωσε ότι είναι 16 και
+πάνω και τους δέχτηκε. Επιστρέφει το `account`. Όσο το `agreed_at` του είναι `null`, η εφαρμογή
+ανοίγει μόνο αυτή την ερώτηση. 400 `invalid_terms`.
 
 ### GET /api/auth/codes/:code
 Χωρίς auth: τι δίνει ένας κωδικός του διαχειριστή (`offer`, βλ. Admin). 400 `invalid_code` για

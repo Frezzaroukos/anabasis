@@ -271,6 +271,8 @@ pub struct AccountView {
     has_billing: bool,
     /// Έκπτωση από κωδικό, για την επόμενη αγορά.
     discount: Option<Discount>,
+    /// Πότε δήλωσε ότι είναι 16 και πάνω και δέχτηκε τους Όρους.
+    agreed_at: Option<String>,
     /// Η ώρα του server: χωρίς σύνδεση, η συσκευή μετρά από εδώ και όχι από το ρολόι της.
     server_time: String,
 }
@@ -308,6 +310,7 @@ struct AccountRow {
     sub_plan: Option<String>,
     sub_cancels: Option<bool>,
     sub_period_end: Option<String>,
+    agreed_at: Option<String>,
 }
 
 pub(crate) async fn load_account(
@@ -328,6 +331,7 @@ pub(crate) async fn find_account(
         "SELECT a.id, a.email, a.role, a.created_at, a.last_sync_at, a.auth_provider,
                 a.password_set, a.plan, a.plan_expires_at, a.stripe_customer_id,
                 a.gift_open, a.gift_until, a.trial_from, a.bonus_days, a.username, a.display_name, a.avatar_token AS avatar_url,
+                a.agreed_at,
                 (SELECT COUNT(*) FROM friendships f JOIN accounts r ON r.id = f.requester_id
                  WHERE f.addressee_id = a.id AND f.status = 'pending' AND r.disabled = 0)
                     AS friend_requests,
@@ -401,6 +405,7 @@ pub(crate) async fn find_account(
         last_sync_at: row.last_sync_at,
         auth_provider: row.auth_provider,
         password_set: row.password_set,
+        agreed_at: row.agreed_at,
         server_time: now_iso(),
     }))
 }
@@ -542,6 +547,34 @@ pub async fn logout_others(
     Ok(Json(
         serde_json::json!({ "revoked": result.rows_affected() }),
     ))
+}
+
+#[derive(Deserialize)]
+pub struct AgreeRequest {
+    /// Η ημερομηνία των Όρων που είδε, `YYYY-MM-DD`.
+    terms: String,
+}
+
+/// Δήλωσε ότι είναι 16 και πάνω και δέχεται τους Όρους. Μια νεότερη έκδοση γράφεται πάνω στην παλιά.
+pub async fn agree(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    AppJson(body): AppJson<AgreeRequest>,
+) -> Result<Json<AccountView>, AppError> {
+    let terms = body.terms.trim();
+    if terms.len() != 10 || parse_iso(&format!("{terms}T00:00:00Z")).is_none() {
+        return Err(AppError::bad_request(
+            "invalid_terms",
+            "Άγνωστη έκδοση των Όρων.",
+        ));
+    }
+    sqlx::query("UPDATE accounts SET agreed_at = ?, agreed_terms = ? WHERE id = ?")
+        .bind(now_iso())
+        .bind(terms)
+        .bind(&auth.account_id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(load_account(&state, &auth.account_id).await?))
 }
 
 #[derive(Deserialize)]
