@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import en from '@/i18n/en.json';
 import { api, ApiError } from '@/lib/api/client';
-import type { Access } from '@/lib/api/types';
+import type { Access, Discount } from '@/lib/api/types';
 import { billingConfig, createMemoryStorage } from '@/test/fakeServer';
 import { renderAt, testAccount } from '@/test/render';
 import { PlanPicker } from './PlanPicker';
@@ -22,9 +22,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(config = billingConfig(), access?: Access) {
+async function open(config = billingConfig(), access?: Access, discount?: Discount) {
   vi.spyOn(api, 'billingConfig').mockResolvedValue(config);
-  renderAt('/plans', <PlanPicker account={testAccount(access && { access })} />);
+  renderAt('/plans', <PlanPicker account={testAccount({ ...(access && { access }), discount })} />);
   await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
 }
 const choices = () =>
@@ -60,6 +60,14 @@ describe('ποια πακέτα προσφέρονται', () => {
   it('όποιος έχει συνδρομή βλέπει μόνο το «για πάντα»', async () => {
     await open(billingConfig(), { allowed: true, level: 'pro', until: null });
     expect(choices()).toEqual(['founding']);
+  });
+
+  it('με έκπτωση φαίνεται τι θα χρεωθεί τώρα και τι μετά', async () => {
+    await open(billingConfig(), undefined, { percent: 30, every_payment: false });
+    expect(screen.getByText('30% off the first payment')).toBeTruthy();
+    expect(screen.getByText('€28')).toBeTruthy();
+    expect(screen.getByText('€40').tagName).toBe('S');
+    expect(screen.getAllByText(/^On the first payment. Then €/)).toHaveLength(2);
   });
 
   it('πριν ανοίξουν οι συνδρομές φαίνονται οι τιμές αλλά δεν αγοράζει κανείς', async () => {

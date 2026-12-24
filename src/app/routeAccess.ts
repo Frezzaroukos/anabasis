@@ -1,6 +1,6 @@
 /** Ποια σελίδα ανοίγει σε ποιον. */
 
-const PUBLIC = /^\/(login|reset-password|legal\/[^/]+|withdraw|help|guide|whats-new|[ui]\/[^/]+)\/?$/;
+const PUBLIC = /^\/(login|reset-password|legal\/[^/]+|withdraw|help|guide|whats-new|(?:[ui]|code)\/[^/]+)\/?$/;
 
 /** Ανοιχτές και χωρίς συνδρομή: πληρωμή, στοιχεία λογαριασμού, διαγραφή, επαφή. */
 const WITHOUT_PLAN = /^\/(plans|settings\/account|feedback)\/?$/;

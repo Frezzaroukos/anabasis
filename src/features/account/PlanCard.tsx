@@ -20,6 +20,7 @@ function planLine(account: Account): { key: string; date: string | null } {
     return { key: subscription.cancel_at_period_end ? 'ends' : 'renews', date: until };
   }
   if (access.level === 'pro') return { key: 'ends', date: until };
+  if (access.level === 'lifetime' && account.plan_source === 'admin') return { key: 'gift', date: null };
   return { key: access.level, date: until };
 }
 
@@ -98,7 +99,7 @@ export function PlanCard({ account }: { account: Account }) {
           {t('withdraw.link')}
         </Link>
       )}
-      {canBuy && (
+      {(canBuy || level === 'open') && (
         <div className="mt-2">
           <GiftCode />
         </div>

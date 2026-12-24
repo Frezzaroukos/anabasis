@@ -3,7 +3,7 @@
 
 #![allow(dead_code)] // κάθε test binary χρησιμοποιεί άλλο μέρος
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use anabasis_api::access::{AccessPolicy, PlansFrom};
@@ -201,6 +201,18 @@ pub async fn age_account(state: &AppState, account_id: &str, days: i64) {
         .unwrap();
 }
 
+/// Νέος κωδικός από τον διαχειριστή· γυρίζει ό,τι απάντησε ο server.
+pub async fn new_code(app: &Router, admin: &str, body: Value) -> Value {
+    let (status, created) = call(app, "POST", "/api/admin/codes", Some(admin), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    created
+}
+
+pub async fn redeem(app: &Router, token: &str, code: &Value) -> (StatusCode, Value) {
+    let body = Some(json!({ "code": code["code"] }));
+    call(app, "POST", "/api/auth/redeem_code", Some(token), body).await
+}
+
 // ── Ψεύτικο Stripe ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
@@ -216,6 +228,7 @@ pub struct StripeWorld {
     pub subscriptions: HashMap<String, Value>,
     pub invoices: HashMap<String, Value>,
     pub prices: HashMap<String, Value>,
+    pub coupons: HashSet<String>,
     pub calls: Vec<StripeCall>,
     /// Όσο είναι `true`, κάθε αίτημα αποτυγχάνει με 500.
     pub down: bool,
@@ -299,6 +312,15 @@ async fn stripe_api(
         ("POST", "checkout" | "billing_portal") => {
             Json(json!({ "id": "session_1", "url": format!("https://stripe.test/{kind}") }))
                 .into_response()
+        }
+        ("POST", "coupons") => {
+            let id = world.calls.last().unwrap().params["id"].clone();
+            if world.coupons.insert(id.clone()) {
+                Json(json!({ "id": id })).into_response()
+            } else {
+                let body = json!({ "error": { "code": "resource_already_exists" } });
+                (StatusCode::BAD_REQUEST, Json(body)).into_response()
+            }
         }
         ("GET", "prices") => match world.prices.get(id) {
             Some(price) => Json(price.clone()).into_response(),

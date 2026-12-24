@@ -87,13 +87,15 @@ impl AccessPolicy {
         }
     }
 
-    pub fn trial_end(&self, created_at: &str) -> Option<OffsetDateTime> {
-        let created = parse_iso(created_at).filter(|_| self.trial_days > 0)?;
+    /// `bonus_days`: δωρεάν μέρες από κωδικό που χρησιμοποιήθηκε πριν ανοίξουν οι συνδρομές.
+    pub fn trial_end(&self, created_at: &str, bonus_days: i64) -> Option<OffsetDateTime> {
+        let days = self.trial_days + bonus_days;
+        let created = parse_iso(created_at).filter(|_| days > 0)?;
         let start = match self.plans_from {
             PlansFrom::Date(date) => created.max(date),
             _ => created,
         };
-        Some(start + Duration::days(self.trial_days))
+        Some(start + Duration::days(days))
     }
 }
 
@@ -136,6 +138,7 @@ impl Access {
 pub struct AccessFacts<'a> {
     pub is_admin: bool,
     pub created_at: &'a str,
+    pub bonus_days: i64,
     pub plan: &'a str,
     pub plan_expires_at: Option<&'a str>,
     /// Ενεργή συνδρομή που θα ξαναχρεωθεί.
@@ -170,7 +173,7 @@ pub fn evaluate(policy: &AccessPolicy, facts: &AccessFacts, now: OffsetDateTime)
         return Access::granted(AccessLevel::Open, None);
     }
 
-    if let Some(until) = policy.trial_end(facts.created_at) {
+    if let Some(until) = policy.trial_end(facts.created_at, facts.bonus_days) {
         if until > now {
             return Access::granted(AccessLevel::Trial, Some(until));
         }
@@ -249,6 +252,7 @@ mod tests {
         AccessFacts {
             is_admin: false,
             created_at: "2026-01-01T00:00:00Z",
+            bonus_days: 0,
             plan: "free",
             plan_expires_at: None,
             renews: false,
@@ -266,6 +270,25 @@ mod tests {
         assert_eq!(access.level, AccessLevel::Expired);
         assert!(access.accepts_uploads(), "offline δουλειά της δοκιμής");
         assert!(!evaluate(&POLICY, &free(), at("2026-01-18T00:00:01Z")).accepts_uploads());
+    }
+
+    #[test]
+    fn gift_days_from_before_the_opening_extend_the_trial() {
+        let gifted = AccessFacts {
+            bonus_days: 30,
+            ..free()
+        };
+        let access = evaluate(&POLICY, &gifted, at("2026-02-13T23:59:59Z"));
+        assert_eq!(access.level, AccessLevel::Trial);
+        assert_eq!(access.until.as_deref(), Some("2026-02-14T00:00:00Z"));
+        assert!(!evaluate(&POLICY, &gifted, at("2026-02-14T00:00:00Z")).allowed);
+
+        let strict = AccessPolicy {
+            trial_days: 0,
+            ..POLICY
+        };
+        assert!(evaluate(&strict, &gifted, at("2026-01-30T00:00:00Z")).allowed);
+        assert!(!evaluate(&strict, &gifted, at("2026-01-31T00:00:00Z")).allowed);
     }
 
     #[test]

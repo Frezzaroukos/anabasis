@@ -6,12 +6,12 @@ use base64::Engine;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use time::Duration as TimeDuration;
-use uuid::Uuid;
 
 use crate::access::{is_lifetime, plan_is_active, Access};
 use crate::app::AppState;
-use crate::auth::{find_account, generate_token, sha256_hex, AdminUser};
+use crate::auth::{find_account, AdminUser};
 use crate::billing;
+use crate::codes::end_of_day;
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::util::{format_iso, now, parse_iso};
@@ -244,119 +244,59 @@ pub struct PlanRequest {
     /// `pro` χωρίς expiry — δίνεται ρητά, δεν είναι το default.
     #[serde(default)]
     indefinite: Option<bool>,
+    /// `pro` ως και αυτή τη μέρα (`YYYY-MM-DD`), όσο κι αν είχε πριν.
+    until: Option<String>,
 }
 
-#[derive(Deserialize)]
-pub struct CompCodeRequest {
-    /// 1..3650 όταν δεν είναι indefinite.
-    days: Option<i64>,
-    #[serde(default)]
-    indefinite: Option<bool>,
-}
-
-#[derive(Serialize)]
-pub struct CompCodeResponse {
-    id: String,
-    code: String,
-    code_prefix: String,
-    days: Option<i64>,
-    indefinite: bool,
-    max_uses: i64,
-}
-
-/// POST /api/admin/comp_codes — δημιουργεί one-time access code. Το plaintext
-/// επιστρέφεται ΜΟΝΟ εδώ· η βάση κρατά μόνο SHA-256. Admin-only.
-pub async fn create_comp_code(
-    State(state): State<AppState>,
-    admin: AdminUser,
-    AppJson(body): AppJson<CompCodeRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    let indefinite = body.indefinite.unwrap_or(false);
-    let days = if indefinite {
-        None
-    } else {
-        Some(body.days.unwrap_or(60).clamp(1, 3650))
-    };
-    // 256-bit random code; `ANB-` makes it easy to recognize/paste.
-    let code = format!("ANB-{}", generate_token());
-    let code_hash = sha256_hex(&code);
-    let code_prefix: String = code.chars().take(12).collect();
-    let id = Uuid::new_v4().to_string();
-    sqlx::query(
-        "INSERT INTO comp_codes
-             (id, code_hash, code_prefix, days, indefinite, max_uses, uses, created_by, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, ?7)",
-    )
-    .bind(&id)
-    .bind(&code_hash)
-    .bind(&code_prefix)
-    .bind(days)
-    .bind(if indefinite { 1 } else { 0 })
-    .bind(&admin.0.account_id)
-    .bind(crate::util::now_iso())
-    .execute(&state.pool)
-    .await?;
-    Ok(Json(CompCodeResponse {
-        id,
-        code,
-        code_prefix,
-        days,
-        indefinite,
-        max_uses: 1,
-    }))
-}
-
-/// POST /api/admin/users/{id}/plan — χειροκίνητη παροχή/ανάκληση Pro (δώρα, support).
+/// POST /api/admin/users/{id}/plan — δωρεάν πρόσβαση: δίνεται, αλλάζει ημερομηνία ή
+/// τελειώνει. Ό,τι έχει πληρωθεί δεν κόβεται από εδώ, μόνο με επιστροφή χρημάτων.
 pub async fn set_plan(
     State(state): State<AppState>,
     _admin: AdminUser,
     Path(id): Path<String>,
     AppJson(body): AppJson<PlanRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM accounts WHERE id = ?")
-        .bind(&id)
-        .fetch_optional(&state.pool)
-        .await?;
-    if exists.is_none() {
-        return Err(AppError::not_found());
-    }
+    let (plan, current, source): (String, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT plan, plan_expires_at, plan_source FROM accounts WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or_else(AppError::not_found)?;
+    let lifetime = is_lifetime(&plan, current.as_deref());
+    let covered = current
+        .as_deref()
+        .and_then(parse_iso)
+        .filter(|until| plan == "pro" && *until > now());
+    let is_paid = source.as_deref() == Some("stripe") && (lifetime || covered.is_some());
+    let paid_plan = || {
+        AppError::conflict(
+            "paid_plan",
+            "Αυτός ο λογαριασμός έχει πληρώσει. Η πρόσβαση κλείνει με επιστροφή χρημάτων.",
+        )
+    };
 
-    match body.plan.as_str() {
-        "free" => {
-            sqlx::query(
-                "UPDATE accounts SET plan = 'free', plan_expires_at = NULL, plan_source = 'admin' WHERE id = ?",
-            )
-            .bind(&id)
-            .execute(&state.pool)
-            .await?;
-        }
+    let (plan, expires_at) = match body.plan.as_str() {
+        "free" if is_paid => return Err(paid_plan()),
+        "free" => ("free", None),
+        "pro" if body.indefinite == Some(true) => ("pro", None),
         "pro" => {
-            let expires_at = if body.indefinite == Some(true) {
-                None
-            } else {
-                let days = body.days.unwrap_or(60).clamp(1, 3650);
-                let (plan, current): (String, Option<String>) =
-                    sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
-                        .bind(&id)
-                        .fetch_one(&state.pool)
-                        .await?;
-                if is_lifetime(&plan, current.as_deref()) {
-                    return Err(AppError::already_lifetime());
+            let until = match body.until.as_deref() {
+                Some(day) => end_of_day(day).filter(|end| *end > now()).ok_or_else(|| {
+                    AppError::bad_request(
+                        "invalid_date",
+                        "Η ημερομηνία πρέπει να είναι μελλοντική.",
+                    )
+                })?,
+                None if lifetime => return Err(AppError::already_lifetime()),
+                None => {
+                    let days = body.days.unwrap_or(60).clamp(1, 3650);
+                    covered.unwrap_or_else(now) + TimeDuration::days(days)
                 }
-                let base = current
-                    .as_deref()
-                    .and_then(parse_iso)
-                    .filter(|until| *until > now())
-                    .unwrap_or_else(now);
-                Some(format_iso(base + TimeDuration::days(days)))
             };
-            sqlx::query(
-                "UPDATE accounts SET plan = 'pro', plan_expires_at = ?, plan_source = 'admin' WHERE id = ?",
-            )
-            .bind(&expires_at)
-            .bind(&id)
-            .execute(&state.pool)
-            .await?;
+            if is_paid && (lifetime || covered.is_some_and(|covered| until < covered)) {
+                return Err(paid_plan());
+            }
+            ("pro", Some(format_iso(until)))
         }
         _ => {
             return Err(AppError::bad_request(
@@ -364,17 +304,24 @@ pub async fn set_plan(
                 "Το plan πρέπει να είναι 'free' ή 'pro'.",
             ));
         }
-    }
+    };
+    // Όταν τελειώνει το δώρο, τελειώνουν και οι μέρες που είχαν μπει πάνω στη δοκιμή.
+    sqlx::query(
+        "UPDATE accounts SET plan = ?1, plan_expires_at = ?2, plan_source = 'admin',
+                trial_notice_at = NULL,
+                bonus_days = CASE WHEN ?1 = 'free' THEN 0 ELSE bonus_days END
+         WHERE id = ?3",
+    )
+    .bind(plan)
+    .bind(&expires_at)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
 
-    let (plan, plan_expires_at): (String, Option<String>) =
-        sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
-            .bind(&id)
-            .fetch_one(&state.pool)
-            .await?;
     Ok(Json(serde_json::json!({
         "plan": plan,
-        "plan_expires_at": plan_expires_at,
-        "plan_active": plan_is_active(&plan, plan_expires_at.as_deref()),
+        "plan_active": plan_is_active(plan, expires_at.as_deref()),
+        "plan_expires_at": expires_at,
     })))
 }
 

@@ -16,6 +16,8 @@ import type {
   SyncPushResponse,
   AdminUser,
   AdminStats,
+  AdminAccess,
+  AdminCode,
   AuthSession,
   BillingConfig,
   BillingPlanId,
@@ -24,6 +26,8 @@ import type {
   InvitePreview,
   KnownPerson,
   MyProfile,
+  NewAdminCode,
+  Offer,
   Person,
   ProfilePatch,
   PublishedStats,
@@ -337,33 +341,20 @@ export const api = {
     return request(`/admin/users/${id}/reset_password`, { method: 'POST', body: {} });
   },
 
-  adminCreateCompCode(
-    days?: number,
-    indefinite?: boolean,
-  ): Promise<{
-    id: string;
-    code: string;
-    code_prefix: string;
-    days: number | null;
-    indefinite: boolean;
-    max_uses: number;
-  }> {
-    return request('/admin/comp_codes', {
-      method: 'POST',
-      body: { ...(days == null ? {} : { days }), ...(indefinite ? { indefinite: true } : {}) },
-    });
+  adminCodes(): Promise<AdminCode[]> {
+    return request('/admin/codes');
   },
 
-  adminSetPlan(
-    id: string,
-    plan: 'free' | 'pro',
-    days?: number,
-    indefinite?: boolean,
-  ): Promise<{ plan: 'free' | 'pro'; plan_expires_at: string | null; plan_active: boolean }> {
-    return request(`/admin/users/${id}/plan`, {
-      method: 'POST',
-      body: { plan, ...(days == null ? {} : { days }), ...(indefinite ? { indefinite: true } : {}) },
-    });
+  adminCreateCode(body: NewAdminCode): Promise<AdminCode & { code: string }> {
+    return request('/admin/codes', { method: 'POST', body });
+  },
+
+  adminRevokeCode(id: string): Promise<{ ok: boolean }> {
+    return request(`/admin/codes/${id}/revoke`, { method: 'POST' });
+  },
+
+  adminSetPlan(id: string, body: AdminAccess): Promise<unknown> {
+    return request(`/admin/users/${id}/plan`, { method: 'POST', body });
   },
 
   /** Ανάλυση των sync_rows ενός λογαριασμού ανά πίνακα — lazy, μόνο όταν ο
@@ -429,7 +420,12 @@ export const api = {
     return request<{ ok: boolean }>(`/admin/withdrawals/${id}/done`, { method: 'POST' });
   },
 
-  /** Κωδικός δώρου → τα νέα στοιχεία του λογαριασμού. */
+  /** Τι δίνει ένας κωδικός, πριν συνδεθεί κανείς. */
+  codeOffer(code: string): Promise<Offer> {
+    return request(`/auth/codes/${encodeURIComponent(code)}`);
+  },
+
+  /** Κωδικός του διαχειριστή → τα νέα στοιχεία του λογαριασμού. */
   redeemCode(code: string): Promise<Account> {
     return request<Account>('/auth/redeem_code', { method: 'POST', body: { code } });
   },

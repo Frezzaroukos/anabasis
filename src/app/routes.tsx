@@ -44,6 +44,7 @@ const ProfilePage = lazyPage(() => import('@/features/profile/ProfilePage'), 'Pr
 const FriendsPage = lazyPage(() => import('@/features/friends/FriendsPage'), 'FriendsPage');
 const PersonPage = lazyPage(() => import('@/features/friends/PersonPage'), 'PersonPage');
 const InvitePage = lazyPage(() => import('@/features/friends/InvitePage'), 'InvitePage');
+const CodePage = lazyPage(() => import('@/features/account/CodePage'), 'CodePage');
 const LegalPage = lazyPage(() => import('@/features/legal/LegalPage'), 'LegalPage');
 const WithdrawPage = lazyPage(() => import('@/features/legal/WithdrawPage'), 'WithdrawPage');
 const HelpPage = lazyPage(() => import('@/features/support/HelpPage'), 'HelpPage');
@@ -73,6 +74,7 @@ export const router = createBrowserRouter([
       { path: 'friends', element: <FriendsPage /> },
       { path: 'u/:username', element: <PersonPage /> },
       { path: 'i/:token', element: <InvitePage /> },
+      { path: 'code/:code', element: <CodePage /> },
       ...['achievements', 'profile'].map((path) => ({ path, element: <Navigate to="/me" replace /> })),
       { path: 'community', element: <Navigate to="/friends" replace /> },
       { path: 'programs', element: <ProgramsPage /> },

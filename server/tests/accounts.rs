@@ -682,18 +682,18 @@ async fn admin_and_gift_accounts_do_not_hit_the_wall() {
     assert_eq!(me(&app, &admin).await["access"]["level"], "admin");
     assert_eq!(me(&app, &user).await["access"]["level"], "expired");
 
-    let gift = Some(json!({ "days": 30 }));
-    let uri = "/api/admin/comp_codes";
-    let (_, days_code) = call(&app, "POST", uri, Some(&admin), gift).await;
-    let redeem = |code: &Value| Some(json!({ "code": code["code"] }));
-    let uri = "/api/auth/redeem_code";
-    let (status, body) = call(&app, "POST", uri, Some(&user), redeem(&days_code)).await;
+    let days = new_code(
+        &app,
+        &admin,
+        json!({ "offer": { "kind": "days", "days": 30 } }),
+    )
+    .await;
+    let (status, body) = redeem(&app, &user, &days).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["access"]["level"], "pro");
 
-    let forever = Some(json!({ "indefinite": true }));
-    let (_, code) = call(&app, "POST", "/api/admin/comp_codes", Some(&admin), forever).await;
-    let (_, body) = call(&app, "POST", uri, Some(&user), redeem(&code)).await;
+    let open = new_code(&app, &admin, json!({ "offer": { "kind": "open" } })).await;
+    let (_, body) = redeem(&app, &user, &open).await;
     assert_eq!(body["access"]["level"], "lifetime");
     assert_eq!(body["access"]["until"], Value::Null);
 }
@@ -753,11 +753,9 @@ async fn a_lifetime_account_cannot_be_downgraded_by_a_gift() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"], "already_lifetime");
 
-    let gift = Some(json!({ "days": 30 }));
-    let uri = "/api/admin/comp_codes";
-    let (_, code) = call(&app, "POST", uri, Some(&admin), gift).await;
-    let redeem = Some(json!({ "code": code["code"] }));
-    let (status, body) = call(&app, "POST", "/api/auth/redeem_code", Some(&user), redeem).await;
+    let gift = json!({ "offer": { "kind": "days", "days": 30 } });
+    let code = new_code(&app, &admin, gift).await;
+    let (status, body) = redeem(&app, &user, &code).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"], "already_lifetime");
     let uses: i64 = sqlx::query_scalar("SELECT SUM(uses) FROM comp_codes")

@@ -1,11 +1,11 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import en from '@/i18n/en.json';
 import { api, type AdminReport, type AdminStats, type AdminUser } from '@/lib/api/client';
-import type { AdminWithdrawal } from '@/lib/api/types';
+import type { AdminCode, AdminWithdrawal } from '@/lib/api/types';
 import { testAccount } from '@/test/render';
 import { AdminPage } from './AdminPage';
 
@@ -119,6 +119,10 @@ function stub(users: AdminUser[], stats: AdminStats = STATS, reports: AdminRepor
   vi.spyOn(api, 'adminWithdrawals').mockResolvedValue([]);
 }
 
+beforeEach(() => {
+  vi.spyOn(api, 'adminCodes').mockResolvedValue([]);
+});
+
 /**
  * Ο πυρήνας του μετώπου: η σελίδα έκανε `{(users ?? []).map(...)}` — όσο
  * φόρτωνε ΚΑΙ όταν αποτύγχανε έδειχνε το ίδιο πράγμα, δηλαδή τίποτα. Ο admin
@@ -216,13 +220,34 @@ describe('AdminPage — ποιος έχει πρόσβαση', () => {
     stub([PAID]);
     const { unmount } = renderPage();
     await screen.findByText('paid@example.com');
-    expect(screen.queryByRole('button', { name: 'Remove access' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /access$/ })).toBeNull();
     unmount();
 
     stub([GIFT]);
     renderPage();
-    expect(await screen.findByRole('button', { name: 'Remove access' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Change access' })).toBeTruthy();
+  });
+
+  it('το δώρο τελειώνει όποτε το πει ο διαχειριστής: τώρα ή σε μια μέρα που διαλέγει', async () => {
+    stub([GIFT]);
+    const setPlan = vi.spyOn(api, 'adminSetPlan').mockResolvedValue({});
+    renderPage();
+    const open = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Change access' }));
+      return within(await screen.findByRole('dialog', { name: 'gift@example.com' }));
+    };
+    let sheet = await open();
+    expect(sheet.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    fireEvent.click(sheet.getByRole('button', { name: 'End now' }));
+    await waitFor(() => expect(setPlan).toHaveBeenCalledWith('u-4', { plan: 'free' }));
+
+    sheet = await open();
+    fireEvent.click(sheet.getByRole('radio', { name: 'Until a date' }));
+    fireEvent.change(sheet.getByLabelText('Last day'), { target: { value: '2027-03-31' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(setPlan).toHaveBeenLastCalledWith('u-4', { plan: 'pro', until: '2027-03-31' }),
+    );
   });
 
   it('στον διαχειριστή δεν προσφέρει πρόσβαση, την έχει πάντα', async () => {
@@ -353,5 +378,80 @@ describe('AdminPage — υπαναχωρήσεις', () => {
     renderPage();
     expect(await screen.findByText('friend@proton.me')).toBeTruthy();
     expect(screen.queryByText('Withdrawals')).toBeNull();
+  });
+});
+
+describe('AdminPage — κωδικοί', () => {
+  const CODE: AdminCode = {
+    id: 'c-1',
+    prefix: 'ANB-7K4PX',
+    offer: { kind: 'open' },
+    note: 'Niki',
+    redeem_by: null,
+    max_uses: 1,
+    uses: 0,
+    created_at: '2026-12-24T10:00:00Z',
+    revoked: false,
+    live: true,
+    used_by: [],
+  };
+
+  it('λέει τι δίνει ο καθένας, σε ποιον, και ποιος τον χρησιμοποίησε', async () => {
+    stub(USERS);
+    vi.spyOn(api, 'adminCodes').mockResolvedValue([
+      CODE,
+      {
+        ...CODE,
+        id: 'c-2',
+        note: '',
+        offer: { kind: 'discount', percent: 30, every_payment: true },
+        uses: 1,
+        live: false,
+        used_by: [{ account_id: 'u-2', email: 'friend@proton.me', used_at: '2026-12-25T10:00:00Z', spent: false }],
+      },
+    ]);
+    renderPage();
+    expect(await screen.findByText('Niki')).toBeTruthy();
+    expect(screen.getByText('Free, with no end date')).toBeTruthy();
+    expect(screen.getByText('Not used yet')).toBeTruthy();
+    expect(screen.getByText('ANB-7K4PX…')).toBeTruthy();
+    expect(screen.getByText('30% off every payment')).toBeTruthy();
+    expect(screen.getByText('friend@proton.me, Dec 25, 2026')).toBeTruthy();
+    // Ακυρώνεται μόνο ό,τι μπορεί ακόμα να χρησιμοποιηθεί.
+    expect(screen.getAllByRole('button', { name: 'Cancel code' })).toHaveLength(1);
+  });
+
+  it('φτιάχνει κωδικό έκπτωσης και δίνει σύνδεσμο για αποστολή', async () => {
+    stub(USERS);
+    const create = vi
+      .spyOn(api, 'adminCreateCode')
+      .mockResolvedValue({ ...CODE, code: 'ANB-7K4PX-Q2M9D', offer: { kind: 'discount', percent: 20, every_payment: false } });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'New code' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'New code' }));
+    fireEvent.click(sheet.getByRole('radio', { name: 'Discount' }));
+    fireEvent.click(sheet.getByRole('button', { name: '20%' }));
+    fireEvent.change(sheet.getByLabelText(/^For whom/), { target: { value: ' Niki ' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Create the code' }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith({
+        offer: { kind: 'discount', percent: 20, every_payment: false },
+        note: 'Niki',
+        max_uses: 1,
+      }),
+    );
+    expect(await sheet.findByText(/\/code\/ANB-7K4PX-Q2M9D$/)).toBeTruthy();
+  });
+
+  it('ακυρώνει μόνο αφού ρωτήσει', async () => {
+    stub(USERS);
+    vi.spyOn(api, 'adminCodes').mockResolvedValue([CODE]);
+    const revoke = vi.spyOn(api, 'adminRevokeCode').mockResolvedValue({ ok: true });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel code' }));
+    expect(revoke).not.toHaveBeenCalled();
+    const ask = within(await screen.findByRole('dialog', { name: 'Cancel this code?' }));
+    fireEvent.click(ask.getByRole('button', { name: 'Cancel code' }));
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('c-1'));
   });
 });

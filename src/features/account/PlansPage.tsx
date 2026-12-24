@@ -63,7 +63,7 @@ export function PlansPage() {
       {heading !== 'full' && (
         <>
           <PlanPicker account={account} wanted={params.get('buy')} />
-          {heading !== 'open' && <GiftCode />}
+          <GiftCode />
         </>
       )}
 

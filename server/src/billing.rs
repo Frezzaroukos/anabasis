@@ -16,11 +16,12 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Sha256;
-use time::{Duration as TimeDuration, OffsetDateTime};
+use time::{Date, Duration as TimeDuration, Month, OffsetDateTime};
 
 use crate::access::is_lifetime;
 use crate::app::AppState;
 use crate::auth::AuthUser;
+use crate::codes::{self, Discount};
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::stripe::{self, id_of, Subscription};
@@ -309,14 +310,15 @@ pub async fn checkout(
         sync_subscription(&state, cfg, &id, None).await?;
     }
 
-    let (email, created_at, current_plan, expires_at, customer): (
+    let (email, created_at, bonus_days, current_plan, expires_at, customer): (
         String,
         String,
+        i64,
         String,
         Option<String>,
         Option<String>,
     ) = sqlx::query_as(
-        "SELECT email, created_at, plan, plan_expires_at, stripe_customer_id
+        "SELECT email, created_at, bonus_days, plan, plan_expires_at, stripe_customer_id
          FROM accounts WHERE id = ?",
     )
     .bind(&auth.account_id)
@@ -345,6 +347,14 @@ pub async fn checkout(
             "Η founding προσφορά έχει εξαντληθεί.",
         ));
     }
+
+    // Η πρώτη χρέωση μιας συνδρομής γίνεται όταν τελειώσει ό,τι έχει ήδη (δοκιμή ή
+    // δώρο): όποιος γράφεται νωρίς δεν χάνει μέρες.
+    let first_charge = state
+        .access
+        .trial_end(&created_at, bonus_days)
+        .max(expires_at.as_deref().and_then(parse_iso))
+        .filter(|until| plan.kind == PlanKind::Subscription && *until - now() > MIN_TRIAL_AHEAD);
 
     let base = cfg.public_url.trim_end_matches('/');
     let mut params = vec![
@@ -382,14 +392,7 @@ pub async fn checkout(
                 &auth.account_id,
             ));
             params.push(param("subscription_data[metadata][plan]", &plan.id));
-            // Η πρώτη χρέωση γίνεται όταν τελειώσει ό,τι έχει ήδη (δοκιμή ή δώρο):
-            // όποιος γράφεται νωρίς δεν χάνει μέρες.
-            let already_covered = state
-                .access
-                .trial_end(&created_at)
-                .max(expires_at.as_deref().and_then(parse_iso))
-                .filter(|until| *until - now() > MIN_TRIAL_AHEAD);
-            if let Some(until) = already_covered {
+            if let Some(until) = first_charge {
                 params.push(param(
                     "subscription_data[trial_end]",
                     until.unix_timestamp().to_string(),
@@ -410,8 +413,66 @@ pub async fn checkout(
         PlanKind::Refund => return Err(AppError::bad_request("unknown_plan", "Άγνωστο πλάνο.")),
     }
 
+    if let Some(discount) = codes::waiting_discount(&state.pool, &auth.account_id).await? {
+        let coupon = coupon_for(&state, cfg, &discount, plan.kind, first_charge).await?;
+        params.push(param("discounts[0][coupon]", coupon));
+        params.push(param("metadata[code_id]", &discount.code_id));
+    }
+
     let session = stripe::request(&state, cfg, Method::POST, "checkout/sessions", &params).await?;
     hosted_page(&session)
+}
+
+/// Το κουπόνι του Stripe για έναν δικό μας κωδικό. Έχει σταθερό id: ο ίδιος κωδικός και
+/// η ίδια διάρκεια δίνουν πάντα το ίδιο κουπόνι.
+async fn coupon_for(
+    state: &AppState,
+    cfg: &BillingConfig,
+    discount: &Discount,
+    kind: PlanKind,
+    first_charge: Option<OffsetDateTime>,
+) -> Result<String, AppError> {
+    let duration = match first_charge {
+        _ if discount.every_payment && kind == PlanKind::Subscription => "forever".to_string(),
+        // Με δωρεάν μέρες μπροστά, το πρώτο τιμολόγιο είναι μηδενικό και δεν βρήκα γραμμένο
+        // αν ξοδεύει ένα κουπόνι μιας φοράς. Οι μήνες φτάνουν ως την πρώτη χρέωση και όχι
+        // ως τη δεύτερη.
+        Some(until) => format!("months-{}", whole_months(now(), until) + 1),
+        None => "once".to_string(),
+    };
+    let id = format!("{}-{duration}", discount.code_id);
+    let mut params = vec![
+        param("id", &id),
+        param("name", format!("Anabasis -{}%", discount.percent)),
+        param("percent_off", discount.percent.to_string()),
+        param("metadata[code_id]", &discount.code_id),
+    ];
+    match duration.strip_prefix("months-") {
+        Some(months) => {
+            params.push(param("duration", "repeating"));
+            params.push(param("duration_in_months", months));
+        }
+        None => params.push(param("duration", &duration)),
+    }
+    match stripe::request(state, cfg, Method::POST, "coupons", &params).await {
+        // Υπάρχει ήδη από προηγούμενη προσπάθεια.
+        Ok(_) | Err(stripe::StripeError::Rejected(StatusCode::BAD_REQUEST)) => Ok(id),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Πόσοι ολόκληροι μήνες του ημερολογίου χωρούν ανάμεσα σε δύο στιγμές.
+fn whole_months(from: OffsetDateTime, to: OffsetDateTime) -> i32 {
+    let after = |months: i32| {
+        let index = from.year() * 12 + i32::from(u8::from(from.month())) - 1 + months;
+        let month = Month::January.nth_next((index % 12) as u8);
+        let day = from.day().min(month.length(index / 12));
+        Date::from_calendar_date(index / 12, month, day).map(|date| from.replace_date(date))
+    };
+    (1..)
+        .take_while(|&months| after(months).is_ok_and(|end| end <= to))
+        .last()
+        .unwrap_or(0)
 }
 
 fn hosted_page(session: &Value) -> Result<Json<HostedPage>, AppError> {
@@ -565,6 +626,9 @@ async fn checkout_completed(
     };
     if let Some(customer) = id_of(&session["customer"]) {
         remember_customer(state, account_id, customer).await?;
+    }
+    if let Some(code_id) = session["metadata"]["code_id"].as_str() {
+        codes::spend_discount(&state.pool, code_id, account_id).await?;
     }
 
     if let Some(subscription_id) = id_of(&session["subscription"]) {
@@ -1011,6 +1075,21 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_payment_coupon_covers_one_charge_only() {
+        for (from, first_charge, months) in [
+            ("2027-01-01T10:00:00Z", "2027-01-15T10:00:00Z", 0),
+            ("2027-01-01T10:00:00Z", "2027-01-31T10:00:00Z", 0),
+            ("2027-01-01T10:00:00Z", "2027-02-01T10:00:00Z", 1),
+            ("2027-01-31T10:00:00Z", "2027-02-28T10:00:00Z", 1),
+            ("2027-11-20T10:00:00Z", "2028-02-19T10:00:00Z", 2),
+            ("2027-01-01T10:00:00Z", "2029-01-01T10:00:00Z", 24),
+        ] {
+            let (from, to) = (parse_iso(from).unwrap(), parse_iso(first_charge).unwrap());
+            assert_eq!(whole_months(from, to), months, "{first_charge}");
+        }
+    }
 
     fn sign(secret: &str, timestamp: i64, body: &[u8]) -> String {
         let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();

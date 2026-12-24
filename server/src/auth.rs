@@ -16,11 +16,12 @@ use uuid::Uuid;
 use crate::access::{self, plan_is_active, Access, AccessFacts};
 use crate::app::AppState;
 use crate::billing;
+use crate::codes::{self, Discount};
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::mail::{self, Lang};
 use crate::social::AvatarToken;
-use crate::util::{constant_time_eq, format_iso, iso_in, now, now_iso, parse_iso};
+use crate::util::{constant_time_eq, iso_in, now, now_iso, parse_iso};
 
 const SESSION_LIFETIME: TimeDuration = TimeDuration::days(90);
 const SESSION_TOUCH_INTERVAL: TimeDuration = TimeDuration::hours(1);
@@ -247,6 +248,8 @@ pub struct AccountView {
     subscription: Option<SubscriptionView>,
     /// Υπάρχει πελάτης στο Stripe, άρα αποδείξεις και διαχείριση πληρωμής.
     has_billing: bool,
+    /// Έκπτωση από κωδικό, για την επόμενη αγορά.
+    discount: Option<Discount>,
 }
 
 #[derive(Serialize)]
@@ -275,6 +278,7 @@ struct AccountRow {
     plan_expires_at: Option<String>,
     plan_source: Option<String>,
     stripe_customer_id: Option<String>,
+    bonus_days: i64,
     sub_status: Option<String>,
     sub_plan: Option<String>,
     sub_cancels: Option<bool>,
@@ -298,7 +302,7 @@ pub(crate) async fn find_account(
     let row = sqlx::query_as::<_, AccountRow>(
         "SELECT a.id, a.email, a.role, a.created_at, a.last_sync_at, a.auth_provider,
                 a.password_set, a.plan, a.plan_expires_at, a.plan_source, a.stripe_customer_id,
-                a.username, a.display_name, a.avatar_token AS avatar_url,
+                a.bonus_days, a.username, a.display_name, a.avatar_token AS avatar_url,
                 (SELECT COUNT(*) FROM friendships f JOIN accounts r ON r.id = f.requester_id
                  WHERE f.addressee_id = a.id AND f.status = 'pending' AND r.disabled = 0)
                     AS friend_requests,
@@ -332,6 +336,7 @@ pub(crate) async fn find_account(
         &AccessFacts {
             is_admin: row.role == "admin",
             created_at: &row.created_at,
+            bonus_days: row.bonus_days,
             plan: &row.plan,
             plan_expires_at: row.plan_expires_at.as_deref(),
             renews,
@@ -342,6 +347,7 @@ pub(crate) async fn find_account(
     Ok(Some(AccountView {
         plan_active: plan_is_active(&row.plan, row.plan_expires_at.as_deref()),
         has_billing: row.stripe_customer_id.is_some() || row.sub_status.is_some(),
+        discount: codes::waiting_discount(&state.pool, account_id).await?,
         subscription: row
             .sub_status
             .zip(row.sub_plan)
@@ -799,79 +805,6 @@ pub async fn password_reset_consume(
         .await?;
 
     Ok(Json(serde_json::json!({ "ok": true })))
-}
-
-#[derive(Deserialize)]
-pub struct RedeemCodeRequest {
-    code: String,
-}
-
-/// POST /api/auth/redeem_code — one-time/shareable admin access code. The code
-/// is hashed at rest and claimed atomically (uses < max_uses).
-pub async fn redeem_code(
-    State(state): State<AppState>,
-    user: AuthUser,
-    AppJson(body): AppJson<RedeemCodeRequest>,
-) -> Result<Json<AccountView>, AppError> {
-    let code = body.code.trim();
-    if code.len() < 8 || code.len() > 128 {
-        return Err(AppError::bad_request("invalid_code", "Άκυρος κωδικός."));
-    }
-    // Πριν ξοδευτεί ο κωδικός: 60 μέρες πάνω σε «για πάντα» θα ήταν υποβάθμιση.
-    let (plan, expires_at): (String, Option<String>) =
-        sqlx::query_as("SELECT plan, plan_expires_at FROM accounts WHERE id = ?")
-            .bind(&user.account_id)
-            .fetch_one(&state.pool)
-            .await?;
-    if access::is_lifetime(&plan, expires_at.as_deref()) {
-        return Err(AppError::already_lifetime());
-    }
-    let code_hash = sha256_hex(code);
-    let claimed: Option<(Option<i64>, bool)> = sqlx::query_as(
-        "UPDATE comp_codes
-         SET uses = uses + 1
-         WHERE code_hash = ?1 AND revoked_at IS NULL AND uses < max_uses
-         RETURNING days, indefinite",
-    )
-    .bind(&code_hash)
-    .fetch_optional(&state.pool)
-    .await?;
-    let Some((days, indefinite)) = claimed else {
-        return Err(AppError::bad_request(
-            "invalid_code",
-            "Άκυρος ή χρησιμοποιημένος κωδικός.",
-        ));
-    };
-
-    if indefinite {
-        sqlx::query(
-            "UPDATE accounts SET plan = 'pro', plan_expires_at = NULL, plan_source = 'admin' WHERE id = ?",
-        )
-        .bind(&user.account_id)
-        .execute(&state.pool)
-        .await?;
-    } else {
-        let days = days.unwrap_or(60).clamp(1, 3650);
-        let current: Option<String> =
-            sqlx::query_scalar("SELECT plan_expires_at FROM accounts WHERE id = ?")
-                .bind(&user.account_id)
-                .fetch_one(&state.pool)
-                .await?;
-        let base = current
-            .as_deref()
-            .and_then(parse_iso)
-            .filter(|until| *until > now())
-            .unwrap_or_else(now);
-        sqlx::query(
-            "UPDATE accounts SET plan = 'pro', plan_expires_at = ?, plan_source = 'admin' WHERE id = ?",
-        )
-        .bind(format_iso(base + TimeDuration::days(days)))
-        .bind(&user.account_id)
-        .execute(&state.pool)
-        .await?;
-    }
-
-    Ok(Json(load_account(&state, &user.account_id).await?))
 }
 
 /// Η εφαρμογή το ζητά σε κάθε άνοιγμα, άρα εδώ μαθαίνουμε και τη γλώσσα της.

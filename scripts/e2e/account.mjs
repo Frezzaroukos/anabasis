@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Λογαριασμοί και πρόσβαση, με τον πραγματικό server και μια άδεια βάση: εγγραφή,
- * δύο συσκευές, λήξη δοκιμής, πληρωμή, κωδικός δώρου, φίλοι, όνομα και κωδικός,
+ * δύο συσκευές, λήξη δοκιμής, πληρωμή, κωδικοί του διαχειριστή, φίλοι, όνομα και κωδικός,
  * αποσύνδεση, διαγραφή.
  *
  * Το Stripe δεν καλείται ποτέ: πλάνα και Checkout απαντιούνται εδώ, και το webhook
@@ -344,29 +344,83 @@ async function payment({ phone: { page }, shot }) {
   return 'back from checkout, the payment is noticed and everything opens';
 }
 
-async function giftCode({ friend: { page }, admin, shot }) {
+/** Ο διαχειριστής φτιάχνει κωδικό· γυρίζει ο σύνδεσμος που στέλνει. */
+async function makeCode(page, note, choose) {
+  await page.getByRole('button', { name: 'New code', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'New code' });
+  await choose(sheet);
+  await sheet.getByLabel(/^For whom/).fill(note);
+  await sheet.getByRole('button', { name: 'Create the code', exact: true }).click();
+  const link = await sheet.getByText(/\/code\/ANB-/).textContent();
+  await sheet.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await sheet.waitFor({ state: 'detached' });
+  await expectText(page, note);
+  return new URL(link).pathname;
+}
+
+async function codes({ friend: { page }, admin, shot }) {
   await signUp(page, FRIEND);
   signedUpDaysAgo(FRIEND, 15);
-
   await signUp(admin.page, ADMIN);
   await goto(admin.page, '/admin');
   await expectText(admin.page, ME);
+  const free = await makeCode(admin.page, 'For a friend', (sheet) =>
+    sheet.getByRole('radio', { name: 'Until I stop it' }).click(),
+  );
   await checkOverflow(admin.page, 'admin');
-  await admin.page.getByRole('button', { name: 'Create code', exact: true }).click();
-  const code = await admin.page.locator('code').first().textContent();
-  await admin.page.screenshot({ path: join(SHOTS, '7-gift-code-admin.png') });
+  await admin.page.screenshot({ path: join(SHOTS, '8-codes-admin.png') });
 
+  // Χωρίς πακέτο και με λάθος κωδικό δεν ανοίγει τίποτα.
   await goto(page, '/calendar');
   await expectText(page, 'Your free trial has ended');
-  await page.getByRole('button', { name: 'I have a gift code', exact: true }).click();
-  await page.getByLabel('Gift code').fill('ANB-WRONG');
+  await page.getByRole('button', { name: 'I have a code', exact: true }).click();
+  await page.getByLabel('Code', { exact: true }).fill('ANB-00000-00000');
   await page.getByRole('button', { name: 'Use it', exact: true }).click();
   await page.getByRole('alert').waitFor();
-  await shot('gift-wrong');
-  await page.getByLabel('Gift code').fill(code);
-  await page.getByRole('button', { name: 'Use it', exact: true }).click();
+  await shot('wrong');
+
+  await goto(page, free);
+  await expectText(page, 'Free, with no end date');
+  await checkOverflow(page, 'code page');
+  await shot('link');
+  await page.getByRole('button', { name: 'Use the code', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Start', exact: true }).first().waitFor();
+
+  // Ο διαχειριστής το τελειώνει όποτε θέλει, και τότε κλείνει ξανά.
+  const access = async (choose) => {
+    await reload(admin.page);
+    const card = admin.page.locator('section', { hasText: FRIEND }).last();
+    await card.getByRole('button', { name: /^(Change|Give) access$/ }).click();
+    await choose(admin.page.getByRole('dialog', { name: FRIEND }));
+    await admin.page.getByRole('dialog', { name: FRIEND }).waitFor({ state: 'detached' });
+  };
+  await access((sheet) => sheet.getByRole('button', { name: 'End now', exact: true }).click());
+  await goto(page, '/calendar');
+  await expectText(page, 'Your plan has ended');
+
+  // Έκπτωση: δεν ανοίγει την εφαρμογή, αλλάζει τις τιμές.
+  await page.route('**/api/billing/config', (route) => route.fulfill({ json: BILLING_CONFIG }));
+  const discount = await makeCode(admin.page, 'Half price', async (sheet) => {
+    await sheet.getByText('Discount', { exact: true }).click();
+    await sheet.getByRole('button', { name: '50%', exact: true }).click();
+  });
+  await goto(page, discount);
+  await page.getByRole('button', { name: 'Use the code', exact: true }).click();
+  await page.waitForURL('**/plans');
+  await expectText(page, '50% off the first payment');
+  await expectText(page, '€24.99');
+  await checkOverflow(page, 'plans with a discount');
+  await shot('discount');
+  await goto(page, '/calendar');
+  await expectText(page, 'Your plan has ended');
+
+  await access(async (sheet) => {
+    await sheet.getByRole('radio', { name: '30 days', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  });
+  await goto(page, '/calendar');
   await page.getByRole('main').getByRole('button', { name: 'Log', exact: true }).waitFor();
-  return 'a wrong code is refused, the right one opens the page that was asked for';
+  return 'free by link, ended by the admin, a discount on the plans, access given again';
 }
 
 /** Ο σύνδεσμος που θα έβγαζε το κουμπί, χωρίς το πρόχειρο του υπολογιστή που τρέχει τα e2e. */
@@ -542,7 +596,7 @@ const FLOWS = [
   ['5-own-library', ownLibrary],
   ['6-trial-ends', trialEnds],
   ['7-payment', payment],
-  ['8-gift-code', giftCode],
+  ['8-codes', codes],
   ['9-friends', friends],
   ['10-name-and-password', nameAndPassword],
   ['11-log-out-and-in', logOutAndIn],
@@ -570,7 +624,7 @@ try {
   const capture = (page, file) => page.screenshot({ path: join(SHOTS, `${file}.png`) });
 
   for (const [name, flow] of FLOWS) {
-    const subject = [giftCode, friends].includes(flow) ? devices.friend : devices.phone;
+    const subject = [codes, friends].includes(flow) ? devices.friend : devices.phone;
     const shot = (label) => capture(subject.page, `${name}-${label}`);
     try {
       const detail = await flow({ ...devices, shot });

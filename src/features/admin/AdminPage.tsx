@@ -13,10 +13,12 @@ import {
 } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
-import { Input, Select } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Card } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
+import { AccessSheet } from './AccessSheet';
+import { CodesPanel } from './CodesPanel';
 import { WithdrawalsPanel } from './WithdrawalsPanel';
 import {
   countAccounts,
@@ -35,7 +37,6 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
 };
 
 const FILTERS: AdminFilter[] = ['all', 'trial', 'plan', 'expired', 'disabled'];
-const GRANT_DAYS = [7, 30, 60, 90, 365];
 
 type LoadState = 'loading' | 'ready' | 'error';
 
@@ -60,14 +61,10 @@ export function AdminPage() {
   const [confirmToggle, setConfirmToggle] = useState<AdminUser | null>(null);
   const [confirmReset, setConfirmReset] = useState<AdminUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [busyPlanId, setBusyPlanId] = useState<string | null>(null);
+  const [granting, setGranting] = useState<AdminUser | null>(null);
   const [tempPassword, setTempPassword] = useState<{ id: string; password: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionErrorKey, setActionErrorKey] = useState<string | null>(null);
-  const [compDays, setCompDays] = useState('60');
-  const [compBusy, setCompBusy] = useState(false);
-  const [compCode, setCompCode] = useState<string | null>(null);
-  const [compCopied, setCompCopied] = useState(false);
 
   const isAdmin = account?.role === 'admin';
 
@@ -128,50 +125,6 @@ export function AdminPage() {
     }
   };
 
-  const onSetPlan = async (
-    user: AdminUser,
-    plan: 'free' | 'pro',
-    days?: number,
-    indefinite?: boolean,
-  ) => {
-    if (busyPlanId) return;
-    setBusyPlanId(user.id);
-    setActionErrorKey(null);
-    try {
-      await api.adminSetPlan(user.id, plan, days, indefinite);
-      await load();
-    } catch {
-      setActionErrorKey('admin.planError');
-    } finally {
-      setBusyPlanId(null);
-    }
-  };
-
-  const onCreateCompCode = async () => {
-    if (compBusy) return;
-    setCompBusy(true);
-    setActionErrorKey(null);
-    setCompCode(null);
-    try {
-      const res = await api.adminCreateCompCode(
-        compDays === 'forever' ? undefined : Number(compDays),
-        compDays === 'forever',
-      );
-      setCompCode(res.code);
-    } catch {
-      setActionErrorKey('admin.codeError');
-    } finally {
-      setCompBusy(false);
-    }
-  };
-
-  const copyCompCode = () => {
-    if (!compCode) return;
-    void navigator.clipboard?.writeText(compCode);
-    setCompCopied(true);
-    globalThis.setTimeout(() => setCompCopied(false), 2000);
-  };
-
   const onCopy = () => {
     if (!tempPassword) return;
     void navigator.clipboard?.writeText(tempPassword.password);
@@ -199,44 +152,7 @@ export function AdminPage() {
         </Button>
       </header>
 
-      <Card className="border-primary/20 bg-primary/5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold">{t('admin.accessCodeTitle')}</h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('admin.accessCodeHint')}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              aria-label={t('admin.grantDays')}
-              value={compDays}
-              onChange={(e) => setCompDays(e.target.value)}
-              disabled={compBusy}
-              className="w-36"
-            >
-              {GRANT_DAYS.map((days) => (
-                <option key={days} value={days}>
-                  {t('admin.days', { count: days })}
-                </option>
-              ))}
-              <option value="forever">{t('admin.forever')}</option>
-            </Select>
-            <Button size="sm" loading={compBusy} onClick={() => void onCreateCompCode()}>
-              <Gift className="h-4 w-4" aria-hidden />
-              {t('admin.createCode')}
-            </Button>
-          </div>
-        </div>
-        {compCode && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-card p-3">
-            <code className="min-w-0 flex-1 break-all font-mono text-xs">{compCode}</code>
-            <Button size="sm" variant="outline" onClick={copyCompCode}>
-              {compCopied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
-              {compCopied ? t('admin.copied') : t('admin.copy')}
-            </Button>
-            <p className="basis-full text-xs text-muted-foreground">{t('admin.codeShownOnce')}</p>
-          </div>
-        )}
-      </Card>
+      <CodesPanel />
 
       <StatsPanel state={state} stats={stats} users={users} />
 
@@ -322,15 +238,13 @@ export function AdminPage() {
                 user={u}
                 isSelf={u.id === account.id}
                 busy={busyId === u.id}
-                planBusy={busyPlanId === u.id}
                 tempPassword={tempPassword?.id === u.id ? tempPassword.password : null}
                 copied={copied}
                 onCopy={onCopy}
                 onDismissPassword={() => setTempPassword(null)}
                 onToggle={() => setConfirmToggle(u)}
                 onReset={() => setConfirmReset(u)}
-                onPlan={(plan) => void onSetPlan(u, plan)}
-                onGrant={(days, indefinite) => void onSetPlan(u, 'pro', days, indefinite)}
+                onAccess={() => setGranting(u)}
               />
             ))}
         </section>
@@ -339,6 +253,15 @@ export function AdminPage() {
       <WithdrawalsPanel />
 
       <ReportsPanel />
+
+      <AccessSheet
+        user={granting}
+        onClose={() => setGranting(null)}
+        onChanged={() => {
+          setGranting(null);
+          void load();
+        }}
+      />
 
       <ConfirmDialog
         open={confirmToggle != null}
@@ -636,36 +559,30 @@ function UserCard({
   user,
   isSelf,
   busy,
-  planBusy,
   tempPassword,
   copied,
   onCopy,
   onDismissPassword,
   onToggle,
   onReset,
-  onPlan,
-  onGrant,
+  onAccess,
 }: {
   user: AdminUser;
   isSelf: boolean;
   busy: boolean;
-  planBusy: boolean;
   tempPassword: string | null;
   copied: boolean;
   onCopy: () => void;
   onDismissPassword: () => void;
   onToggle: () => void;
   onReset: () => void;
-  onPlan: (plan: 'free' | 'pro') => void;
-  onGrant: (days: number | undefined, indefinite: boolean) => void;
+  onAccess: () => void;
 }) {
   const { t } = useTranslation();
   const [showRows, setShowRows] = useState(false);
-  const [grantDays, setGrantDays] = useState('60');
   const { level, until } = user.access;
   // Πληρωμένο πλάνο κλείνει με επιστροφή χρημάτων στο Stripe· ο διαχειριστής έχει πάντα πρόσβαση.
-  const canGrant = level !== 'admin' && !user.plan_active;
-  const canRevoke = level !== 'admin' && user.plan_active && user.plan_source !== 'stripe';
+  const canGive = level !== 'admin' && !(user.plan_active && user.plan_source === 'stripe');
 
   return (
     <Card className={cn(user.disabled && 'opacity-70')}>
@@ -726,44 +643,11 @@ function UserCard({
             {t('admin.resetPassword')}
           </Button>
         )}
-        {canRevoke && (
-          <Button
-            variant="outline"
-            disabled={busy || planBusy}
-            onClick={() => onPlan('free')}
-          >
-            {planBusy ? t('common.loading') : t('admin.revokeAccess')}
+        {canGive && (
+          <Button variant="outline" disabled={busy} onClick={onAccess}>
+            <Gift className="h-4 w-4" aria-hidden />
+            {t(user.plan_active ? 'codes.changeAccess' : 'codes.giveAccess')}
           </Button>
-        )}
-        {canGrant && (
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <Select
-              aria-label={t('admin.grantDays')}
-              value={grantDays}
-              onChange={(e) => setGrantDays(e.target.value)}
-              disabled={busy || planBusy}
-              className="w-36"
-            >
-              {GRANT_DAYS.map((days) => (
-                <option key={days} value={days}>
-                  {t('admin.days', { count: days })}
-                </option>
-              ))}
-              <option value="forever">{t('admin.forever')}</option>
-            </Select>
-            <Button
-              variant="outline"
-              disabled={busy || planBusy}
-              onClick={() =>
-                grantDays === 'forever'
-                  ? onGrant(undefined, true)
-                  : onGrant(Number(grantDays), false)
-              }
-            >
-              <Gift className="h-4 w-4" aria-hidden />
-              {planBusy ? t('common.loading') : t('admin.grantAccess')}
-            </Button>
-          </span>
         )}
         <Button
           variant="ghost"

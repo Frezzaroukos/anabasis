@@ -3,6 +3,7 @@ pub mod admin;
 pub mod app;
 pub mod auth;
 pub mod billing;
+pub mod codes;
 pub mod db;
 pub mod email_code;
 pub mod error;

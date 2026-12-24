@@ -44,7 +44,52 @@ export interface Account {
   subscription?: Subscription | null;
   /** Υπάρχει πελάτης στο Stripe, άρα και σελίδα διαχείρισης πληρωμών. */
   has_billing?: boolean;
+  /** Έκπτωση από κωδικό, για την επόμενη αγορά. */
+  discount?: Discount | null;
 }
+
+export interface Discount {
+  percent: number;
+  every_payment: boolean;
+}
+
+/** Τι δίνει ένας κωδικός του διαχειριστή. */
+export type Offer =
+  | { kind: 'days'; days: number }
+  /** Ως και αυτή τη μέρα· `YYYY-MM-DD` όταν τον φτιάχνεις, στιγμή όταν τον διαβάζεις. */
+  | { kind: 'until'; until: string }
+  | { kind: 'open' }
+  | ({ kind: 'discount' } & Discount);
+
+export interface AdminCode {
+  id: string;
+  /** Η αρχή του· ολόκληρος φαίνεται μόνο τη στιγμή που φτιάχνεται. */
+  prefix: string;
+  offer: Offer;
+  note: string;
+  redeem_by: string | null;
+  max_uses: number;
+  uses: number;
+  created_at: string;
+  revoked: boolean;
+  /** Μπορεί ακόμα να τον χρησιμοποιήσει κάποιος. */
+  live: boolean;
+  used_by: { account_id: string; email: string; used_at: string; spent: boolean }[];
+}
+
+export interface NewAdminCode {
+  offer: Offer;
+  note?: string;
+  max_uses?: number;
+  redeem_by?: string;
+}
+
+/** Δωρεάν πρόσβαση από τον διαχειριστή σε έναν λογαριασμό. */
+export type AdminAccess =
+  | { plan: 'free' }
+  | { plan: 'pro'; days: number }
+  | { plan: 'pro'; until: string }
+  | { plan: 'pro'; indefinite: true };
 
 export interface SignInResponse {
   token: string;

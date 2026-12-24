@@ -1097,10 +1097,6 @@
     "disable": "Disable",
     "enable": "Enable",
     "resetPassword": "Reset password",
-    "grantDays": "Access duration",
-    "days": "{{count}} days",
-    "forever": "Until revoked",
-    "planError": "Access didn't change.",
     "copy": "Copy",
     "copied": "Copied",
     "disableConfirmTitle": "Disable this account?",
@@ -1134,11 +1130,6 @@
     "resetConfirmTitle": "Reset this account's password?",
     "resetConfirmDesc": "All their devices are signed out and you get a temporary password to pass on.",
     "resetError": "Password reset failed.",
-    "accessCodeTitle": "Gift code",
-    "accessCodeHint": "Give it to a friend. It opens full access for as long as you choose and works once.",
-    "createCode": "Create code",
-    "codeError": "Could not create the code.",
-    "codeShownOnce": "Shown once. Copy it now.",
     "reportsHeading": "Reports",
     "reportsHint": "Reports from users. Nothing happens automatically, you decide.",
     "reportsEmpty": "No reports here.",
@@ -1160,8 +1151,6 @@
       "done": "Refund done",
       "closed": "Done {{date}}"
     },
-    "grantAccess": "Give access",
-    "revokeAccess": "Remove access",
     "filter": {
       "all": "All",
       "trial": "On trial",
@@ -1800,7 +1789,7 @@
     "no_billing_account": "There are no payments on this account.",
     "billing_provider_error": "Stripe isn't responding. Try again in a minute.",
     "billing_not_configured": "Payments aren't available right now.",
-    "invalid_code": "That gift code isn't valid or has been used.",
+    "invalid_code": "This code isn't valid or has already been used.",
     "invalid_name": "Enter your full name.",
     "already_friends": "You are already friends.",
     "not_found": "Not found.",
@@ -1810,7 +1799,14 @@
     "invalid_avatar": "This file can’t be read as an image. Try another one.",
     "password_already_set": "This account already has a password. Reload the page to change it.",
     "password_not_set": "This account has no password yet. Reload the page to add one.",
-    "own_invite": "This is your own link. Send it to a friend."
+    "own_invite": "This is your own link. Send it to a friend.",
+    "already_covered": "You already have access for longer than this code gives.",
+    "subscription_active": "You have a subscription that renews. Cancel it first from payment management, then enter the code.",
+    "paid_plan": "This account has paid. Its access ends with a refund in Stripe.",
+    "invalid_date": "Pick a date after today.",
+    "invalid_percent": "The percent must be from 1 to 95.",
+    "invalid_uses": "Enter how many people, from 1 to 10000.",
+    "invalid_days": "The days must be from 1 to 3650."
   },
   "plans": {
     "heading": {
@@ -1866,13 +1862,18 @@
       "each": "{{price}} a month.",
       "saves": "{{percent}}% less than monthly."
     },
-    "continue": "Continue to payment"
+    "continue": "Continue to payment",
+    "discount": {
+      "first": "On the first payment. Then {{price}}.",
+      "every": "On every payment, instead of {{price}}."
+    }
   },
   "gift": {
-    "open": "I have a gift code",
-    "label": "Gift code",
+    "open": "I have a code",
+    "label": "Code",
     "redeem": "Use it",
-    "done": "Code accepted. You have full access."
+    "done": "Code accepted. You have full access.",
+    "counted": "Code accepted. Its days count once subscriptions open."
   },
   "account": {
     "title": "Account",
@@ -1920,6 +1921,10 @@
       "expired": {
         "title": "No active plan",
         "note": "Choose a plan to use the app again. Your data stays in your account."
+      },
+      "gift": {
+        "title": "Free access",
+        "note": "The administrator gave it to you, with no end date."
       }
     },
     "seePlans": "See plans",
@@ -2172,5 +2177,62 @@
     "privateProfile": "This profile doesn’t exist or is private.",
     "invitedLine": "invites you to climb together",
     "noAnswer": "No answer yet"
+  },
+  "codes": {
+    "heading": "Codes",
+    "hint": "Free access or a discount. You send the link, the person makes an account and starts.",
+    "new": "New code",
+    "loadError": "Couldn't load the codes.",
+    "what": "What the code gives",
+    "free": "Free",
+    "discount": "Discount",
+    "howLong": "For how long",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "year": "1 year",
+    "untilDate": "Until a date",
+    "untilStopped": "Until I stop it",
+    "lastDay": "Last day",
+    "percent": "Percent",
+    "scope": "Where the discount applies",
+    "first": "On the first payment",
+    "every": "On every payment",
+    "note": "For whom (only you see it)",
+    "people": "How many people",
+    "redeemBy": "To be used by",
+    "create": "Create the code",
+    "ready": "Copy or send the link now. For safety it is not shown again.",
+    "copyLink": "Copy link",
+    "share": "Send",
+    "shareText": "For you, on Anabasis:",
+    "unused_one": "Not used yet",
+    "unused_other": "Not used yet, for {{count}} people",
+    "left_one": "{{count}} use left",
+    "left_other": "{{count}} uses left",
+    "usedBy": "{{email}}, {{date}}",
+    "usableUntil": "Valid until {{date}}",
+    "ended": "Expired",
+    "revoked": "Cancelled",
+    "revoke": "Cancel code",
+    "revokeTitle": "Cancel this code?",
+    "revokeText": "Nobody else can use it, and a discount that wasn't spent is lost. Whoever already got free access keeps it. You end that from their account.",
+    "giveAccess": "Give access",
+    "changeAccess": "Change access",
+    "accessNote": "If you set a date, we email them three days before it ends.",
+    "endNow": "End now",
+    "offer": {
+      "days_one": "Free for {{count}} day",
+      "days_other": "Free for {{count}} days",
+      "until": "Free until {{date}}",
+      "open": "Free, with no end date",
+      "first": "{{percent}}% off the first payment",
+      "every": "{{percent}}% off every payment"
+    },
+    "page": {
+      "free": "Someone is giving you Anabasis. You log your workouts, and each one takes you a little higher up a real mountain.",
+      "discount": "It works on any plan you choose. The price changes on its own on the plans page.",
+      "use": "Use the code",
+      "join": "Continue with an account"
+    }
   }
 }

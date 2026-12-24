@@ -9,6 +9,7 @@ import { formatPrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { errorText } from './errorText';
 import { FormError } from './fields';
+import { discounted, discountText } from './offerText';
 import { startPaymentWatch } from './paymentWatch';
 import { useBillingConfig } from './useBillingConfig';
 
@@ -79,7 +80,17 @@ function Choices({
   const monthly = config.plans.find((p) => p.id === 'monthly');
   const standard = config.plans.find((p) => p.id === 'standard');
 
+  const { discount } = account;
+  const now = (plan: BillingPlan) =>
+    discount ? discounted(plan.amount, discount.percent) : plan.amount;
+
   const detail = (plan: BillingPlan): string => {
+    // Όποιος έχει έκπτωση μόνο στην πρώτη πληρωμή πρέπει να ξέρει και τη δεύτερη.
+    if (discount && plan.kind === 'subscription') {
+      return discount.every_payment
+        ? t('plans.discount.every', { price: price(plan.amount) })
+        : t('plans.discount.first', { price: price(plan.amount) });
+    }
     if (plan.id === 'yearly') {
       const each = t('plans.yearly.each', { price: price(plan.amount / 12) });
       if (!monthly) return each;
@@ -111,6 +122,11 @@ function Choices({
 
   return (
     <form onSubmit={(e) => void pay(e)} className="space-y-5">
+      {discount && (
+        <p className="rounded-xl bg-primary/10 p-4 text-sm font-medium">
+          {discountText(t, discount)}
+        </p>
+      )}
       <fieldset disabled={!config.enabled} className="space-y-2.5">
         <legend className="sr-only">{t('plans.heading.trial')}</legend>
         {plans.map((plan) => (
@@ -145,8 +161,11 @@ function Choices({
                 {detail(plan)}
               </span>
             </span>
-            <span className="shrink-0 font-display text-xl font-bold">
-              {price(plan.amount)}
+            <span className="shrink-0 text-right font-display text-xl font-bold">
+              {discount && (
+                <s className="block text-sm font-medium text-muted-foreground">{price(plan.amount)}</s>
+              )}
+              {price(now(plan))}
             </span>
           </label>
         ))}

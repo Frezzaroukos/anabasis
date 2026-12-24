@@ -260,11 +260,16 @@ Body: `{ token, password }` (password ≥8, ≤1024). 200 `{ ok: true }`· 400
 `password_set=1`, **ακυρώνει όλα τα sessions** και ξεκλειδώνει τον λογαριασμό· δεν
 εκδίδει session.
 
+### GET /api/auth/codes/:code
+Χωρίς auth: τι δίνει ένας κωδικός του διαχειριστή (`offer`, βλ. Admin). 400 `invalid_code` για
+άγνωστο, εξαντλημένο, ληγμένο ή ακυρωμένο, χωρίς διάκριση.
+
 ### POST /api/auth/redeem_code  (auth)
-Body: `{ code }` (one-time comp code, `ANB-…`). Ατομική κατανάλωση κωδικού
-(`uses < max_uses`), μετά δίνει Pro για `days` ή indefinite. 400 `invalid_code`
-για άκυρο/χρησιμοποιημένο κωδικό, 409 `already_lifetime` (ο κωδικός δεν ξοδεύεται).
-Επιστρέφει το `account`.
+Body: `{ code }`. Πεζά, κενά και παύλες δεν παίζουν ρόλο. Επιστρέφει το `account`, με `discount:
+{ percent, every_payment }` αν περιμένει έκπτωση για την επόμενη αγορά. Ο ίδιος κωδικός δεύτερη φορά
+από τον ίδιο λογαριασμό δεν αλλάζει τίποτα και δεν είναι σφάλμα. 400 `invalid_code`. 409
+`already_lifetime`, `already_covered` (έχει ήδη για περισσότερο) ή `subscription_active` (θα πλήρωνε
+και θα είχε δώρο μαζί): ο κωδικός τότε δεν ξοδεύεται.
 
 ### GET /api/auth/sessions  (auth)
 200 `[ { id, created_at, last_used_at, expires_at, user_agent, current } ]` —
@@ -354,10 +359,18 @@ payload (που ήδη κουβαλά deleted_at).
 - POST /api/admin/users/:id/disable  body `{ disabled: bool }` — disable σκοτώνει τα sessions του και ακυρώνει τη συνδρομή του.
   400 `self_disable` (δεν απενεργοποιείς τον εαυτό σου) / `last_admin` (δεν αδειάζει ποτέ η λίστα admins) — μόνο στο `disabled: true`.
 - POST /api/admin/users/:id/reset_password body `{}` → 200 `{ temp_password }` (τυχαίο, ο χρήστης το αλλάζει μετά)
-- POST /api/admin/users/:id/plan body `{ plan: "free"|"pro", days?: 1..3650, indefinite?: boolean }` → 200
-  `{ plan, plan_expires_at, plan_active }`. Χειροκίνητη παροχή/ανάκληση Pro
-  (δώρα/support)· 409 `already_lifetime` για μέρες πάνω σε «για πάντα»· το `pro` επεκτείνεται από την τρέχουσα λήξη αν είναι ενεργή· `indefinite` δίνει Pro χωρίς expiry και revoke γίνεται με `{ plan: "free" }`.
-- POST /api/admin/comp_codes body `{ days?: 1..3650, indefinite?: boolean }` → 200 `{ id, code, code_prefix, days, indefinite, max_uses:1 }`. Το πλήρες `code` εμφανίζεται **μία φορά**· η DB κρατά μόνο SHA-256. Admin-only.
+- POST /api/admin/users/:id/plan body `{ plan: "free" }` ή `{ plan: "pro", days | until: "YYYY-MM-DD" | indefinite: true }`
+  → 200 `{ plan, plan_expires_at, plan_active }`. Δωρεάν πρόσβαση: οι μέρες μπαίνουν μετά από ό,τι
+  έχει ήδη, το `until` ορίζει την τελευταία μέρα όσο κι αν είχε πριν, το `free` την τελειώνει αμέσως.
+  409 `paid_plan` όταν θα έκοβε κάτι πληρωμένο, `already_lifetime` για μέρες πάνω σε «για πάντα».
+- GET  /api/admin/codes → οι 200 νεότεροι κωδικοί: `[{ id, prefix, offer, note, redeem_by, max_uses, uses,
+  created_at, revoked, live, used_by: [{ account_id, email, used_at, spent }] }]`.
+- POST /api/admin/codes body `{ offer, note?, max_uses?: 1..10000, redeem_by?: "YYYY-MM-DD" }` → 200, ο
+  κωδικός μαζί με το `code: "ANB-XXXXX-XXXXX"`, που φαίνεται **μόνο εδώ**: στη βάση μένει το αποτύπωμά του.
+  `offer` = `{ kind: "days", days }` · `{ kind: "until", until }` · `{ kind: "open" }` (ώσπου να το
+  σταματήσει ο διαχειριστής) · `{ kind: "discount", percent: 1..95, every_payment }`.
+- POST /api/admin/codes/:id/revoke → δεν τον χρησιμοποιεί άλλος και η έκπτωση που δεν ξοδεύτηκε χάνεται.
+  Όποιος πήρε δωρεάν πρόσβαση την κρατά· τελειώνει από το `/users/:id/plan`.
 - GET  /api/admin/reports?status=open|reviewed|dismissed|all → `[ { id, reporter_id, reporter_username, target_account_id, target_username, reason, note, status, created_at, reviewed_at, reviewer_id } ]`. Χωρίς φίλτρο: πρόσφατα με τα `open` πρώτα (max 200). 400 `invalid_status`.
 - POST /api/admin/reports/:id/review body `{ status?: "reviewed"|"dismissed", clear_profile?: bool }`
   (default `reviewed`) → 200 `{ ok: true }`. Με `clear_profile` αφαιρούνται username, όνομα,

@@ -5,13 +5,14 @@ import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { errorText } from './errorText';
 import { FormError } from './fields';
+import { discountText } from './offerText';
 
 export function GiftCode() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
@@ -20,8 +21,12 @@ export function GiftCode() {
     setBusy(true);
     setError(null);
     try {
-      await redeemCode(code.trim());
-      setDone(true);
+      const { discount, access } = await redeemCode(code.trim());
+      setDone(
+        discount
+          ? discountText(t, discount)
+          : t(access?.level === 'open' ? 'gift.counted' : 'gift.done'),
+      );
     } catch (err) {
       setError(errorText(t, err));
     } finally {
@@ -32,7 +37,7 @@ export function GiftCode() {
   if (done) {
     return (
       <p className="text-sm font-medium text-primary" role="status">
-        {t('gift.done')}
+        {done}
       </p>
     );
   }

@@ -20,7 +20,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::access::AccessPolicy;
 use crate::error::AppError;
-use crate::{admin, auth, billing, email_code, mail, oauth, social, sync, withdrawal};
+use crate::{admin, auth, billing, codes, email_code, mail, oauth, social, sync, withdrawal};
 
 /// "Sign in with Google" — παρών μόνο όταν έχουν οριστεί ΚΑΙ τα δύο env vars
 /// (ANABASIS_GOOGLE_CLIENT_ID/SECRET, βλ. main.rs)· `AppState.google_oauth ==
@@ -321,7 +321,8 @@ pub fn router(state: AppState) -> Router {
             "/password/reset/consume",
             post(auth::password_reset_consume),
         )
-        .route("/redeem_code", post(auth::redeem_code))
+        .route("/redeem_code", post(codes::redeem))
+        .route("/codes/{code}", get(codes::preview))
         .route("/sessions", get(auth::sessions))
         .route("/sessions/{id}/revoke", post(auth::revoke_session))
         .route("/email/verify", post(email_code::verify))
@@ -395,7 +396,8 @@ pub fn router(state: AppState) -> Router {
         .route("/reports/{id}/review", post(admin::review_report))
         .route("/withdrawals", get(withdrawal::list))
         .route("/withdrawals/{id}/done", post(withdrawal::mark_done))
-        .route("/comp_codes", post(admin::create_comp_code))
+        .route("/codes", get(codes::list).post(codes::create))
+        .route("/codes/{id}/revoke", post(codes::revoke))
         .route("/stats", get(admin::stats))
         .route("/gc", post(admin::gc))
         .layer(limit!(state, 60, secs(1)));
