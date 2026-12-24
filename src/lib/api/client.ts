@@ -84,7 +84,7 @@ function storeAuth(auth: StoredAuth | null): void {
 
 /** Αποθηκεύει και ενημερώνει τη σελίδα που είναι ανοιχτή. */
 function changeAuth(auth: StoredAuth | null): void {
-  storeAuth(auth);
+  storeAuth(auth && { ...auth, account: { checked_at: Date.now(), ...auth.account } });
   globalThis.dispatchEvent?.(new Event(AUTH_CHANGED_EVENT));
 }
 

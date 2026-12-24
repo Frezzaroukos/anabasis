@@ -1953,7 +1953,7 @@ export const USER_DATA_TABLES = () => ({
  * oxc parser — νέος κώδικας εδώ σπάει το vitest transform). Re-exported ώστε οι
  * παλιοί καταναλωτές (`@/lib/db/queries`) να μη χρειαστεί να αλλάξουν import.
  */
-export { exportAll, exportProfile, importAll, previewImport } from './backup';
+export { exportAll, exportableProfiles, exportProfile, importAll, previewImport } from './backup';
 export type { ImportResult, ImportPreview, BackupScope } from './backup';
 
 /* ─────────── Settings ─────────── */

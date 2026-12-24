@@ -5,6 +5,7 @@ import { HubTabs } from '@/components/layout/HubTabs';
 import { NavBar } from '@/components/layout/NavBar';
 import { OfflineBanner } from '@/components/layout/OfflineBanner';
 import { SideNav } from '@/components/layout/SideNav';
+import { SyncNotice } from '@/components/layout/SyncNotice';
 import { TabBar } from '@/components/layout/TabBar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { hasOnboarded } from '@/lib/onboarding';
@@ -114,6 +115,7 @@ export function AppShell() {
               >
                 <div className="mb-4 empty:mb-0">
                   <OfflineBanner />
+                  <SyncNotice />
                 </div>
                 {!showOnboarding && <SafetyNotice />}
                 {bootReady ? (

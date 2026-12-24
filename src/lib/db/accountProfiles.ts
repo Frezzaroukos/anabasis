@@ -37,6 +37,11 @@ export function isAccountProfile(id: string): boolean {
   return readAccountProfiles().includes(id);
 }
 
+/** Λογαριασμοί άλλων που έχουν ακόμα δεδομένα εδώ, γιατί κάτι τους δεν πρόλαβε να ανέβει. */
+export function otherAccounts(me: string): Set<string> {
+  return new Set(readAccountProfiles().filter((id) => id !== me));
+}
+
 export function unmarkAccountProfile(id: string): void {
   writeAccountProfiles(readAccountProfiles().filter((x) => x !== id));
 }

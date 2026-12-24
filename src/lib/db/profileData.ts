@@ -18,7 +18,7 @@ import { mergeRows } from './uniqueMerge';
 type OwnedTable = Table<Record<string, unknown>, string>;
 
 /** Πίνακες χωρίς δικό τους `user_id`: ανήκουν μέσω του γονέα. */
-const CHILD_TABLES = {
+export const CHILD_TABLES = {
   sets: { parent: 'workouts', key: 'workout_id' },
   skill_steps: { parent: 'skills', key: 'skill_id' },
   program_days: { parent: 'programs', key: 'program_id' },
@@ -77,7 +77,9 @@ export async function reopenProfile(id: string): Promise<void> {
   await db.transaction('rw', Object.values(tables), async () => {
     const edits = (await db.users.get(id))?.builtin_edits;
     if (!edits) return;
-    for (const [name, rows] of Object.entries(edits)) await mergeRows(name, tables[name]!, rows);
+    for (const [name, rows] of Object.entries(edits)) {
+      if (tables[name] && Array.isArray(rows)) await mergeRows(name, tables[name], rows);
+    }
     await db.users.update(id, { builtin_edits: undefined });
   });
 }

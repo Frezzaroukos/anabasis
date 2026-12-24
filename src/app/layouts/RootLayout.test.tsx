@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
+import { NetworkError } from '@/lib/api/client';
 import type { Account } from '@/lib/api/types';
 import type { Workout } from '@/lib/db/types';
 import { useToast } from '@/components/ui/toast-context';
@@ -17,6 +18,8 @@ vi.mock('@/lib/api/session', async (original) => ({
   ...(await original<typeof import('@/lib/api/session')>()),
   useAccount: () => state.account,
 }));
+const refreshAccount = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api/auth', () => ({ refreshAccount }));
 vi.mock('@/hooks/useActiveWorkout', () => ({ useActiveWorkout: () => state.active }));
 vi.mock('@/app/useSessionServices', () => ({ useSessionServices: () => {} }));
 vi.mock('@/app/routeAccess', async (original) => ({
@@ -116,6 +119,20 @@ describe('συνδεδεμένος', () => {
     state.account = expired();
     open('/settings/account');
     expect(await screen.findByText('η σελίδα')).toBeTruthy();
+  });
+
+  it('μετά από καιρό χωρίς δίκτυο βλέπει ότι χρειάζεται σύνδεση', async () => {
+    const longAgo = Date.now() - 40 * 86_400_000;
+    state.account = testAccount({ checked_at: longAgo, access: { allowed: true, level: 'open', until: null } });
+    open('/calendar');
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('heading', { name: 'Connect for a moment' })).toBeTruthy();
+    expect(screen.queryByText('η εφαρμογή')).toBeNull();
+
+    refreshAccount.mockRejectedValueOnce(new NetworkError('offline'));
+    fireEvent.click(retry);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(refreshAccount).toHaveBeenCalledOnce();
   });
 
   it.each([

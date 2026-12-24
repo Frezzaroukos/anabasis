@@ -11,7 +11,6 @@
  * το UI, μόνο `useSyncStatus()`. Το app δουλεύει πανομοιότυπα χωρίς σύνδεση.
  */
 
-import { useSyncExternalStore } from 'react';
 import { db } from '../db/schema';
 import { getCurrentUserId } from '../db/session';
 import { USER_DATA_TABLES } from '../db/queries';
@@ -19,15 +18,18 @@ import { builtinEdits, isBuiltinId } from '../db/builtins';
 import { dedupeRecords } from '../db/recordDedupe';
 import { mergeRows, updatedAtMs, type AnyRow, type AnyTable } from '../db/uniqueMerge';
 import { api, readStoredAuth, ApiError, NetworkError, type SyncChange } from '../api/client';
+import { planPush, sendBatch, type Item } from './batches';
 import { readCursors, writeCursors } from './cursors';
+import { describeHeld, stillHeld } from './held';
+import { setStatus } from './status';
+
+export { onSynced, useSyncStatus } from './status';
 
 /** Επικάλυψη στο incremental push: καλύπτει clock skew/late writes γύρω από το προηγούμενο push. */
 const PUSH_OVERLAP_MS = 5 * 60_000;
 const AUTO_SYNC_INTERVAL_MS = 5 * 60_000;
 const WRITE_DEBOUNCE_MS = 15_000;
 const PULL_LIMIT = 1000;
-/** Server όριο 5000 rows/request (413) — μένουμε με περιθώριο. */
-const PUSH_BATCH_LIMIT = 2000;
 
 /**
  * Αυξήσου όταν ΠΡΟΣΤΙΘΕΝΤΑΙ γραμμές στο push set.
@@ -43,47 +45,6 @@ const PUSH_BATCH_LIMIT = 2000;
  * 3 = προστέθηκαν οι αλλαγές σε έτοιμες ασκήσεις, σκάλες και δραστηριότητες.
  */
 export const PUSH_SCHEMA_VERSION = 3;
-
-/* ─────────── Status store (useSyncExternalStore) ─────────── */
-
-export type SyncStateValue = 'idle' | 'syncing' | 'error' | 'offline' | 'signed-out';
-
-export interface SyncStatus {
-  state: SyncStateValue;
-  lastSyncAt: string | null;
-}
-
-let status: SyncStatus = { state: 'signed-out', lastSyncAt: readCursors().lastSyncAt };
-const statusListeners = new Set<() => void>();
-
-function setStatus(patch: Partial<SyncStatus>): void {
-  status = { ...status, ...patch };
-  for (const l of statusListeners) l();
-}
-
-function subscribeStatus(listener: () => void): () => void {
-  statusListeners.add(listener);
-  return () => statusListeners.delete(listener);
-}
-
-/** Τρέχει μετά από κάθε επιτυχημένο συγχρονισμό. Επιστρέφει πώς σταματά. */
-export function onSynced(listener: () => void): () => void {
-  let last = status.lastSyncAt;
-  return subscribeStatus(() => {
-    if (status.state !== 'idle' || status.lastSyncAt === last) return;
-    last = status.lastSyncAt;
-    listener();
-  });
-}
-
-function getStatusSnapshot(): SyncStatus {
-  return status;
-}
-
-/** { state, lastSyncAt } — reactive, για την κάρτα λογαριασμού στις Ρυθμίσεις. */
-export function useSyncStatus(): SyncStatus {
-  return useSyncExternalStore(subscribeStatus, getStatusSnapshot, getStatusSnapshot);
-}
 
 function isLoggedIn(): boolean {
   return readStoredAuth() != null;
@@ -210,48 +171,47 @@ async function collectPushChanges(cutoffIso: string): Promise<SyncChange[]> {
   return changes;
 }
 
+/** Τι έγινε με ένα push: έφυγε, ζήτησε reset ο server, ή ο λογαριασμός είναι γεμάτος. */
+type PushOutcome = 'sent' | 'reset' | 'full';
+
+class ResetRequired extends Error {}
+
 /**
- * Σπάει σε αιτήματα ≤ PUSH_BATCH_LIMIT rows συνολικά (server: 5000/request, 413
- * αλλιώς). Στέλνει τον τρέχοντα pull cursor σε ΚΑΘΕ batch: ο server τον συγκρίνει
- * με το gc_floor και, αν η συσκευή είναι πίσω, απορρίπτει το push (reset_required)
- * αντί να αναστήσει edited ghost γράφοντάς το ως νέα γραμμή.
- *
- * Επιστρέφει `true` αν ο server ζήτησε reset — τότε ΤΙΠΟΤΑ δεν εφαρμόστηκε στον
- * server (ούτε αυτό το batch ούτε τα επόμενα, που δεν στέλνονται) και ο caller
- * πρέπει να κάνει destructiveReset αντί να προχωρήσει· `false` αλλιώς.
+ * Στέλνει τον τρέχοντα pull cursor σε ΚΑΘΕ αίτημα: ο server τον συγκρίνει με το gc_floor
+ * και, αν η συσκευή είναι πίσω, απορρίπτει το push (reset_required) αντί να αναστήσει
+ * edited ghost γράφοντάς το ως νέα γραμμή. Τότε δεν στέλνεται τίποτα άλλο, και ο caller
+ * πρέπει να κάνει destructiveReset.
  */
-async function pushInBatches(changes: SyncChange[]): Promise<boolean> {
+async function pushInBatches(changes: SyncChange[]): Promise<PushOutcome> {
   const cursor = readCursors().pullCursor;
-  let batch: SyncChange[] = [];
-  let count = 0;
-  let resetRequired = false;
-
-  const flush = async () => {
-    if (batch.length === 0) return;
+  const { batches, tooBig } = planPush(changes);
+  const refused = [...tooBig];
+  const send = async (batch: SyncChange[]) => {
     const res = await api.syncPush({ changes: batch, cursor });
-    batch = [];
-    count = 0;
-    if (res.reset_required) resetRequired = true;
+    if (res.reset_required) throw new ResetRequired();
   };
-
-  for (const change of changes) {
-    if (resetRequired) break;
-    let rows = change.rows;
-    while (rows.length > 0) {
-      const room = PUSH_BATCH_LIMIT - count;
-      if (room <= 0) {
-        await flush();
-        if (resetRequired) break;
-        continue;
-      }
-      const slice = rows.slice(0, room);
-      batch.push({ tbl: change.tbl, rows: slice });
-      count += slice.length;
-      rows = rows.slice(slice.length);
-    }
+  try {
+    for (const batch of batches) refused.push(...(await sendBatch(batch, send)));
+  } catch (err) {
+    if (err instanceof ResetRequired) return 'reset';
+    if (err instanceof ApiError && err.code === 'quota_exceeded') return 'full';
+    throw err;
   }
-  if (!resetRequired) await flush();
-  return resetRequired;
+  await rememberHeld(changes, refused);
+  return 'sent';
+}
+
+const keyOf = (tbl: string, id: unknown) => `${tbl}/${String(id)}`;
+
+/** Ό,τι δεν ήταν σε αυτό το push μένει όπως το ξέραμε: δεν έχει αλλάξει από τότε. */
+async function rememberHeld(pushed: SyncChange[], refused: Item[]): Promise<void> {
+  const seen = new Set(
+    pushed.flatMap(({ tbl, rows }) => (rows as AnyRow[]).map((row) => keyOf(tbl, row.id))),
+  );
+  const untouched = readCursors().held.filter((row) => !seen.has(keyOf(row.tbl, row.id)));
+  const held = [...untouched, ...(await Promise.all(refused.map(describeHeld)))];
+  writeCursors({ held });
+  setStatus({ held });
 }
 
 /* ─────────── Pull ─────────── */
@@ -271,17 +231,8 @@ async function applyPulledChanges(changes: SyncChange[]): Promise<void> {
       // Tombstones (deleted=1) περνάνε κανονικά — το payload κουβαλάει ήδη
       // deleted_at, ο τοπικός κώδικας διαβάζει soft-deletes παντού.
       if (!table || rows.length === 0) continue;
-      // Παλιότεροι clients δεν στέλνουν το v17 additive πεδίο. Το Dexie δεν
-      // εφαρμόζει migration σε rows που φτάνουν αργότερα από sync, άρα το
-      // κανονικοποιούμε στο pull boundary για forward/backward compatibility.
-      const compatibleRows =
-        tbl === 'sets'
-          ? (rows as SyncRow[]).map((row) => ({
-              ...row,
-              rest_pause_reps: row.rest_pause_reps ?? [],
-            }))
-          : (rows as SyncRow[]);
-      await mergeRows(tbl, table, compatibleRows);
+      const { broken } = await mergeRows(tbl, table, rows as SyncRow[]);
+      if (broken > 0) console.warn(`[sync] ${broken} unreadable rows skipped in ${tbl}`);
       if (tbl === 'personal_records') recordsNeedCheck = true;
     }
   });
@@ -438,6 +389,8 @@ async function drainSnapshotFromZero(): Promise<SnapVersions> {
 async function destructiveReset(): Promise<void> {
   const uid = getCurrentUserId();
   const boundary = readCursors().lastPushAt ?? '';
+  // Λείπουν από τον server γιατί δεν τα δέχτηκε, όχι επειδή σβήστηκαν αλλού.
+  const held = new Set(readCursors().held.map((row) => keyOf(row.tbl, row.id)));
   const localBefore = await collectOwnedLocalRaw(uid);
   const snap = await drainSnapshotFromZero();
 
@@ -472,6 +425,7 @@ async function destructiveReset(): Promise<void> {
       const sv = serverVer?.get(id);
 
       if (sv === undefined) {
+        if (held.has(keyOf(tbl, id))) continue;
         if (!tombstoned && updatedAtMs(upd) > updatedAtMs(boundary)) {
           // Γνήσια νέα τοπική γραμμή (ο server δεν την έχει) → κράτα & σπρώξε.
           toPush.push(toWireRow(tbl, raw, uid));
@@ -664,10 +618,9 @@ async function syncNowInner(): Promise<void> {
         ? new Date(new Date(cursors.lastPushAt).getTime() - PUSH_OVERLAP_MS).toISOString()
         : '';
 
-    const changes = await collectPushChanges(cutoff);
-    const resetRequired = changes.length > 0 ? await pushInBatches(changes) : false;
+    const outcome = await pushInBatches(await collectPushChanges(cutoff));
 
-    if (resetRequired) {
+    if (outcome === 'reset') {
       // Ο server απέρριψε το push (cursor πίσω από gc_floor): ΜΗΝ γράψεις
       // lastPushAt/version — το push δεν εφαρμόστηκε, κι ο destructiveReset
       // χρειάζεται το ΠΑΛΙΟ boundary για να ξεχωρίσει τα γνήσια νέα από τα ghosts.
@@ -676,18 +629,25 @@ async function syncNowInner(): Promise<void> {
     } else {
       // Η έκδοση γράφεται ΜΟΝΟ μετά από επιτυχημένο push — αλλιώς ένα αποτυχημένο
       // backfill θα θεωρούνταν ολοκληρωμένο και τα παλιά rows δεν θα έφευγαν ποτέ.
-      writeCursors({ lastPushAt: t0, pushSchemaVersion: PUSH_SCHEMA_VERSION });
+      if (outcome === 'sent') {
+        writeCursors({ lastPushAt: t0, pushSchemaVersion: PUSH_SCHEMA_VERSION });
+      }
       await pullLoop();
     }
-    await settleRecords();
-
-    const finishedAt = new Date().toISOString();
-    writeCursors({ lastSyncAt: finishedAt });
-    setStatus({ state: 'idle', lastSyncAt: finishedAt });
-    markSyncSettled();
+    await finishSync(outcome);
   } catch (err) {
     handleSyncError(err);
   }
+}
+
+async function finishSync(outcome: PushOutcome): Promise<void> {
+  await settleRecords();
+  const lastSyncAt = new Date().toISOString();
+  const held = await stillHeld(readCursors().held);
+  writeCursors({ lastSyncAt, held });
+  const done = held.length > 0 ? 'partial' : 'idle';
+  setStatus({ state: outcome === 'full' ? 'full' : done, lastSyncAt, held });
+  markSyncSettled();
 }
 
 /** Αλλαγές του ανοιχτού προφίλ που δεν έχουν φτάσει ποτέ στον server. */
@@ -695,7 +655,7 @@ export async function countPendingChanges(): Promise<number> {
   const cursors = readCursors();
   const complete = cursors.pushSchemaVersion === PUSH_SCHEMA_VERSION && cursors.lastPushAt != null;
   const changes = await collectPushChanges(complete ? cursors.lastPushAt! : '');
-  return changes.reduce((n, c) => n + c.rows.length, 0);
+  return changes.reduce((n, c) => n + c.rows.length, 0) + cursors.held.length;
 }
 
 /**
@@ -718,12 +678,11 @@ export async function flushUnsynced(): Promise<number> {
       : '';
   const changes = await collectPushChanges(cutoff);
   const pending = changes.reduce((n, c) => n + c.rows.length, 0);
-  if (pending === 0) return 0;
+  if (pending === 0) return cursors.held.length;
   try {
     const t0 = new Date().toISOString();
-    const resetRequired = await pushInBatches(changes);
-    if (resetRequired) {
-      // Πίσω από gc_floor: ο server απέρριψε το push — δεν επιβεβαιώνεται ότι
+    if ((await pushInBatches(changes)) !== 'sent') {
+      // Πίσω από gc_floor ή γεμάτος λογαριασμός: δεν επιβεβαιώνεται ότι
       // έφτασαν. Λίγο πριν το logout-purge δεν κάνουμε βαρύ destructive reset·
       // επιστρέφουμε pending ώστε ο caller να προειδοποιήσει τον χρήστη (το
       // επόμενο syncNow θα κάνει τον reset αν ο χρήστης μείνει συνδεδεμένος).
@@ -731,7 +690,7 @@ export async function flushUnsynced(): Promise<number> {
     }
     // Γράφεται ΜΟΝΟ μετά από επιτυχημένο push (ίδια σύμβαση με syncNowInner).
     writeCursors({ lastPushAt: t0, pushSchemaVersion: PUSH_SCHEMA_VERSION });
-    return 0;
+    return readCursors().held.length;
   } catch {
     // Δίκτυο κάτω / σφάλμα: δεν έφτασαν — ο caller προειδοποιεί.
     return pending;
@@ -772,26 +731,20 @@ async function fullResyncInner(order: 'push-first' | 'pull-first'): Promise<void
       await settleRecords();
     }
     const changes = newerThan(onServer, await collectPushChanges(''));
-    const resetRequired = changes.length > 0 ? await pushInBatches(changes) : false;
+    const outcome = await pushInBatches(changes);
 
-    if (resetRequired) {
+    if (outcome === 'reset') {
       // Πίσω από gc_floor — ο destructiveReset αναλαμβάνει (πλήρες pull + re-push
       // μόνο γνήσια νέων). Δεν γράφουμε cursors εδώ· τα διαχειρίζεται ο reset.
       await destructiveReset();
     } else {
-      writeCursors({
-        lastPushAt: t0,
-        pushSchemaVersion: PUSH_SCHEMA_VERSION,
-        pullCursor: order === 'pull-first' ? readCursors().pullCursor : 0,
-      });
+      if (outcome === 'sent') {
+        writeCursors({ lastPushAt: t0, pushSchemaVersion: PUSH_SCHEMA_VERSION });
+      }
+      if (order === 'push-first') writeCursors({ pullCursor: 0 });
       await pullLoop();
     }
-    await settleRecords();
-
-    const finishedAt = new Date().toISOString();
-    writeCursors({ lastSyncAt: finishedAt });
-    setStatus({ state: 'idle', lastSyncAt: finishedAt });
-    markSyncSettled();
+    await finishSync(outcome);
   } catch (err) {
     handleSyncError(err);
   }

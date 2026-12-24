@@ -10,6 +10,7 @@
 import type { Table } from 'dexie';
 import { canonicalBuiltin } from './builtins';
 import { settingsWin, toCanonicalSettings } from './rowIdentity';
+import { hasId, readRow } from './rowShape';
 
 export type AnyRow = Record<string, unknown>;
 export type AnyTable = Table<AnyRow, string>;
@@ -44,6 +45,18 @@ export interface MergeStats {
   updated: number;
   /** η τοπική ήταν νεότερη ή ίδια */
   skipped: number;
+  /** της λείπει κάτι που χρειάζονται οι σελίδες */
+  broken: number;
+}
+
+/**
+ * Μια διαγραφή ισχύει κι όταν η γραμμή της δεν διαβάζεται: αλλιώς ό,τι έσβησε ο χρήστης
+ * θα έμενε στις άλλες συσκευές. Από αυτήν κρατάμε μόνο το πότε.
+ */
+function deletionOf(foreign: AnyRow, local: AnyRow): AnyRow | null {
+  const { deleted_at, updated_at } = foreign;
+  if (typeof deleted_at !== 'string' || typeof updated_at !== 'string') return null;
+  return { ...local, deleted_at, updated_at };
 }
 
 /**
@@ -55,14 +68,13 @@ export async function mergeRows(
   table: AnyTable,
   foreign: AnyRow[],
 ): Promise<MergeStats> {
-  const stats: MergeStats = { added: 0, updated: 0, skipped: 0 };
+  const stats: MergeStats = { added: 0, updated: 0, skipped: 0, broken: 0 };
   if (foreign.length === 0) return stats;
   if (name === 'app_settings') return mergeSettings(table, foreign);
-  const rows = foreign.map((row) => canonicalBuiltin(name, row));
 
   // Ένα bulkGet αντί για ένα get ανά row: το πρώτο pull σε νέα συσκευή
   // φέρνει χιλιάδες σετ.
-  const lookup = rows.map((r) => r.id).filter((id): id is string => typeof id === 'string');
+  const lookup = foreign.filter(hasId).map((row) => row.id);
   const found = await table.bulkGet(lookup);
   const local = new Map<string, AnyRow>();
   lookup.forEach((id, i) => {
@@ -71,8 +83,14 @@ export async function mergeRows(
   });
 
   const winning: AnyRow[] = [];
-  for (const incoming of rows) {
-    const existing = local.get(String(incoming.id));
+  for (const row of foreign) {
+    const existing = hasId(row) ? local.get(row.id) : undefined;
+    const readable = readRow(name, row) ?? (existing ? deletionOf(row, existing) : null);
+    if (!readable) {
+      stats.broken += 1;
+      continue;
+    }
+    const incoming = canonicalBuiltin(name, readable);
     if (existing && !incomingWins(incoming, existing)) stats.skipped += 1;
     else winning.push(incoming);
   }
@@ -106,10 +124,14 @@ export async function mergeRows(
 
 /** Μία γραμμή ρυθμίσεων ανά χρήστη, πάντα με το σταθερό id. Βλ. rowIdentity. */
 async function mergeSettings(table: AnyTable, rows: AnyRow[]): Promise<MergeStats> {
-  const stats: MergeStats = { added: 0, updated: 0, skipped: 0 };
-  for (const incoming of rows) {
-    if (typeof incoming.user_id !== 'string') throw new Error('app_settings row without user_id');
-    const existing = await table.where('user_id').equals(incoming.user_id).first();
+  const stats: MergeStats = { added: 0, updated: 0, skipped: 0, broken: 0 };
+  for (const row of rows) {
+    const incoming = readRow('app_settings', row);
+    if (!incoming) {
+      stats.broken += 1;
+      continue;
+    }
+    const existing = await table.where('user_id').equals(String(incoming.user_id)).first();
     if (existing && !settingsWin(incoming, existing)) {
       stats.skipped += 1;
       continue;

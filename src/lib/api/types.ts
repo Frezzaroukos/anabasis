@@ -43,6 +43,10 @@ export interface Account {
   plan_active: boolean;
   /** Λείπει μόνο από σύνδεση που αποθηκεύτηκε πριν υπάρξει το πεδίο. */
   access?: Access;
+  /** Η ώρα του server όταν έδωσε αυτή την απάντηση. */
+  server_time?: string;
+  /** Η ώρα της συσκευής όταν την πήρε. Το γράφει ο client. */
+  checked_at?: number;
   subscription?: Subscription | null;
   /** Υπάρχει πελάτης στο Stripe, άρα και σελίδα διαχείρισης πληρωμών. */
   has_billing?: boolean;

@@ -224,3 +224,15 @@ describe('SkillDetailPage — προβολή added_weight_kg στη σκάλα',
     expect(screen.getAllByText(/\+ 3 kg/).length).toBeGreaterThan(0);
   });
 });
+
+describe('SkillDetailPage — βίντεο', () => {
+  it('γίνεται σύνδεσμος μόνο μια διεύθυνση του web', async () => {
+    const skill = await createSkill({ name: 'Video skill' });
+    await addSkillStep(skill.id, { name: 'Καλό', benchmark_video_url: 'https://youtu.be/abc' });
+    await addSkillStep(skill.id, { name: 'Κακό', benchmark_video_url: 'javascript:alert(1)' });
+    renderAt(skill.id);
+    await screen.findAllByText('Κακό');
+    const links = screen.getAllByRole('link', { name: en.skills.watchBenchmark });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['https://youtu.be/abc']);
+  });
+});

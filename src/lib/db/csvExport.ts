@@ -19,10 +19,13 @@ import { bodyweightLookup } from './bodyweightLoad';
 
 const BOM = '\uFEFF';
 
+/** Excel και Sheets εκτελούν κελί που αρχίζει έτσι· με μια απόστροφο μπροστά μένει κείμενο. */
+const FORMULA = /^[=+\-@\t\r]/;
+
 /** RFC 4180 escaping: quotes διπλασιάζονται, πεδία με , " ή newline μπαίνουν σε quotes. */
 export function csvCell(value: unknown): string {
   if (value == null) return '';
-  const s = String(value);
+  const s = typeof value === 'string' && FORMULA.test(value) ? `'${value}` : String(value);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

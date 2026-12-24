@@ -180,27 +180,45 @@ export async function redeemCode(code: string): Promise<Account> {
 
 const REFRESH_MIN_GAP_MS = 10_000;
 
+/** Ο server αρνήθηκε ένα αίτημα και το /me δεν απαντά: ισχύει ό,τι είπε εκείνος. */
+function endStoredAccess(token: string | undefined): void {
+  const auth = readStoredAuth();
+  if (!auth || auth.token !== token) return;
+  const until = auth.account.access?.until ?? null;
+  updateStoredAccount({ ...auth.account, access: { allowed: false, level: 'expired', until } });
+}
+
 /**
  * Ρωτά τον server για την πρόσβαση στην εκκίνηση, σε κάθε επιστροφή στην
  * εφαρμογή ή στο δίκτυο, και όταν ένα αίτημα απαντηθεί με 402.
  */
 export function watchSession(): () => void {
+  const stored = readStoredAuth();
+  // Σύνδεση από έκδοση που δεν έγραφε πότε απάντησε ο server: μετράμε από τώρα.
+  if (stored && stored.account.checked_at === undefined) updateStoredAccount(stored.account);
+
   let lastRefresh = 0;
-  const refresh = (force = false) => {
+  const refresh = async (force = false) => {
     const t = Date.now();
     if (!readStoredAuth() || (!force && t - lastRefresh < REFRESH_MIN_GAP_MS)) return;
     lastRefresh = t;
-    refreshAccount().catch(() => {
+    try {
+      await refreshAccount();
+    } catch (err) {
       lastRefresh = 0; // Χωρίς δίκτυο: ξαναδοκίμασε στην επόμενη ευκαιρία.
-    });
+      throw err;
+    }
   };
   const onVisible = () => {
-    if (document.visibilityState === 'visible') refresh();
+    if (document.visibilityState === 'visible') refresh().catch(() => {});
   };
-  const onOnline = () => refresh();
-  const onPlanRequired = () => refresh(true);
+  const onOnline = () => void refresh().catch(() => {});
+  const onPlanRequired = () => {
+    const token = readStoredAuth()?.token;
+    refresh(true).catch(() => endStoredAccess(token));
+  };
 
-  refresh(true);
+  refresh(true).catch(() => {});
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('online', onOnline);
   window.addEventListener(PLAN_REQUIRED_EVENT, onPlanRequired);

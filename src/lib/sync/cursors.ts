@@ -4,6 +4,8 @@
  * Ξεχωριστά από το engine, ώστε κώδικας της βάσης (π.χ. επαναφορά αντιγράφου)
  * να μπορεί να ζητήσει πλήρες push χωρίς κυκλικό import.
  */
+import type { HeldRow } from './batches';
+
 const SYNC_STORAGE_KEY = 'anabasis.sync';
 
 export interface SyncCursors {
@@ -14,6 +16,8 @@ export interface SyncCursors {
   epoch: string | null;
   /** Ποια έκδοση του push-set έχει ήδη σταλεί από ΑΥΤΗ τη συσκευή. */
   pushSchemaVersion: number;
+  /** Στοιχεία που ο server δεν δέχεται γιατί είναι πολύ μεγάλα· μένουν μόνο εδώ. */
+  held: HeldRow[];
 }
 
 const DEFAULT_CURSORS: SyncCursors = {
@@ -22,6 +26,7 @@ const DEFAULT_CURSORS: SyncCursors = {
   lastSyncAt: null,
   epoch: null,
   pushSchemaVersion: 0,
+  held: [],
 };
 
 function safeLocalStorage(): Storage | null {

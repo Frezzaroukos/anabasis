@@ -79,6 +79,8 @@ async function startServer() {
       ANABASIS_API_PORT: String(port),
       ANABASIS_ADMIN_EMAIL: ADMIN,
       ANABASIS_REQUIRE_PLAN: '1',
+      ANABASIS_PLANS_FROM: 'always',
+      ANABASIS_PASSWORD_SIGNUP: '1',
     },
   });
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -574,7 +576,12 @@ async function deleteAccount({ phone, laptop, shot }) {
   await goto(page, '/settings/account');
   await page.getByRole('button', { name: 'Delete account', exact: true }).click();
   await page.getByLabel('Type your email to confirm').fill(ME);
+  // Όποιος βρήκε το κινητό ανοιχτό δεν ξέρει τον κωδικό.
+  await page.getByLabel('Current password').fill('not-this-one');
+  await page.getByRole('button', { name: 'Delete forever', exact: true }).click();
+  await expectText(page, "The current password isn't right.");
   await shot('delete');
+  await page.getByLabel('Current password').fill(password);
   await page.getByRole('button', { name: 'Delete forever', exact: true }).click();
   await page.waitForURL('**/login');
   const [{ rows }] = sql(
@@ -585,7 +592,13 @@ async function deleteAccount({ phone, laptop, shot }) {
 
   await laptop.page.goto(`${app.url}/history`);
   await laptop.page.waitForURL('**/login**');
-  return 'nothing is left on the server, the other device is signed out';
+
+  // Μία δοκιμή ανά άνθρωπο: όποιος ξαναγράφεται συνεχίζει την πρώτη, που έχει τελειώσει.
+  const longAgo = new Date(Date.now() - 30 * DAY_MS).toISOString();
+  sql('UPDATE trial_starts SET started_at = ? RETURNING email_key', longAgo);
+  await submitPassword(page, ME, 'Create account');
+  await expectText(page, 'Your free trial has ended');
+  return 'it asks for the password, nothing is left on the server, and no second free trial';
 }
 
 const FLOWS = [

@@ -13,7 +13,16 @@ import {
   UnsyncedChangesError,
   watchSession,
 } from './auth';
-import { api, AUTH_CHANGED_EVENT, PLAN_REQUIRED_EVENT, readStoredAuth } from './client';
+import {
+  api,
+  AUTH_CHANGED_EVENT,
+  NetworkError,
+  PLAN_REQUIRED_EVENT,
+  readStoredAuth,
+  updateStoredAccount,
+} from './client';
+import { accessState } from './session';
+import { syncNow } from '../sync';
 
 const EMAIL = 'user@example.com';
 const EXPIRED = { allowed: false, level: 'expired', until: '2026-01-01T00:00:00.000Z' } as const;
@@ -97,6 +106,33 @@ describe('είσοδος με κωδικό στο email', () => {
     expect(await localWorkouts(second.account.id)).toBe(0);
     // Δεν είχαν προλάβει να ανέβουν, άρα μένουν στην άκρη για τον πρώτο.
     expect(await localWorkouts(first.account.id)).toBe(1);
+  });
+
+  it('ούτε με εξαγωγή όλης της συσκευής· ο πρώτος τα βρίσκει όταν ξαναμπεί', async () => {
+    const first = await signIn('first@example.com');
+    const workout = await queries.startWorkout('strength');
+    await queries.addSet({
+      workout_id: workout.id,
+      exercise_id: 'ex-1',
+      weight_kg: 62.5,
+      bodyweight_kg: null,
+      reps: 5,
+      hold_seconds: null,
+    });
+    localStorage.removeItem('anabasis.auth');
+
+    const second = await signIn('second@example.com');
+    const own = await queries.startWorkout('run');
+
+    expect(await queries.exportableProfiles()).toEqual([second.account.id]);
+    const { data } = JSON.parse(await queries.exportAll());
+    expect(data.users.map((row: { id: string }) => row.id)).toEqual([second.account.id]);
+    expect(data.workouts.map((row: { id: string }) => row.id)).toEqual([own.id]);
+    expect(data.sets).toEqual([]);
+
+    localStorage.removeItem('anabasis.auth');
+    await signIn('first@example.com');
+    expect(server.live(first.account.id, 'sets')).toMatchObject([{ weight_kg: 62.5 }]);
   });
 });
 
@@ -216,6 +252,40 @@ describe('έλεγχος πρόσβασης', () => {
 
     await vi.waitFor(() => expect(readStoredAuth()?.account.access?.allowed).toBe(false));
     stop();
+  });
+
+  it('ένα 402 δείχνει τα πλάνα κι όταν το /me δεν απαντά ποτέ', async () => {
+    const { account } = await signIn();
+    const me = vi.spyOn(api, 'me').mockRejectedValue(new NetworkError('blocked'));
+    const stop = watchSession();
+
+    // Χωρίς δίκτυο ο ίδιος άνθρωπος συνεχίζει.
+    await vi.waitFor(() => expect(me).toHaveBeenCalled());
+    expect(accessState(readStoredAuth()!.account)).toBe('yes');
+
+    server.setAccess(account.id, EXPIRED);
+    await queries.startWorkout('strength');
+    await syncNow();
+    await vi.waitFor(() => expect(accessState(readStoredAuth()!.account)).toBe('no'));
+
+    // Μόλις απαντήσει, ισχύει ό,τι λέει.
+    me.mockRestore();
+    server.setAccess(account.id, { allowed: true, level: 'lifetime', until: null });
+    await refreshAccount();
+    expect(accessState(readStoredAuth()!.account)).toBe('yes');
+    stop();
+  });
+
+  it('θυμάται πότε απάντησε ο server, όχι πότε άλλαξε κάτι τοπικά', async () => {
+    await signIn();
+    const seen = readStoredAuth()!.account.checked_at!;
+    expect(Date.now() - seen).toBeLessThan(5000);
+    vi.spyOn(Date, 'now').mockReturnValue(seen + 60_000);
+    updateStoredAccount({ ...readStoredAuth()!.account, username: 'niki' });
+    expect(readStoredAuth()!.account).toMatchObject({ username: 'niki', checked_at: seen });
+    await refreshAccount();
+    expect(readStoredAuth()!.account.checked_at).toBe(seen + 60_000);
+    vi.mocked(Date.now).mockRestore();
   });
 
   it('απάντηση που φτάνει μετά την έξοδο δεν ξανασυνδέει τον προηγούμενο', async () => {

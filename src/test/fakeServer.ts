@@ -38,6 +38,11 @@ export class FakeServer {
   offline = false;
   /** Πόσες γραμμές έστειλαν συνολικά οι συσκευές (όχι πόσες γράφτηκαν). */
   receivedRows = 0;
+  /** Μέγεθος κάθε push, σε bytes. */
+  readonly pushSizes: number[] = [];
+  maxRowBytes = 64 * 1024;
+  /** Πόσες γραμμές χωράει κάθε λογαριασμός. */
+  maxRows = Infinity;
   /** Ο κωδικός που «στάλθηκε» με email σε κάθε διεύθυνση. */
   readonly codes = new Map<string, string>();
   methods: SignInMethods = { google: true, email_code: true, password_signup: false };
@@ -110,6 +115,22 @@ export class FakeServer {
     return this.openSession(existing ?? this.addAccount(`acc-${email}`, email), !existing);
   }
 
+  /** Μία κακή γραμμή απορρίπτει όλο το αίτημα, χωρίς να γραφτεί τίποτα. */
+  private refuse(acc: FakeAccount, changes: { tbl: string; rows: Row[] }[]): Response | null {
+    const rows = changes.flatMap(({ tbl, rows }) => rows.map((row) => ({ tbl, row })));
+    if (rows.some(({ row }) => typeof row.id !== 'string')) {
+      return json({ error: 'invalid_row', message: 'x' }, 400);
+    }
+    if (rows.some(({ row }) => JSON.stringify(row).length > this.maxRowBytes)) {
+      return json({ error: 'row_too_large', message: 'x' }, 413);
+    }
+    const added = rows.filter(({ tbl, row }) => !acc.rows.has(`${tbl}/${row.id}`)).length;
+    if (added > 0 && acc.rows.size + added > this.maxRows) {
+      return json({ error: 'quota_exceeded', message: 'x' }, 413);
+    }
+    return null;
+  }
+
   handle(url: string, init?: RequestInit): Response {
     if (this.offline) throw new TypeError('Failed to fetch');
     const body = init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {};
@@ -161,6 +182,9 @@ export class FakeServer {
     }
     if (url.includes('/sync/push')) {
       if (!acc.access.allowed) return json({ error: 'plan_required', message: 'x' }, 402);
+      this.pushSizes.push(String(init?.body).length);
+      const refusal = this.refuse(acc, body.changes as { tbl: string; rows: Row[] }[]);
+      if (refusal) return refusal;
       const nowMs = Date.now();
       for (const { tbl, rows } of body.changes as { tbl: string; rows: Row[] }[]) {
         this.receivedRows += rows.length;
