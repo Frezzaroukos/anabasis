@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 
 use crate::app::{AppState, EmailConfig};
 use crate::error::AppError;
-use crate::util::parse_iso;
+use crate::util::{iso_in, now_iso, parse_iso};
 use crate::withdrawal::Receipt;
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(20);
@@ -21,8 +21,41 @@ const MAX_EMAIL_LEN: usize = 254;
 /// Στα tests τα email μαζεύονται εδώ αντί να φύγουν.
 pub type Outbox = Arc<Mutex<Vec<Mail>>>;
 
+/// Τι μετράει στο ίδιο ημερήσιο όριο με τι.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Code,
+    Reset,
+    /// «Οι δωρεάν μέρες σου τελειώνουν»: τη μέρα του ανοίγματος θα έφευγαν όλα μαζί.
+    Reminder,
+    /// Ασφάλεια, υπαναχωρήσεις, διαχειριστής: φεύγουν και όταν τα άλλα έχουν τελειώσει.
+    Notice,
+}
+
+impl Kind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Code => "code",
+            Self::Reset => "reset",
+            Self::Reminder => "reminder",
+            Self::Notice => "notice",
+        }
+    }
+}
+
+/// Το Gmail κλειδώνει τον αποστολέα στα 500 τη μέρα.
+const MAX_PER_DAY: i64 = 480;
+const MAX_BEFORE_NOTICES: i64 = 400;
+/// Οι υπόλοιπες θέσεις μένουν για όσους έχουν ήδη λογαριασμό: αλλιώς κάποιος που ζητά
+/// κωδικούς για άσχετες διευθύνσεις θα τους άφηνε όλους έξω.
+const MAX_FOR_STRANGERS: i64 = 250;
+const MAX_REMINDERS: i64 = 150;
+const MAX_CODES_PER_ADDRESS: i64 = 30;
+const MAX_RESETS_PER_ADDRESS: i64 = 5;
+
 #[derive(Debug, Clone)]
 pub struct Mail {
+    pub kind: Kind,
     pub to: String,
     pub subject: String,
     pub text: String,
@@ -59,6 +92,61 @@ pub fn parse_email(raw: &str) -> Option<String> {
 }
 
 pub async fn send(state: &AppState, cfg: &EmailConfig, mail: Mail) -> Result<(), AppError> {
+    let place = take_place(state, &mail).await?;
+    let sent = deliver(state, cfg, mail).await;
+    if sent.is_err() {
+        // Ό,τι δεν έφυγε δεν πιάνει θέση.
+        sqlx::query("DELETE FROM sent_mail WHERE rowid = ?")
+            .bind(place)
+            .execute(&state.pool)
+            .await?;
+    }
+    sent
+}
+
+/// Κρατά θέση στο ημερήσιο όριο. Μέτρημα και εγγραφή μαζί, αλλιώς εκατό αιτήματα την ίδια
+/// στιγμή θα το περνούσαν όλα.
+async fn take_place(state: &AppState, mail: &Mail) -> Result<i64, AppError> {
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let (today, of_kind, to_address, is_known): (i64, i64, i64, bool) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(kind = ?1), 0),
+                COALESCE(SUM(kind = ?1 AND recipient = ?2), 0),
+                EXISTS(SELECT 1 FROM accounts WHERE email = ?2)
+         FROM sent_mail WHERE created_at > ?3",
+    )
+    .bind(mail.kind.as_str())
+    .bind(&mail.to)
+    .bind(iso_in(-time::Duration::days(1)))
+    .fetch_one(&mut *tx)
+    .await?;
+    let fits = match mail.kind {
+        Kind::Code if !is_known => today < MAX_FOR_STRANGERS && to_address < MAX_CODES_PER_ADDRESS,
+        Kind::Code => today < MAX_BEFORE_NOTICES && to_address < MAX_CODES_PER_ADDRESS,
+        Kind::Reset => today < MAX_BEFORE_NOTICES && to_address < MAX_RESETS_PER_ADDRESS,
+        Kind::Reminder => today < MAX_BEFORE_NOTICES && of_kind < MAX_REMINDERS,
+        Kind::Notice => today < MAX_PER_DAY,
+    };
+    if !fits {
+        tracing::warn!(
+            kind = mail.kind.as_str(),
+            today,
+            to_address,
+            "daily mail limit reached"
+        );
+        return Err(AppError::too_many_codes());
+    }
+    let place = sqlx::query("INSERT INTO sent_mail (kind, recipient, created_at) VALUES (?, ?, ?)")
+        .bind(mail.kind.as_str())
+        .bind(&mail.to)
+        .bind(now_iso())
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
+    tx.commit().await?;
+    Ok(place)
+}
+
+async fn deliver(state: &AppState, cfg: &EmailConfig, mail: Mail) -> Result<(), AppError> {
     if let Some(outbox) = &state.outbox {
         outbox.lock().expect("outbox lock").push(mail);
         return Ok(());
@@ -110,6 +198,18 @@ fn build_mailer(cfg: &EmailConfig) -> Result<AsyncSmtpTransport<Tokio1Executor>,
 pub enum CodeFor {
     SignIn,
     NewEmail,
+    /// Κάτι που δεν γυρίζει πίσω, σε λογαριασμό χωρίς κωδικό πρόσβασης.
+    Confirm,
+}
+
+impl CodeFor {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SignIn => "sign_in",
+            Self::NewEmail => "new_email",
+            Self::Confirm => "confirm",
+        }
+    }
 }
 
 /// Ο κωδικός μπαίνει και στο θέμα: φαίνεται στην ειδοποίηση χωρίς να ανοίξει το email.
@@ -128,6 +228,22 @@ pub fn code(to: &str, code: &str, purpose: CodeFor, lang: Lang) -> Mail {
             "Γράψε τον κωδικό στο Anabasis. Ισχύει για 10 λεπτά. Μετά μπαίνεις με αυτή τη διεύθυνση.",
             "Αν δεν τον ζήτησες εσύ, αγνόησε το μήνυμα. Χωρίς τον κωδικό δεν αλλάζει τίποτα.",
         ),
+        (Lang::En, CodeFor::Confirm) => (
+            format!("{shown} confirms it's you"),
+            "Confirm it's you",
+            "Someone who is signed in to your account wants to change its password or email, or to \
+             delete it. Type the code only if it's you. It works for 10 minutes.",
+            "Not you? Don't give the code to anyone. Open Anabasis, then Email, password and devices, \
+             and log out the devices you don't know.",
+        ),
+        (Lang::El, CodeFor::Confirm) => (
+            format!("{shown}: επιβεβαίωσε ότι είσαι εσύ"),
+            "Επιβεβαίωσε ότι είσαι εσύ",
+            "Κάποιος που είναι συνδεδεμένος στον λογαριασμό σου θέλει να αλλάξει κωδικό ή email, ή να \
+             τον διαγράψει. Γράψε τον κωδικό μόνο αν είσαι εσύ. Ισχύει για 10 λεπτά.",
+            "Δεν είσαι εσύ; Μην τον δώσεις σε κανέναν. Άνοιξε το Anabasis, μετά «Email, κωδικός και \
+             συσκευές», και αποσύνδεσε όποια συσκευή δεν ξέρεις.",
+        ),
         (Lang::En, CodeFor::SignIn) => (
             format!("{shown} is your Anabasis code"),
             "Your sign-in code",
@@ -142,6 +258,7 @@ pub fn code(to: &str, code: &str, purpose: CodeFor, lang: Lang) -> Mail {
         ),
     };
     Mail {
+        kind: Kind::Code,
         to: to.to_string(),
         subject,
         text: format!("{title}: {shown}\n\n{intro}\n\n{ignore}\n"),
@@ -181,6 +298,7 @@ pub fn password_reset(cfg: &EmailConfig, to: &str, token: &str, lang: Lang) -> M
         ),
     };
     Mail {
+        kind: Kind::Reset,
         to: to.to_string(),
         subject: subject.to_string(),
         text: format!("{title}\n\n{intro}\n{link}\n\n{ignore}\n"),
@@ -189,6 +307,31 @@ pub fn password_reset(cfg: &EmailConfig, to: &str, token: &str, lang: Lang) -> M
             &format!("{}{}", paragraph(intro), link_button(&link, button)),
             ignore,
         ),
+    }
+}
+
+/// Όποιος μπήκε σε ξένη συσκευή δεν βάζει κωδικό χωρίς να το μάθει ο κάτοχος.
+pub fn password_changed(to: &str, lang: Lang) -> Mail {
+    let (subject, body, footer) = match lang {
+        Lang::En => (
+            "Your Anabasis password changed",
+            "Your other devices were logged out.",
+            "Wasn't it you? Choose a new password from the login page, with “Forgot your password?”, or \
+             write to contact@axonos.dev.",
+        ),
+        Lang::El => (
+            "Ο κωδικός σου στο Anabasis άλλαξε",
+            "Οι άλλες συσκευές σου αποσυνδέθηκαν.",
+            "Δεν το έκανες εσύ; Βάλε νέο κωδικό από τη σελίδα σύνδεσης, με το «Ξέχασες τον κωδικό σου;», ή \
+             γράψε μας στο contact@axonos.dev.",
+        ),
+    };
+    Mail {
+        kind: Kind::Notice,
+        to: to.to_string(),
+        subject: subject.to_string(),
+        text: format!("{subject}\n\n{body}\n\n{footer}\n"),
+        html: layout(subject, &paragraph(body), footer),
     }
 }
 
@@ -207,6 +350,7 @@ pub fn email_changed(to: &str, lang: Lang) -> Mail {
         ),
     };
     Mail {
+        kind: Kind::Notice,
         to: to.to_string(),
         subject: subject.to_string(),
         text: format!("{subject}\n\n{body}\n\n{footer}\n"),
@@ -235,6 +379,7 @@ pub fn trial_ending(cfg: &EmailConfig, to: &str, ends: OffsetDateTime, lang: Lan
         ),
     };
     Mail {
+        kind: Kind::Reminder,
         to: to.to_string(),
         text: format!("{subject}\n\n{body}\n{link}\n\n{footer}\n"),
         html: layout(
@@ -266,6 +411,7 @@ pub fn withdrawal_receipt(receipt: &Receipt, lang: Lang) -> Mail {
     };
     let details = statement(receipt, lang);
     Mail {
+        kind: Kind::Notice,
         to: receipt.email.clone(),
         subject: format!("{subject} ({})", receipt.id),
         text: format!("{title}\n\n{intro}\n\n{}\n\n{footer}\n", as_text(&details)),
@@ -278,16 +424,34 @@ pub fn withdrawal_receipt(receipt: &Receipt, lang: Lang) -> Mail {
 }
 
 /// Η ίδια δήλωση προς τον διαχειριστή, που έχει 14 ημέρες για την επιστροφή.
-pub fn withdrawal_notice(admin: &str, receipt: &Receipt) -> Mail {
+pub fn withdrawal_notice(admin: &str, receipt: &Receipt, confirmed: bool) -> Mail {
     let title = "Νέα υπαναχώρηση";
-    let intro = "Κάνε επιστροφή ολόκληρου του ποσού από το Stripe μέσα σε 14 ημέρες και μετά \
-                 σημείωσέ την ως ολοκληρωμένη στη Διαχείριση.";
+    let intro = if confirmed {
+        "Κάνε επιστροφή ολόκληρου του ποσού από το Stripe μέσα σε 14 ημέρες και μετά σημείωσέ \
+         την ως ολοκληρωμένη στη Διαχείριση."
+    } else {
+        "Έγινε χωρίς σύνδεση, άρα μπορεί να την έστειλε άλλος. Απάντησε στο email της για να το \
+         επιβεβαιώσεις, και μετά κάνε επιστροφή ολόκληρου του ποσού από το Stripe. Έχεις 14 \
+         ημέρες."
+    };
     let details = statement(receipt, Lang::El);
     Mail {
+        kind: Kind::Notice,
         to: admin.to_string(),
         subject: format!("{title} {}", receipt.id),
         text: format!("{title}\n\n{intro}\n\n{}\n", as_text(&details)),
         html: layout(title, &as_html(&details), intro),
+    }
+}
+
+/// Κάτι που πρέπει να κάνει ο διαχειριστής με το χέρι.
+pub fn to_owner(owner: &str, subject: &str, text: &str) -> Mail {
+    Mail {
+        kind: Kind::Notice,
+        to: owner.to_string(),
+        subject: format!("Anabasis: {subject}"),
+        text: format!("{subject}\n\n{text}\n"),
+        html: layout(subject, &paragraph(&escape_html(text)), ""),
     }
 }
 
@@ -320,7 +484,8 @@ fn statement(receipt: &Receipt, lang: Lang) -> [(&'static str, String); 5] {
     );
     let values = [
         receipt.id.clone(),
-        receipt.name.clone(),
+        // Ένα «όνομα» με διεύθυνση μέσα του δεν γίνεται σύνδεσμος σε μήνυμα δικό μας.
+        receipt.name.replace('.', ". ").replace(".  ", ". "),
         receipt.email.clone(),
         plan.to_string(),
         at,

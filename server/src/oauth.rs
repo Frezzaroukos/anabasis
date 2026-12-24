@@ -15,6 +15,7 @@ use serde::Deserialize;
 use time::Duration as TimeDuration;
 
 use crate::app::{AppState, GoogleOAuthConfig};
+use crate::attempts;
 use crate::auth::{
     generate_token, issue_auth_response, password_signup_enabled, sha256_hex, verified_account,
     SignedIn,
@@ -24,11 +25,11 @@ use crate::mail::parse_email;
 use crate::util::{constant_time_eq, iso_in, now, now_iso, parse_iso};
 
 const STATE_LIFETIME: TimeDuration = TimeDuration::minutes(10);
-const STATE_COOKIE: &str = "anabasis_oauth_state";
-const STATE_COOKIE_PATH: &str = "/api/auth/oauth/google";
+/// Με `__Host-` ο browser δεν δέχεται cookie με αυτό το όνομα από άλλη σελίδα κάτω από το
+/// ίδιο domain· αλλιώς εκείνη θα συνέδεε έναν επισκέπτη στον δικό της λογαριασμό.
+const STATE_COOKIE: &str = "__Host-anabasis_oauth_state";
 const EXCHANGE_LIFETIME: TimeDuration = TimeDuration::minutes(2);
-const EXCHANGE_COOKIE: &str = "anabasis_oauth_exchange";
-const EXCHANGE_COOKIE_PATH: &str = "/api/auth/oauth/exchange";
+const EXCHANGE_COOKIE: &str = "__Host-anabasis_oauth_exchange";
 
 /// Ποιοι τρόποι σύνδεσης υπάρχουν σε αυτόν τον server.
 pub async fn providers(State(state): State<AppState>) -> impl IntoResponse {
@@ -55,13 +56,7 @@ pub async fn google_start(State(state): State<AppState>) -> Result<Response, App
     let auth_url = google_auth_url(cfg, &state_token)?;
     redirect(
         auth_url.as_str(),
-        &[cookie(
-            STATE_COOKIE,
-            &state_token,
-            STATE_COOKIE_PATH,
-            STATE_LIFETIME,
-            "Lax",
-        )],
+        &[cookie(STATE_COOKIE, &state_token, STATE_LIFETIME, "Lax")],
     )
 }
 
@@ -86,14 +81,8 @@ pub async fn google_callback(
         Ok(exchange) => redirect(
             &format!("{login_page}?google=done"),
             &[
-                clear_cookie(STATE_COOKIE, STATE_COOKIE_PATH),
-                cookie(
-                    EXCHANGE_COOKIE,
-                    &exchange,
-                    EXCHANGE_COOKIE_PATH,
-                    EXCHANGE_LIFETIME,
-                    "Strict",
-                ),
+                clear_cookie(STATE_COOKIE),
+                cookie(EXCHANGE_COOKIE, &exchange, EXCHANGE_LIFETIME, "Strict"),
             ],
         ),
         Err(err) => {
@@ -142,7 +131,9 @@ async fn finish_google(
 
     let access_token = exchange_code(&state.http_client, cfg, &code).await?;
     let info = fetch_userinfo(&state.http_client, cfg, &access_token).await?;
-    let account = verified_account(state, &verified_email(&info)?, "google").await?;
+    let email = verified_email(&info)?;
+    let account = verified_account(state, &email, "google", info.sub.as_deref()).await?;
+    attempts::forgive(state, &email).await?;
     open_exchange(state, &account).await
 }
 
@@ -178,7 +169,7 @@ pub async fn exchange(
     .ok_or_else(expired)?;
 
     let body = issue_auth_response(&state, SignedIn { id, is_new }, &headers).await?;
-    let cleared = header_value(&clear_cookie(EXCHANGE_COOKIE, EXCHANGE_COOKIE_PATH))?;
+    let cleared = header_value(&clear_cookie(EXCHANGE_COOKIE))?;
     Ok(([(header::SET_COOKIE, cleared)], Json(body)).into_response())
 }
 
@@ -195,15 +186,15 @@ fn redirect(location: &str, cookies: &[String]) -> Result<Response, AppError> {
     Ok((StatusCode::FOUND, headers).into_response())
 }
 
-fn cookie(name: &str, value: &str, path: &str, life: TimeDuration, same_site: &str) -> String {
+fn cookie(name: &str, value: &str, life: TimeDuration, same_site: &str) -> String {
     format!(
-        "{name}={value}; Path={path}; Max-Age={}; HttpOnly; Secure; SameSite={same_site}",
+        "{name}={value}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite={same_site}",
         life.whole_seconds()
     )
 }
 
-fn clear_cookie(name: &str, path: &str) -> String {
-    cookie(name, "", path, TimeDuration::ZERO, "Lax")
+fn clear_cookie(name: &str) -> String {
+    cookie(name, "", TimeDuration::ZERO, "Lax")
 }
 
 fn cookie_value<'a>(headers: &'a HeaderMap, wanted: &str) -> Option<&'a str> {
@@ -290,6 +281,8 @@ async fn exchange_code(
 /// Google OIDC userinfo — ΟΧΙ decode του id_token χωρίς signature verification.
 #[derive(Debug, Deserialize)]
 struct GoogleUserInfo {
+    /// Σταθερό για κάθε λογαριασμό Google, ακόμα κι αν αλλάξει το email του.
+    sub: Option<String>,
     email: Option<String>,
     email_verified: Option<bool>,
 }
@@ -349,6 +342,7 @@ mod tests {
     #[test]
     fn verified_email_accepts_verified_true() {
         let info = GoogleUserInfo {
+            sub: None,
             email: Some("User@Example.com".to_string()),
             email_verified: Some(true),
         };
@@ -358,6 +352,7 @@ mod tests {
     #[test]
     fn verified_email_rejects_unverified() {
         let info = GoogleUserInfo {
+            sub: None,
             email: Some("user@example.com".to_string()),
             email_verified: Some(false),
         };
@@ -367,6 +362,7 @@ mod tests {
     #[test]
     fn verified_email_rejects_missing_verified_flag() {
         let info = GoogleUserInfo {
+            sub: None,
             email: Some("user@example.com".to_string()),
             email_verified: None,
         };
@@ -376,6 +372,7 @@ mod tests {
     #[test]
     fn verified_email_rejects_missing_email() {
         let info = GoogleUserInfo {
+            sub: None,
             email: None,
             email_verified: Some(true),
         };

@@ -3,10 +3,11 @@
 
 use time::Duration;
 
+use crate::access::Cover;
 use crate::app::AppState;
 use crate::error::AppError;
 use crate::mail::{self, Lang};
-use crate::util::{now, now_iso, parse_iso};
+use crate::util::{now, now_iso};
 
 const NOTICE_BEFORE: Duration = Duration::days(3);
 /// Σε μικρότερη δοκιμή το μήνυμα θα έφτανε σχεδόν μαζί με το καλωσόρισμα.
@@ -17,10 +18,11 @@ struct Candidate {
     id: String,
     email: String,
     lang: Option<String>,
-    created_at: String,
+    trial_from: String,
     bonus_days: i64,
     plan: String,
     plan_expires_at: Option<String>,
+    gift_until: Option<String>,
 }
 
 /// Πόσα μηνύματα έφυγαν.
@@ -31,10 +33,11 @@ pub async fn send_due(state: &AppState) -> Result<usize, AppError> {
     };
 
     let candidates: Vec<Candidate> = sqlx::query_as(
-        "SELECT id, email, lang, created_at, bonus_days, plan, plan_expires_at FROM accounts
+        "SELECT id, email, lang, COALESCE(trial_from, created_at) AS trial_from, bonus_days,
+                plan, plan_expires_at, gift_until FROM accounts
          WHERE trial_notice_at IS NULL AND role != 'admin' AND disabled = 0
-           AND email_verified_at IS NOT NULL
-           AND (plan = 'free' OR (plan_source = 'admin' AND plan_expires_at IS NOT NULL))",
+           AND email_verified_at IS NOT NULL AND gift_open = 0
+         ORDER BY created_at",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -42,13 +45,13 @@ pub async fn send_due(state: &AppState) -> Result<usize, AppError> {
     let mut sent = 0;
     for account in candidates {
         let trial = policy
-            .trial_end(&account.created_at, account.bonus_days)
+            .trial_end(&account.trial_from, account.bonus_days)
             .filter(|_| policy.trial_days + account.bonus_days >= MIN_TRIAL_DAYS);
-        let gift = account
-            .plan_expires_at
-            .as_deref()
-            .filter(|_| account.plan == "pro")
-            .and_then(parse_iso);
+        let gift = Cover::gift(false, account.gift_until.as_deref()).end();
+        // Για όποιον πληρώνει γράφει το ίδιο το Stripe.
+        if Cover::paid(&account.plan, account.plan_expires_at.as_deref()).is_live(now()) {
+            continue;
+        }
         let Some(end) = gift.max(trial).filter(|end| {
             let left = *end - now();
             // Πριν ανοίξουν οι συνδρομές δεν τελειώνει τίποτα.
@@ -69,6 +72,10 @@ pub async fn send_due(state: &AppState) -> Result<usize, AppError> {
             Err(err) => {
                 tracing::warn!(?err, "trial notice not delivered, will retry");
                 mark(state, &account.id, None).await?;
+                // Τέλειωσαν οι θέσεις της ημέρας: οι υπόλοιποι αύριο, με δύο μέρες μπροστά τους.
+                if err.code == "too_many_codes" {
+                    break;
+                }
             }
         }
     }

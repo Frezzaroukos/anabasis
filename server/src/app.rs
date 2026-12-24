@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -20,7 +20,9 @@ use tower_http::trace::TraceLayer;
 
 use crate::access::AccessPolicy;
 use crate::error::AppError;
-use crate::{admin, auth, billing, codes, email_code, mail, oauth, social, sync, withdrawal};
+use crate::{
+    admin, auth, billing, codes, email_code, mail, network, oauth, social, sync, withdrawal,
+};
 
 /// "Sign in with Google" — παρών μόνο όταν έχουν οριστεί ΚΑΙ τα δύο env vars
 /// (ANABASIS_GOOGLE_CLIENT_ID/SECRET, βλ. main.rs)· `AppState.google_oauth ==
@@ -125,6 +127,8 @@ pub struct AppState {
     /// Ταυτότητα αυτής της βάσης (meta.epoch) — αλλάζει σε restore/recreate,
     /// ώστε οι clients να μηδενίζουν cursors αντί να ξεσυγχρονίζονται σιωπηλά.
     pub epoch: String,
+    /// Κλειδί για τα αποτυπώματα email του `trial.rs`.
+    pub trial_key: String,
     /// Πίσω από cloudflared, το `CF-Connecting-IP` είναι αξιόπιστο μόνο όταν
     /// το API ακούει σε loopback (default). Το main.rs το κλείνει αυτόματα σε
     /// άλλο bind, εκτός αν ζητηθεί ρητά με ANABASIS_TRUST_CF_IP=1.
@@ -144,6 +148,10 @@ pub struct AppState {
     pub max_rows_per_account: i64,
     /// Stripe checkout· None ⇒ πληρωμές δορμάν (503 στο checkout).
     pub billing: Option<billing::BillingConfig>,
+    /// Εγγραφή με σκέτο κωδικό, για τοπική ανάπτυξη. Μόνο με ρητό `ANABASIS_PASSWORD_SIGNUP=1`:
+    /// όσο άνοιγε μόνη της όταν έλειπαν οι ρυθμίσεις του email, ένα λάθος στις ρυθμίσεις
+    /// άφηνε τον καθένα να γραφτεί με ξένη διεύθυνση, και με του διαχειριστή.
+    pub password_signup: bool,
 }
 
 /// Default όριο rows/λογαριασμό — γενναιόδωρο (ο βαρύτερος πραγματικός χρήστης
@@ -165,7 +173,8 @@ pub async fn build_state(
     email: Option<EmailConfig>,
 ) -> Result<AppState, sqlx::Error> {
     let pool = crate::db::connect(&db_path).await?;
-    let epoch = crate::db::get_or_create_epoch(&pool).await?;
+    let epoch = crate::db::get_or_create(&pool, "epoch").await?;
+    let trial_key = crate::db::get_or_create(&pool, "trial_key").await?;
     let dummy_hash = Argon2::default()
         .hash_password(b"anabasis-dummy-timing-password")
         .map(|h| h.to_string())
@@ -177,12 +186,15 @@ pub async fn build_state(
         .map_err(|e| sqlx::Error::Configuration(e.into()))?;
     let env = |key: &str| std::env::var(key).ok();
     let billing = billing::BillingConfig::resolve(env);
+    let access = AccessPolicy::resolve(env, billing.is_some())
+        .map_err(|problem| sqlx::Error::Configuration(problem.into()))?;
 
-    Ok(AppState {
+    let state = AppState {
         pool,
         db_path,
         admin_email: admin_email.map(|e| e.trim().to_lowercase()),
         epoch,
+        trial_key,
         trust_cf_ip: true,
         admin_code_hash: admin_code
             .map(|c| c.trim().to_string())
@@ -193,7 +205,7 @@ pub async fn build_state(
         google_oauth,
         email,
         outbox: None,
-        access: AccessPolicy::resolve(env, billing.is_some()),
+        access,
         http_client,
         max_rows_per_account: std::env::var("ANABASIS_MAX_ROWS_PER_ACCOUNT")
             .ok()
@@ -201,7 +213,10 @@ pub async fn build_state(
             .filter(|n| *n > 0)
             .unwrap_or(DEFAULT_MAX_ROWS_PER_ACCOUNT),
         billing,
-    })
+        password_signup: env("ANABASIS_PASSWORD_SIGNUP").as_deref() == Some("1"),
+    };
+    crate::trial::remember_existing(&state).await?;
+    Ok(state)
 }
 
 const ALLOWED_ORIGINS: &[&str] = &[
@@ -212,8 +227,7 @@ const ALLOWED_ORIGINS: &[&str] = &[
     "http://localhost:8120",
 ];
 
-/// Από ποιον έρχεται ένα αίτημα, για τα όρια: `CF-Connecting-IP` πίσω από το
-/// cloudflared, αλλιώς η διεύθυνση της σύνδεσης. Χωρίς καμία, κοινός κουβάς.
+/// Ένας κουβάς ανά δίκτυο.
 #[derive(Debug, Clone, Copy)]
 struct ClientIp {
     trust_cf_ip: bool,
@@ -223,34 +237,11 @@ impl KeyExtractor for ClientIp {
     type Key = IpAddr;
 
     fn extract<T>(&self, req: &axum::http::Request<T>) -> Result<Self::Key, GovernorError> {
-        let forwarded = || {
-            let value = req.headers().get("cf-connecting-ip")?.to_str().ok()?;
-            value.trim().parse::<IpAddr>().ok()
-        };
-        let peer = || {
-            let info = req
-                .extensions()
-                .get::<axum::extract::ConnectInfo<SocketAddr>>()?;
-            Some(info.0.ip())
-        };
-        let ip = self
-            .trust_cf_ip
-            .then(forwarded)
-            .flatten()
-            .or_else(peer)
-            .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-        Ok(rate_limit_key(ip))
-    }
-}
-
-/// Μία συνδρομή IPv6 έχει ολόκληρο /64: ανά διεύθυνση, κανένα όριο δεν θα έπιανε.
-fn rate_limit_key(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(v6) => {
-            let network = u128::from(v6) & !u128::from(u64::MAX);
-            IpAddr::V6(Ipv6Addr::from(network))
-        }
-        v4 => v4,
+        Ok(network::client(
+            req.headers(),
+            req.extensions(),
+            self.trust_cf_ip,
+        ))
     }
 }
 
@@ -295,20 +286,18 @@ fn rate_limited(err: GovernorError) -> Response<Body> {
 pub fn router(state: AppState) -> Router {
     let secs = Duration::from_secs;
 
-    // Κινητά δίκτυα μοιράζονται μία IP σε πολλούς: το γενικό όριο είναι χαλαρό και τον
-    // κωδικό τον προστατεύει το κλείδωμα ανά λογαριασμό. Ό,τι στέλνει email ή δίνει
-    // δικαιώματα έχει δικό του, σφιχτό όριο.
+    // Κινητά δίκτυα και γυμναστήρια μοιράζονται μία IP σε πολλούς: τα όρια εδώ είναι
+    // χαλαρά. Τον κωδικό τον προστατεύει το `attempts.rs`, και πόσα email φεύγουν το
+    // `mail.rs` και το `email_code.rs`.
     let mail_routes = Router::new()
         .route("/email/start", post(email_code::start))
         .route("/email/change/start", post(email_code::change_start))
+        .route("/confirm/start", post(email_code::confirm_start))
         .route(
             "/password/reset/request",
             post(auth::password_reset_request),
         )
-        .layer(limit!(state, 8, secs(600)));
-    let claim_routes = Router::new()
-        .route("/claim_admin", post(auth::claim_admin))
-        .layer(limit!(state, 5, secs(720)));
+        .layer(limit!(state, 30, secs(60)));
     let auth_routes = Router::new()
         .route("/signup", post(auth::signup))
         .route("/login", post(auth::login))
@@ -332,8 +321,7 @@ pub fn router(state: AppState) -> Router {
         .route("/oauth/google/callback", get(oauth::google_callback))
         .route("/oauth/exchange", post(oauth::exchange))
         .layer(limit!(state, 30, secs(2)))
-        .merge(mail_routes)
-        .merge(claim_routes);
+        .merge(mail_routes);
 
     let sync_routes = Router::new()
         .route("/push", post(sync::push))
@@ -391,6 +379,7 @@ pub fn router(state: AppState) -> Router {
         .route("/users/{id}/disable", post(admin::disable_user))
         .route("/users/{id}/reset_password", post(admin::reset_password))
         .route("/users/{id}/plan", post(admin::set_plan))
+        .route("/users/{id}/email", post(admin::set_email))
         .route("/users/{id}/rows", get(admin::user_rows))
         .route("/reports", get(admin::reports))
         .route("/reports/{id}/review", post(admin::review_report))
@@ -561,19 +550,5 @@ mod email_config_tests {
         ]))
         .expect("resolves");
         assert_eq!(cfg.from, "Anabasis <solo@gmail.com>");
-    }
-}
-
-#[cfg(test)]
-mod rate_limit_tests {
-    use super::rate_limit_key;
-
-    #[test]
-    fn one_ipv6_network_is_one_client() {
-        let key = |ip: &str| rate_limit_key(ip.parse().unwrap()).to_string();
-        assert_eq!(key("2a02:587:1:2:aaaa::1"), key("2a02:587:1:2:bbbb::9"));
-        assert_ne!(key("2a02:587:1:2::1"), key("2a02:587:1:3::1"));
-        assert_eq!(key("203.0.113.7"), "203.0.113.7");
-        assert_eq!(key("::ffff:203.0.113.7"), "203.0.113.7");
     }
 }

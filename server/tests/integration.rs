@@ -71,7 +71,10 @@ async fn delete_account_requires_email_and_removes_all_owned_server_data() {
         "POST",
         "/api/auth/delete_account",
         Some(&token),
-        Some(json!({ "confirm_email": " DELETE-ME@EXAMPLE.COM " })),
+        Some(json!({
+            "confirm_email": " DELETE-ME@EXAMPLE.COM ",
+            "proof": { "password": "correcthorsebattery" }
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -120,32 +123,6 @@ async fn wrong_password_and_unknown_email_return_identical_body() {
         "no user enumeration: ίδιο body σε λάθος pass vs άγνωστο email"
     );
     assert_eq!(body_wrong["error"], "bad_credentials");
-}
-
-#[tokio::test]
-async fn five_failures_trigger_lockout() {
-    let (app, _state, _dir) = test_app(None).await;
-    signup(&app, "lockme@example.com", "correcthorsebattery").await;
-
-    for attempt in 1..=5 {
-        let (status, _) = login(&app, "lockme@example.com", "wrong-password").await;
-        assert_eq!(
-            status,
-            StatusCode::UNAUTHORIZED,
-            "attempt {attempt} πριν το lockout"
-        );
-    }
-
-    // Λάθος password πάνω σε locked account δεν αποκαλύπτει το lockout·
-    // μόνο σωστό password φτάνει στο 423.
-    let (status, body) = login(&app, "lockme@example.com", "wrong-password").await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(body["error"], "bad_credentials");
-
-    // Ακόμα και με ΣΩΣΤΟ password, το lockout μπλοκάρει μετά το verify.
-    let (status, body) = login(&app, "lockme@example.com", "correcthorsebattery").await;
-    assert_eq!(status, StatusCode::LOCKED);
-    assert_eq!(body["error"], "locked");
 }
 
 #[tokio::test]
@@ -325,7 +302,7 @@ async fn disable_user_rejects_self_disable() {
 /// μένει ως defense-in-depth για μελλοντικά admin-management endpoints.
 #[tokio::test]
 async fn disable_user_rejects_disabling_last_active_admin() {
-    let (app, _state, _dir) = test_app(Some("admin@example.com")).await;
+    let (app, state, _dir) = test_app(Some("admin@example.com")).await;
 
     let (_, admin_body) = signup(&app, "admin@example.com", "correcthorsebattery").await;
     let admin_id = admin_body["account"]["id"].as_str().unwrap().to_string();
@@ -334,16 +311,12 @@ async fn disable_user_rejects_disabling_last_active_admin() {
     let second_token = second_body["token"].as_str().unwrap().to_string();
     let second_id = second_body["account"]["id"].as_str().unwrap().to_string();
 
-    // Ο second γίνεται ΚΙ αυτός admin (claim_admin) ώστε να υπάρχουν δύο.
-    let (status, _) = call(
-        &app,
-        "POST",
-        "/api/auth/claim_admin",
-        Some(&second_token),
-        Some(json!({ "code": "test-admin-code" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+    // Ο second γίνεται ΚΙ αυτός admin ώστε να υπάρχουν δύο.
+    sqlx::query("UPDATE accounts SET role = 'admin' WHERE id = ?")
+        .bind(&second_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
 
     // Ο second (τώρα admin) απενεργοποιεί τον πρώτο — δύο admins, επιτρέπεται.
     let (status, _) = call(
@@ -837,97 +810,16 @@ async fn logout_others_keeps_current_session_only() {
     assert_eq!(sessions, 1);
 }
 
-/* ─────────── claim_admin (κωδικός προαγωγής σε admin) ─────────── */
-
-#[tokio::test]
-async fn claim_admin_with_correct_code_promotes() {
-    let (app, _state, _dir) = test_app(None).await;
-    let (_, signup) = call(
-        &app,
-        "POST",
-        "/api/auth/signup",
-        None,
-        Some(json!({"email": "user@x.gr", "password": "password123"})),
-    )
-    .await;
-    let token = signup["token"].as_str().unwrap().to_string();
-
-    let (status, body) = call(
-        &app,
-        "POST",
-        "/api/auth/claim_admin",
-        Some(&token),
-        Some(json!({"code": "test-admin-code"})),
-    )
-    .await;
-    assert_eq!(status, 200);
-    assert_eq!(body["role"], "admin");
-
-    // Ο ρόλος ισχύει αμέσως: /me τον δείχνει και τα admin endpoints ανοίγουν.
-    let (_, me) = call(&app, "GET", "/api/me", Some(&token), None).await;
-    assert_eq!(me["role"], "admin");
-    let (status, _) = call(&app, "GET", "/api/admin/stats", Some(&token), None).await;
-    assert_eq!(status, 200);
-}
-
-#[tokio::test]
-async fn claim_admin_wrong_code_is_403_and_role_unchanged() {
-    let (app, _state, _dir) = test_app(None).await;
-    let (_, signup) = call(
-        &app,
-        "POST",
-        "/api/auth/signup",
-        None,
-        Some(json!({"email": "user2@x.gr", "password": "password123"})),
-    )
-    .await;
-    let token = signup["token"].as_str().unwrap().to_string();
-
-    let (status, body) = call(
-        &app,
-        "POST",
-        "/api/auth/claim_admin",
-        Some(&token),
-        Some(json!({"code": "wrong"})),
-    )
-    .await;
-    assert_eq!(status, 403);
-    assert_eq!(body["error"], "bad_code");
-    let (_, me) = call(&app, "GET", "/api/me", Some(&token), None).await;
-    assert_eq!(me["role"], "user");
-}
-
-#[tokio::test]
-async fn claim_admin_without_configured_code_is_403() {
-    let (app, _state, _dir) = test_app_full(None, None).await;
-    let (_, signup) = call(
-        &app,
-        "POST",
-        "/api/auth/signup",
-        None,
-        Some(json!({"email": "user3@x.gr", "password": "password123"})),
-    )
-    .await;
-    let token = signup["token"].as_str().unwrap().to_string();
-
-    let (status, body) = call(
-        &app,
-        "POST",
-        "/api/auth/claim_admin",
-        Some(&token),
-        Some(json!({"code": "anything"})),
-    )
-    .await;
-    assert_eq!(status, 403);
-    assert_eq!(body["error"], "admin_code_not_set");
-}
-
 /// Η επιστροφή σε παλιότερο server και ξανά μπροστά δεν χάνει τον λογαριασμό.
 #[tokio::test]
 async fn migrations_roll_back_one_by_one_and_forward_again() {
     let (app, state, dir) = test_app(None).await;
     new_account(&app, "rollback@example.com").await;
     let steps = [
+        (
+            20,
+            include_str!("../rollback/0021_paid_gifts_and_limits.sql"),
+        ),
         (19, include_str!("../rollback/0020_codes.sql")),
         (18, include_str!("../rollback/0019_profiles.sql")),
         (17, include_str!("../rollback/0018_access.sql")),
@@ -1455,6 +1347,7 @@ async fn test_app_with_quota(quota: i64) -> (Router, AppState, tempfile::TempDir
         .await
         .expect("build_state");
     state.max_rows_per_account = quota;
+    state.password_signup = true;
     let app = router(state.clone());
     (app, state, dir)
 }
@@ -2172,82 +2065,33 @@ async fn sessions_list_and_revoke_another_device() {
     assert_eq!(body["error"], "current_session");
 }
 
-/// Admin can grant/revoke Pro manually; `/api/me` reflects the active state and
-/// an expired/missing plan is treated as free by the server.
+/// Ο διαχειριστής δίνει και παίρνει πίσω δωρεάν πρόσβαση, και το `/me` δείχνει το ίδιο.
 #[tokio::test]
-async fn admin_grants_and_revokes_pro_plan() {
+async fn admin_gives_and_ends_free_access() {
     let (app, _state, _dir) = test_app(Some("admin@example.com")).await;
-    let (_, admin) = signup(&app, "admin@example.com", "correcthorsebattery").await;
-    let admin_token = admin["token"].as_str().unwrap().to_string();
-    let (_, user) = signup(&app, "pro@example.com", "correcthorsebattery").await;
-    let user_token = user["token"].as_str().unwrap().to_string();
-    let user_id = user["account"]["id"].as_str().unwrap().to_string();
+    let (admin, _) = new_account(&app, "admin@example.com").await;
+    let (user, user_id) = new_account(&app, "pro@example.com").await;
+    let uri = format!("/api/admin/users/{user_id}/plan");
+    let set = |body: Value| call(&app, "POST", &uri, Some(&admin), Some(body));
 
-    let (status, body) = call(
-        &app,
-        "POST",
-        &format!("/api/admin/users/{user_id}/plan"),
-        Some(&admin_token),
-        Some(json!({ "plan": "pro", "days": 60 })),
-    )
-    .await;
+    let (status, first) = set(json!({ "plan": "pro", "days": 60 })).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["plan"], "pro");
-    assert_eq!(body["plan_active"], true);
-    let first_expiry = body["plan_expires_at"].as_str().unwrap().to_string();
+    assert_eq!(first["access"]["level"], "pro");
+    // Οι επόμενες μέρες μπαίνουν μετά από όσες έχει ήδη.
+    let (_, second) = set(json!({ "plan": "pro", "days": 30 })).await;
+    assert!(second["access"]["until"].as_str() > first["access"]["until"].as_str());
+    let account = me(&app, &user).await;
+    assert_eq!(account["access"], second["access"]);
+    assert_eq!(account["plan_source"], "admin");
+    assert_eq!(account["plan_active"], true);
 
-    // A second grant extends from the active expiry, not from now.
-    let (status, extended) = call(
-        &app,
-        "POST",
-        &format!("/api/admin/users/{user_id}/plan"),
-        Some(&admin_token),
-        Some(json!({ "plan": "pro", "days": 30 })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        extended["plan_expires_at"].as_str().unwrap() > first_expiry.as_str(),
-        "second grant must extend the active plan"
-    );
+    let (_, open) = set(json!({ "plan": "pro", "indefinite": true })).await;
+    assert_eq!(open["access"]["level"], "lifetime");
+    assert_eq!(open["access"]["gift"], true);
+    let (_, ended) = set(json!({ "plan": "free" })).await;
+    assert_eq!(ended["access"]["level"], "open");
+    assert_eq!(me(&app, &user).await["plan_active"], false);
 
-    let (status, me) = call(&app, "GET", "/api/me", Some(&user_token), None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(me["plan"], "pro");
-    assert_eq!(me["plan_active"], true);
-    assert!(me["plan_expires_at"].is_string());
-
-    // Indefinite comp: active, no expiry, revoked explicitly.
-    let (status, body) = call(
-        &app,
-        "POST",
-        &format!("/api/admin/users/{user_id}/plan"),
-        Some(&admin_token),
-        Some(json!({ "plan": "pro", "indefinite": true })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["plan_active"], true);
-    assert!(body["plan_expires_at"].is_null());
-
-    let (status, body) = call(
-        &app,
-        "POST",
-        &format!("/api/admin/users/{user_id}/plan"),
-        Some(&admin_token),
-        Some(json!({ "plan": "free" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["plan_active"], false);
-
-    let (status, _) = call(
-        &app,
-        "POST",
-        &format!("/api/admin/users/{user_id}/plan"),
-        Some(&admin_token),
-        Some(json!({ "plan": "enterprise" })),
-    )
-    .await;
+    let (status, _) = set(json!({ "plan": "enterprise" })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }

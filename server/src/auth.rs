@@ -13,15 +13,19 @@ use time::Duration as TimeDuration;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::access::{self, plan_is_active, Access, AccessFacts};
+use crate::access::{self, Access, AccessFacts, Cover};
 use crate::app::AppState;
+use crate::attempts;
 use crate::billing;
 use crate::codes::{self, Discount};
+use crate::email_code;
 use crate::error::AppError;
 use crate::json::AppJson;
-use crate::mail::{self, Lang};
+use crate::mail::{self, CodeFor, Lang};
+use crate::network::Network;
 use crate::social::AvatarToken;
-use crate::util::{constant_time_eq, iso_in, now, now_iso, parse_iso};
+use crate::trial;
+use crate::util::{format_iso, iso_in, now, now_iso, parse_iso};
 
 const SESSION_LIFETIME: TimeDuration = TimeDuration::days(90);
 const SESSION_TOUCH_INTERVAL: TimeDuration = TimeDuration::hours(1);
@@ -30,8 +34,6 @@ const MIN_PASSWORD_LEN: usize = 8;
 /// στα 72 bytes όπως το bcrypt), οπότε ένας τεράστιος κωδικός = ακριβό
 /// hash/verify ανά request = DoS. 1024 χαρακτήρες καλύπτουν κάθε passphrase.
 const MAX_PASSWORD_LEN: usize = 1024;
-const LOCKOUT_THRESHOLD: i64 = 5;
-const LOCKOUT_CAP_MINUTES: i64 = 60;
 
 /// Κάθε argon2 θέλει ~19 MiB και δεκάδες ms CPU: τρέχει εκτός των async threads
 /// και λίγα μαζί, αλλιώς μερικά login παγώνουν όλο τον server.
@@ -138,10 +140,14 @@ pub(crate) struct SignedIn {
 /// Αν ο λογαριασμός υπήρχε χωρίς απόδειξη, μπορεί να τον έφτιαξε κάποιος άλλος με
 /// ξένο email και δικό του κωδικό, περιμένοντας τον πραγματικό κάτοχο. Ο παλιός
 /// κωδικός και οι παλιές συνδέσεις παύουν να ισχύουν.
+///
+/// Το `google_sub` προηγείται του email: όποιος άλλαξε διεύθυνση στο Anabasis και πατά το
+/// κουμπί της Google πρέπει να βρει τον λογαριασμό του, όχι έναν άδειο.
 pub(crate) async fn verified_account(
     state: &AppState,
     email: &str,
     provider: &str,
+    google_sub: Option<&str>,
 ) -> Result<SignedIn, AppError> {
     let unusable_password = hash_password(&generate_token()).await?;
     let role = if state.admin_email.as_deref() == Some(email) {
@@ -151,19 +157,22 @@ pub(crate) async fn verified_account(
     };
 
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let existing: Option<(String, bool, Option<String>)> =
-        sqlx::query_as("SELECT id, disabled, email_verified_at FROM accounts WHERE email = ?")
-            .bind(email)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let existing: Option<(String, bool, Option<String>)> = sqlx::query_as(
+        "SELECT id, disabled, email_verified_at FROM accounts
+         WHERE google_sub = ?1 OR email = ?2
+         ORDER BY google_sub IS ?1 DESC LIMIT 1",
+    )
+    .bind(google_sub)
+    .bind(email)
+    .fetch_optional(&mut *tx)
+    .await?;
 
     let account = match existing {
         Some((_, true, _)) => return Err(AppError::disabled()),
         Some((id, false, verified_at)) => {
             if verified_at.is_none() {
                 sqlx::query(
-                    "UPDATE accounts SET email_verified_at = ?, password_hash = ?, password_set = 0,
-                            failed_logins = 0, locked_until = NULL
+                    "UPDATE accounts SET email_verified_at = ?, password_hash = ?, password_set = 0
                      WHERE id = ?",
                 )
                 .bind(now_iso())
@@ -181,10 +190,12 @@ pub(crate) async fn verified_account(
         None => {
             let id = Uuid::new_v4().to_string();
             let created_at = now_iso();
+            let trial_from = trial::begin(state, &mut tx, email, &created_at).await?;
             sqlx::query(
                 "INSERT INTO accounts
-                 (id, email, password_hash, role, created_at, auth_provider, email_verified_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (id, email, password_hash, role, created_at, auth_provider, email_verified_at,
+                  trial_from)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&id)
             .bind(email)
@@ -193,11 +204,19 @@ pub(crate) async fn verified_account(
             .bind(&created_at)
             .bind(provider)
             .bind(&created_at)
+            .bind(trial_from)
             .execute(&mut *tx)
             .await?;
             SignedIn { id, is_new: true }
         }
     };
+    if google_sub.is_some() {
+        sqlx::query("UPDATE accounts SET google_sub = ?1 WHERE id = ?2 AND google_sub IS NOT ?1")
+            .bind(google_sub)
+            .bind(&account.id)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(account)
 }
@@ -240,9 +259,11 @@ pub struct AccountView {
     last_sync_at: Option<String>,
     auth_provider: Option<String>,
     password_set: bool,
-    plan: String,
+    /// `pro` όποιος έχει ή είχε πακέτο ή δώρο· αν ισχύει τώρα το λέει το `plan_active`.
+    plan: &'static str,
     plan_expires_at: Option<String>,
-    plan_source: Option<String>,
+    /// `stripe` = το πλήρωσε, `admin` = δώρο.
+    plan_source: Option<&'static str>,
     plan_active: bool,
     pub access: Access,
     subscription: Option<SubscriptionView>,
@@ -276,7 +297,9 @@ struct AccountRow {
     password_set: bool,
     plan: String,
     plan_expires_at: Option<String>,
-    plan_source: Option<String>,
+    gift_open: bool,
+    gift_until: Option<String>,
+    trial_from: Option<String>,
     stripe_customer_id: Option<String>,
     bonus_days: i64,
     sub_status: Option<String>,
@@ -301,8 +324,8 @@ pub(crate) async fn find_account(
 ) -> Result<Option<AccountView>, AppError> {
     let row = sqlx::query_as::<_, AccountRow>(
         "SELECT a.id, a.email, a.role, a.created_at, a.last_sync_at, a.auth_provider,
-                a.password_set, a.plan, a.plan_expires_at, a.plan_source, a.stripe_customer_id,
-                a.bonus_days, a.username, a.display_name, a.avatar_token AS avatar_url,
+                a.password_set, a.plan, a.plan_expires_at, a.stripe_customer_id,
+                a.gift_open, a.gift_until, a.trial_from, a.bonus_days, a.username, a.display_name, a.avatar_token AS avatar_url,
                 (SELECT COUNT(*) FROM friendships f JOIN accounts r ON r.id = f.requester_id
                  WHERE f.addressee_id = a.id AND f.status = 'pending' AND r.disabled = 0)
                     AS friend_requests,
@@ -331,21 +354,28 @@ pub(crate) async fn find_account(
             row.sub_status.as_deref(),
             Some("active" | "trialing" | "past_due")
         );
+    let paid = Cover::paid(&row.plan, row.plan_expires_at.as_deref());
+    let gift = Cover::gift(row.gift_open, row.gift_until.as_deref());
     let access = access::evaluate(
         &state.access,
         &AccessFacts {
             is_admin: row.role == "admin",
-            created_at: &row.created_at,
+            trial_from: row.trial_from.as_deref().unwrap_or(&row.created_at),
             bonus_days: row.bonus_days,
-            plan: &row.plan,
-            plan_expires_at: row.plan_expires_at.as_deref(),
+            paid,
+            gift,
             renews,
         },
         now(),
     );
+    let longest = paid.max(gift);
+    let had_plan = longest != Cover::Nothing;
 
     Ok(Some(AccountView {
-        plan_active: plan_is_active(&row.plan, row.plan_expires_at.as_deref()),
+        plan: if had_plan { "pro" } else { "free" },
+        plan_expires_at: longest.end().map(format_iso),
+        plan_source: had_plan.then_some(if gift > paid { "admin" } else { "stripe" }),
+        plan_active: longest.is_live(now()),
         has_billing: row.stripe_customer_id.is_some() || row.sub_status.is_some(),
         discount: codes::waiting_discount(&state.pool, account_id).await?,
         subscription: row
@@ -369,43 +399,7 @@ pub(crate) async fn find_account(
         last_sync_at: row.last_sync_at,
         auth_provider: row.auth_provider,
         password_set: row.password_set,
-        plan: row.plan,
-        plan_expires_at: row.plan_expires_at,
-        plan_source: row.plan_source,
     }))
-}
-
-#[derive(Deserialize)]
-pub struct ClaimAdminRequest {
-    code: String,
-}
-
-/*
- * Προαγωγή σε admin με μυστικό κωδικό (env ANABASIS_ADMIN_CODE).
- * Σύγκριση sha256-προς-sha256: σταθερό μήκος εισόδου στη σύγκριση, άρα το
- * timing δεν διαρρέει πόσοι χαρακτήρες ταίριαξαν. Το endpoint κάθεται στο
- * auth rate-limit group (10/min/IP) — brute force δεν προλαβαίνει τίποτα.
- */
-pub async fn claim_admin(
-    State(state): State<AppState>,
-    user: AuthUser,
-    AppJson(body): AppJson<ClaimAdminRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    let Some(expected) = state.admin_code_hash.as_deref() else {
-        return Err(AppError::forbidden(
-            "admin_code_not_set",
-            "Δεν έχει οριστεί admin code σε αυτόν τον server.",
-        ));
-    };
-    let actual = sha256_hex(body.code.trim());
-    if !constant_time_eq(actual.as_bytes(), expected.as_bytes()) {
-        return Err(AppError::forbidden("bad_code", "Λάθος κωδικός."));
-    }
-    sqlx::query("UPDATE accounts SET role = 'admin' WHERE id = ?")
-        .bind(&user.account_id)
-        .execute(&state.pool)
-        .await?;
-    Ok(Json(serde_json::json!({ "role": "admin" })))
 }
 
 #[derive(Deserialize)]
@@ -414,10 +408,10 @@ pub struct SignupRequest {
     password: String,
 }
 
-/// Εγγραφή με σκέτο κωδικό, μόνο σε server που δεν έχει άλλον τρόπο. Αλλιώς ο
+/// Εγγραφή με σκέτο κωδικό, μόνο όπου ζητήθηκε ρητά και δεν υπάρχει άλλος τρόπος. Αλλιώς ο
 /// καθένας θα έφτιαχνε λογαριασμό με ξένο ή ανύπαρκτο email.
 pub(crate) fn password_signup_enabled(state: &AppState) -> bool {
-    state.email.is_none() && state.google_oauth.is_none()
+    state.password_signup && state.email.is_none() && state.google_oauth.is_none()
 }
 
 pub async fn signup(
@@ -441,18 +435,22 @@ pub async fn signup(
         "user"
     };
     let id = Uuid::new_v4().to_string();
+    let created_at = now_iso();
 
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let trial_from = trial::begin(&state, &mut tx, &email, &created_at).await?;
     let insert = sqlx::query(
         "INSERT INTO accounts
-         (id, email, password_hash, role, created_at, auth_provider, password_set)
-         VALUES (?, ?, ?, ?, ?, 'password', 1)",
+         (id, email, password_hash, role, created_at, auth_provider, password_set, trial_from)
+         VALUES (?, ?, ?, ?, ?, 'password', 1, ?)",
     )
     .bind(&id)
     .bind(&email)
     .bind(&password_hash)
     .bind(role)
-    .bind(now_iso())
-    .execute(&state.pool)
+    .bind(&created_at)
+    .bind(trial_from)
+    .execute(&mut *tx)
     .await;
 
     if let Err(sqlx::Error::Database(db_err)) = &insert {
@@ -464,6 +462,7 @@ pub async fn signup(
         }
     }
     insert?;
+    tx.commit().await?;
 
     let account = SignedIn { id, is_new: true };
     Ok(Json(issue_auth_response(&state, account, &headers).await?))
@@ -475,103 +474,41 @@ pub struct LoginRequest {
     password: String,
 }
 
-#[derive(sqlx::FromRow)]
-struct CredentialsRow {
-    id: String,
-    password_hash: String,
-    disabled: bool,
-    locked_until: Option<String>,
-}
-
 pub async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
+    network: Network,
     AppJson(body): AppJson<LoginRequest>,
 ) -> Result<Json<AuthResponse>, AppError> {
     let email = body.email.trim().to_lowercase();
 
     // Over-length κωδικός δεν μπορεί να είναι έγκυρο credential — απόρριψη ΠΡΙΝ
-    // οποιοδήποτε argon2 verify (και το dummy timing hash), αλλιώς ένας
-    // τεράστιος κωδικός προκαλεί ακριβό hashing. Uniform bad_credentials: δεν
-    // εξαρτάται από το αν υπάρχει ο λογαριασμός (καμία διαρροή enumeration).
+    // οποιοδήποτε argon2 verify, αλλιώς ένας τεράστιος κωδικός προκαλεί ακριβό hashing.
     if body.password.len() > MAX_PASSWORD_LEN {
         return Err(AppError::bad_credentials());
     }
+    attempts::check(&state, &email, &network.home).await?;
 
-    let account = sqlx::query_as::<_, CredentialsRow>(
-        "SELECT id, password_hash, disabled, locked_until FROM accounts WHERE email = ?",
-    )
-    .bind(&email)
-    .fetch_optional(&state.pool)
-    .await?;
-
-    let Some(account) = account else {
-        // Ίδιο κόστος verify με υπαρκτό λογαριασμό — χωρίς αυτό, το timing θα
-        // πρόδιδε αν το email υπάρχει.
-        verify_password(&body.password, &state.dummy_hash).await?;
+    let account: Option<(String, String, bool)> =
+        sqlx::query_as("SELECT id, password_hash, disabled FROM accounts WHERE email = ?")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?;
+    // Ίδιο κόστος και ίδια απάντηση για email που δεν υπάρχει: ούτε ο χρόνος το προδίδει.
+    let hash = account
+        .as_ref()
+        .map_or(&state.dummy_hash, |(_, hash, _)| hash);
+    let is_right = verify_password(&body.password, hash).await?;
+    let Some((id, _, disabled)) = account.filter(|_| is_right) else {
+        attempts::failed(&state, &email, &network.home).await?;
         return Err(AppError::bad_credentials());
     };
-
-    let locked = account
-        .locked_until
-        .as_deref()
-        .and_then(parse_iso)
-        .is_some_and(|until| until > now());
-
-    if !verify_password(&body.password, &account.password_hash).await? {
-        if account.disabled || locked {
-            return Err(AppError::bad_credentials());
-        }
-        // Ατομικό increment ΣΤΗ ΒΑΣΗ (όχι read-modify-write στη Rust): αλλιώς N
-        // ταυτόχρονες λάθος προσπάθειες διάβαζαν όλες το ίδιο k και έγραφαν k+1,
-        // οπότε το lockout δεν πυροδοτούσε ποτέ (παράλληλο brute force).
-        let failed: i64 = sqlx::query_scalar(
-            "UPDATE accounts SET failed_logins = failed_logins + 1
-             WHERE id = ? RETURNING failed_logins",
-        )
-        .bind(&account.id)
-        .fetch_one(&state.pool)
-        .await?;
-        if failed >= LOCKOUT_THRESHOLD {
-            // 2^(n-5) λεπτά, cap στο 1h· clamp τον εκθέτη κατά overflow.
-            let exp = (failed - LOCKOUT_THRESHOLD).clamp(0, 10) as u32;
-            let minutes = 2i64.pow(exp).min(LOCKOUT_CAP_MINUTES);
-            let locked_until = iso_in(TimeDuration::minutes(minutes));
-            sqlx::query("UPDATE accounts SET locked_until = ? WHERE id = ?")
-                .bind(&locked_until)
-                .bind(&account.id)
-                .execute(&state.pool)
-                .await?;
-            // account_id (uuid) όχι email — καμία PII στα logs.
-            tracing::warn!(
-                account_id = %account.id,
-                failed_logins = failed,
-                lock_minutes = minutes,
-                "account locked after repeated failed logins"
-            );
-        }
-        return Err(AppError::bad_credentials());
-    }
-
-    if account.disabled {
+    if disabled {
         return Err(AppError::disabled());
     }
+    attempts::forgive(&state, &email).await?;
 
-    if locked {
-        return Err(AppError::locked(
-            "Πολλές αποτυχημένες προσπάθειες. Δοκίμασε ξανά αργότερα.",
-        ));
-    }
-
-    sqlx::query("UPDATE accounts SET failed_logins = 0, locked_until = NULL WHERE id = ?")
-        .bind(&account.id)
-        .execute(&state.pool)
-        .await?;
-
-    let account = SignedIn {
-        id: account.id,
-        is_new: false,
-    };
+    let account = SignedIn { id, is_new: false };
     Ok(Json(issue_auth_response(&state, account, &headers).await?))
 }
 
@@ -607,11 +544,12 @@ pub async fn logout_others(
 #[derive(Deserialize)]
 pub struct DeleteAccountRequest {
     confirm_email: String,
+    #[serde(default)]
+    proof: Proof,
 }
 
-/// Permanently removes the cloud account and every server-side row owned by
-/// it. Requiring the exact email prevents an accidental single-click delete;
-/// the bearer session still provides authentication for passwordless users.
+/// Σβήνει τον λογαριασμό και κάθε γραμμή του. Το email το γράφει ο χρήστης για να μη γίνει
+/// κατά λάθος, και η απόδειξη χρειάζεται για να μην το κάνει άλλος.
 pub async fn delete_account(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -628,11 +566,17 @@ pub async fn delete_account(
         ));
     }
 
+    prove(&state, &auth, &body.proof).await?;
+
     // Πρώτα η συνδρομή: αν το Stripe δεν την ακυρώσει, ο λογαριασμός μένει. Αλλιώς
     // κάποιος θα συνέχιζε να χρεώνεται για κάτι που δεν μπορεί πια να ανοίξει.
+    if let Err(err) = billing::catch_up(&state).await {
+        tracing::warn!(?err, "deleting an account without asking stripe for news");
+    }
     billing::cancel_all_subscriptions(&state, &auth.account_id).await?;
 
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    trial::account_deleted(&state, &mut tx, &email).await?;
     sqlx::query("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?")
         .bind(&auth.account_id)
         .bind(&auth.account_id)
@@ -658,10 +602,13 @@ pub async fn delete_account(
         .bind(&auth.account_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM email_codes WHERE email = ?")
-        .bind(&email)
-        .execute(&mut *tx)
-        .await?;
+    for by_email in [
+        "DELETE FROM email_codes WHERE email = ?",
+        "DELETE FROM sent_mail WHERE recipient = ?",
+        "DELETE FROM login_failures WHERE who = ?",
+    ] {
+        sqlx::query(by_email).bind(&email).execute(&mut *tx).await?;
+    }
     sqlx::query("DELETE FROM accounts WHERE id = ?")
         .bind(&auth.account_id)
         .execute(&mut *tx)
@@ -686,67 +633,75 @@ pub struct PasswordResetConsume {
     password: String,
 }
 
-/// POST /api/auth/password/reset/request — ίδια απάντηση και ίδιος χρόνος είτε
-/// υπάρχει το email είτε όχι. Το πολύ ένα μήνυμα το λεπτό ανά λογαριασμό.
+/// POST /api/auth/password/reset/request — η απάντηση φεύγει πριν κοιτάξουμε αν υπάρχει το
+/// email: ούτε το περιεχόμενο ούτε ο χρόνος της το λένε.
 pub async fn password_reset_request(
     State(state): State<AppState>,
     AppJson(body): AppJson<PasswordResetRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let Some(cfg) = state.email.clone() else {
+    if state.email.is_none() {
         return Err(AppError::email_unavailable());
-    };
+    }
     let email = mail::parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
+    tokio::spawn(async move {
+        if let Err(err) = send_reset_link(&state, &email, body.lang).await {
+            tracing::warn!(?err, "password reset link not sent");
+        }
+    });
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
 
-    let account: Option<String> =
-        sqlx::query_scalar("SELECT id FROM accounts WHERE email = ? AND disabled = 0")
-            .bind(&email)
-            .fetch_optional(&state.pool)
-            .await?;
-
-    if let Some(account_id) = account {
-        let recent: Option<String> = sqlx::query_scalar(
-            "SELECT created_at FROM password_reset_tokens WHERE account_id = ? ORDER BY created_at DESC LIMIT 1",
-        )
+/// Το πολύ ένας σύνδεσμος το λεπτό, και ο νέος ακυρώνει τον προηγούμενο.
+async fn send_reset_link(state: &AppState, email: &str, lang: Lang) -> Result<(), AppError> {
+    let Some(cfg) = state.email.as_ref() else {
+        return Ok(());
+    };
+    let token = generate_token();
+    let token_hash = sha256_hex(&token);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let found: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT a.id, MAX(t.created_at) FROM accounts a
+         LEFT JOIN password_reset_tokens t ON t.account_id = a.id
+         WHERE a.email = ? AND a.disabled = 0 GROUP BY a.id",
+    )
+    .bind(email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((account_id, last)) = found else {
+        return Ok(());
+    };
+    let just_sent = last
+        .as_deref()
+        .and_then(parse_iso)
+        .is_some_and(|sent| now() - sent < TimeDuration::seconds(60));
+    if just_sent {
+        return Ok(());
+    }
+    sqlx::query("DELETE FROM password_reset_tokens WHERE account_id = ?")
         .bind(&account_id)
-        .fetch_optional(&state.pool)
+        .execute(&mut *tx)
         .await?;
-        let throttled = recent
-            .as_deref()
-            .and_then(parse_iso)
-            .is_some_and(|created| now() - created < TimeDuration::seconds(60));
-        if !throttled {
-            // Ο νέος σύνδεσμος ακυρώνει τους παλιότερους.
-            sqlx::query("DELETE FROM password_reset_tokens WHERE account_id = ?")
-                .bind(&account_id)
-                .execute(&state.pool)
-                .await?;
-            let token = generate_token();
-            let token_hash = sha256_hex(&token);
-            sqlx::query(
-                "INSERT INTO password_reset_tokens (token_hash, account_id, email, created_at, expires_at)
-                 VALUES (?, ?, ?, ?, ?)",
-            )
+    sqlx::query(
+        "INSERT INTO password_reset_tokens (token_hash, account_id, email, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&token_hash)
+    .bind(&account_id)
+    .bind(email)
+    .bind(now_iso())
+    .bind(iso_in(TimeDuration::minutes(30)))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let sent = mail::send(state, cfg, mail::password_reset(cfg, email, &token, lang)).await;
+    if sent.is_err() {
+        sqlx::query("DELETE FROM password_reset_tokens WHERE token_hash = ?")
             .bind(&token_hash)
-            .bind(&account_id)
-            .bind(&email)
-            .bind(now_iso())
-            .bind(iso_in(TimeDuration::minutes(30)))
             .execute(&state.pool)
             .await?;
-            // Στο παρασκήνιο: η καθυστέρηση του SMTP θα πρόδιδε ότι υπάρχει λογαριασμός.
-            let message = mail::password_reset(&cfg, &email, &token, body.lang);
-            tokio::spawn(async move {
-                if mail::send(&state, &cfg, message).await.is_err() {
-                    let _ = sqlx::query("DELETE FROM password_reset_tokens WHERE token_hash = ?")
-                        .bind(&token_hash)
-                        .execute(&state.pool)
-                        .await;
-                }
-            });
-        }
     }
-
-    Ok(Json(serde_json::json!({ "ok": true })))
+    sent
 }
 
 /// POST /api/auth/password/reset/consume — atomic single-use token, updates
@@ -771,9 +726,11 @@ pub async fn password_reset_consume(
     // Hash before consuming the token; a failed hash must not burn the link.
     let password_hash = hash_password(&body.password).await?;
     let token_hash = sha256_hex(token);
+    // Σύνδεσμος που στάλθηκε στην παλιά διεύθυνση δεν ανοίγει τίποτα μετά την αλλαγή της.
     let account_id: Option<String> = sqlx::query_scalar(
         "DELETE FROM password_reset_tokens
          WHERE token_hash = ? AND expires_at > ?
+           AND email = (SELECT email FROM accounts WHERE id = account_id)
          RETURNING account_id",
     )
     .bind(&token_hash)
@@ -787,22 +744,16 @@ pub async fn password_reset_consume(
         ));
     };
 
-    // Ο σύνδεσμος ήρθε στο email του: αποδεικνύει την κατοχή και ξεκλειδώνει όποιον
-    // κλειδώθηκε δοκιμάζοντας τον κωδικό που ξέχασε.
+    // Ο σύνδεσμος ήρθε στο email του, άρα αποδεικνύει και ότι είναι δικό του.
     sqlx::query(
-        "UPDATE accounts SET password_hash = ?, password_set = 1, failed_logins = 0,
-                locked_until = NULL, email_verified_at = COALESCE(email_verified_at, ?)
+        "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, ?)
          WHERE id = ? AND disabled = 0",
     )
-    .bind(&password_hash)
     .bind(now_iso())
     .bind(&account_id)
     .execute(&state.pool)
     .await?;
-    sqlx::query("DELETE FROM sessions WHERE account_id = ?")
-        .bind(&account_id)
-        .execute(&state.pool)
-        .await?;
+    store_password(&state, &account_id, &password_hash, None).await?;
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -850,50 +801,129 @@ pub async fn change_password(
             "Ο λογαριασμός δεν έχει κωδικό ακόμα — όρισε έναν πρώτα.",
         ));
     }
-    confirm_password(&state, &auth.account_id, &body.current_password).await?;
+    confirm_password(&state, &auth, &body.current_password).await?;
 
     let new_hash = hash_password(&body.new_password).await?;
-    sqlx::query("UPDATE accounts SET password_hash = ?, password_set = 1 WHERE id = ?")
-        .bind(&new_hash)
-        .bind(&auth.account_id)
-        .execute(&state.pool)
-        .await?;
-
-    // Ακυρώνει όλα τα ΑΛΛΑ sessions — κρατάει ζωντανό μόνο το τρέχον.
-    sqlx::query("DELETE FROM sessions WHERE account_id = ? AND token_hash != ?")
-        .bind(&auth.account_id)
-        .bind(&auth.token_hash)
-        .execute(&state.pool)
-        .await?;
-
+    store_password(&state, &auth.account_id, &new_hash, Some(&auth.token_hash)).await?;
     Ok(Json(serde_json::json!({})))
 }
 
-/// Επιβεβαιώνει ότι το κάνει ο ίδιος και όχι κάποιος που βρήκε ανοιχτή τη συσκευή του.
-/// Λογαριασμός χωρίς κωδικό δεν έχει τι να επιβεβαιώσει.
-pub(crate) async fn confirm_password(
+/// Νέος κωδικός: όποιος μπήκε με τον παλιό μένει έξω, και ο κάτοχος το μαθαίνει.
+async fn store_password(
     state: &AppState,
     account_id: &str,
-    password: &str,
+    hash: &str,
+    keep_session: Option<&str>,
 ) -> Result<(), AppError> {
-    let (hash, password_set): (String, bool) =
-        sqlx::query_as("SELECT password_hash, password_set FROM accounts WHERE id = ?")
-            .bind(account_id)
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let (email, lang): (String, Option<String>) = sqlx::query_as(
+        "UPDATE accounts SET password_hash = ?, password_set = 1 WHERE id = ?
+         RETURNING email, lang",
+    )
+    .bind(hash)
+    .bind(account_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    forget_other_keys(&mut tx, account_id, keep_session).await?;
+    tx.commit().await?;
+    attempts::forgive(state, &email).await?;
+
+    if let Some(cfg) = state.email.as_ref() {
+        let notice = mail::password_changed(&email, Lang::stored(lang.as_deref()));
+        if let Err(err) = mail::send(state, cfg, notice).await {
+            tracing::warn!(?err, "could not tell the owner about the new password");
+        }
+    }
+    Ok(())
+}
+
+/// Κλείνει τις άλλες συσκευές και ό,τι σύνδεσμο επαναφοράς εκκρεμεί.
+pub(crate) async fn forget_other_keys(
+    tx: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    keep_session: Option<&str>,
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM sessions WHERE account_id = ? AND token_hash IS NOT ?")
+        .bind(account_id)
+        .bind(keep_session)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM password_reset_tokens WHERE account_id = ?")
+        .bind(account_id)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+/// Ο κωδικός πρόσβασης, ή ένας κωδικός που στείλαμε στο email του (`confirm_start`).
+#[derive(Deserialize, Default)]
+pub struct Proof {
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    request_id: String,
+}
+
+/// Για ό,τι δεν γυρίζει πίσω: το κάνει ο κάτοχος και όχι όποιος βρήκε ανοιχτή τη συσκευή
+/// του. Μια ανοιχτή συσκευή έφτανε για να πάρει κάποιος τον λογαριασμό ή να τον σβήσει.
+pub(crate) async fn prove(
+    state: &AppState,
+    auth: &AuthUser,
+    proof: &Proof,
+) -> Result<(), AppError> {
+    if !proof.code.is_empty() {
+        let email: String = sqlx::query_scalar("SELECT email FROM accounts WHERE id = ?")
+            .bind(&auth.account_id)
             .fetch_one(&state.pool)
             .await?;
-    // Και αυτός περνά από argon2, άρα έχει το ίδιο όριο μήκους.
-    let confirmed = !password_set
-        || (password.len() <= MAX_PASSWORD_LEN && verify_password(password, &hash).await?);
-    if confirmed {
-        Ok(())
-    } else {
-        Err(AppError::wrong_password())
+        let account = Some(auth.account_id.as_str());
+        let (id, code) = (&proof.request_id, &proof.code);
+        return email_code::consume(state, CodeFor::Confirm, &email, account, id, code).await;
     }
+    let password_set: bool = sqlx::query_scalar("SELECT password_set FROM accounts WHERE id = ?")
+        .bind(&auth.account_id)
+        .fetch_one(&state.pool)
+        .await?;
+    if password_set {
+        return confirm_password(state, auth, &proof.password).await;
+    }
+    // Server που δεν στέλνει email δεν έχει πώς να ρωτήσει.
+    if state.email.is_none() {
+        return Ok(());
+    }
+    Err(AppError::bad_request(
+        "proof_required",
+        "Χρειάζεται ο κωδικός που στέλνουμε στο email σου.",
+    ))
+}
+
+/// Λάθος προσπάθειες μετρούν ανά συσκευή: όποιος την κρατά δεν κλειδώνει τον κάτοχο.
+async fn confirm_password(
+    state: &AppState,
+    auth: &AuthUser,
+    password: &str,
+) -> Result<(), AppError> {
+    let who = format!("account:{}", auth.account_id);
+    attempts::check(state, &who, &auth.token_hash).await?;
+    let hash: String = sqlx::query_scalar("SELECT password_hash FROM accounts WHERE id = ?")
+        .bind(&auth.account_id)
+        .fetch_one(&state.pool)
+        .await?;
+    // Και αυτός περνά από argon2, άρα έχει το ίδιο όριο μήκους.
+    if password.len() <= MAX_PASSWORD_LEN && verify_password(password, &hash).await? {
+        return attempts::forgive(state, &who).await;
+    }
+    attempts::failed(state, &who, &auth.token_hash).await?;
+    Err(AppError::wrong_password())
 }
 
 #[derive(Deserialize)]
 pub struct SetPasswordRequest {
     new_password: String,
+    #[serde(default)]
+    proof: Proof,
 }
 
 /// Passwordless accounts (Google / magic-link) can add a password once they are
@@ -917,20 +947,10 @@ pub async fn set_password(
         ));
     }
 
+    prove(&state, &auth, &body.proof).await?;
+
     let new_hash = hash_password(&body.new_password).await?;
-    sqlx::query("UPDATE accounts SET password_hash = ?, password_set = 1 WHERE id = ?")
-        .bind(&new_hash)
-        .bind(&auth.account_id)
-        .execute(&state.pool)
-        .await?;
-
-    // A new credential invalidates every other device, same as a password change.
-    sqlx::query("DELETE FROM sessions WHERE account_id = ? AND token_hash != ?")
-        .bind(&auth.account_id)
-        .bind(&auth.token_hash)
-        .execute(&state.pool)
-        .await?;
-
+    store_password(&state, &auth.account_id, &new_hash, Some(&auth.token_hash)).await?;
     Ok(Json(serde_json::json!({})))
 }
 

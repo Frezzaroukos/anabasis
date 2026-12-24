@@ -650,7 +650,6 @@ async fn a_full_refund_stops_the_subscription_and_the_access() {
     assert_eq!(stripe.calls("DELETE", "subscriptions/sub_1").len(), 1);
     let account = me(&app, &token).await;
     assert_eq!(account["plan"], "free");
-    assert_eq!(account["plan_source"], "refund");
     assert_eq!(account["access"]["allowed"], false);
 }
 
@@ -693,12 +692,248 @@ async fn refunding_an_old_purchase_does_not_touch_a_newer_one() {
     assert_eq!(me(&app, &token).await["plan"], "free");
 }
 
+/// Δύο σελίδες πληρωμής ανοιχτές μαζί, επιστροφή του «για πάντα»: έμενε «για πάντα» με την
+/// τιμή ενός μήνα.
+#[tokio::test]
+async fn a_refunded_lifetime_is_gone_even_with_a_newer_payment() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = new_account(&app, "two-tabs@example.com").await;
+    age_account(&state, &id, 60).await;
+    let kind = "checkout.session.completed";
+    stripe_event(&app, "e1", kind, lifetime_checkout(&id, "standard", 2999)).await;
+    stripe.set_subscription("sub_1", subscription(&id, "active", "paid", in_days(30)));
+    stripe_event(&app, "e2", kind, subscription_checkout(&id)).await;
+    stripe_event(&app, "e3", "invoice.paid", paid_invoice("in_1", "pi_1")).await;
+    assert_eq!(me(&app, &token).await["access"]["level"], "lifetime");
+    assert_eq!(
+        stripe.calls("DELETE", "subscriptions/sub_1").len(),
+        1,
+        "δεν χρεώνεται ξανά"
+    );
+
+    stripe_event(
+        &app,
+        "e4",
+        "charge.refunded",
+        refund("pi_standard", 2999, 2999),
+    )
+    .await;
+    let access = me(&app, &token).await["access"].clone();
+    assert_eq!(access["level"], "pro", "μένει ο μήνας που πλήρωσε");
+    assert!(unix(&access["until"]) <= in_days(30));
+    stripe_event(&app, "e5", "charge.refunded", refund("pi_1", 299, 299)).await;
+    assert_eq!(me(&app, &token).await["access"]["allowed"], false);
+}
+
+#[tokio::test]
+async fn a_refund_takes_back_what_it_paid_for_and_leaves_the_gift() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (admin, _) = new_account(&app, "admin@example.com").await;
+    let (token, id) = subscriber(&app, &state, &stripe).await;
+    let mut ending = subscription(&id, "active", "paid", in_days(30));
+    ending["cancel_at_period_end"] = json!(true);
+    stripe.set_subscription("sub_1", ending);
+    stripe_event(
+        &app,
+        "e1",
+        "customer.subscription.updated",
+        json!({ "id": "sub_1" }),
+    )
+    .await;
+    let code = new_code(
+        &app,
+        &admin,
+        json!({ "offer": { "kind": "days", "days": 5 } }),
+    )
+    .await;
+    assert_eq!(redeem(&app, &token, &code).await.0, StatusCode::OK);
+    let until = unix(&me(&app, &token).await["access"]["until"]);
+    assert!((until - in_days(35)).abs() < DAY);
+
+    stripe_event(&app, "e2", "charge.refunded", refund("pi_1", 299, 299)).await;
+    let account = me(&app, &token).await;
+    assert_eq!(account["access"]["gift"], true);
+    assert_eq!(account["plan_source"], "admin");
+}
+
+#[tokio::test]
+async fn returning_the_lifetime_gives_back_the_year_that_was_paid() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = subscriber(&app, &state, &stripe).await;
+    let kind = "checkout.session.completed";
+    stripe_event(&app, "e1", kind, lifetime_checkout(&id, "founding", 1499)).await;
+    assert_eq!(me(&app, &token).await["access"]["level"], "lifetime");
+    stripe_event(
+        &app,
+        "e2",
+        "charge.refunded",
+        refund("pi_founding", 1499, 1499),
+    )
+    .await;
+    let access = me(&app, &token).await["access"].clone();
+    assert_eq!(access["level"], "pro");
+    assert!((unix(&access["until"]) - in_days(30)).abs() < DAY);
+}
+
+#[tokio::test]
+async fn a_refund_that_arrives_before_its_purchase_still_counts() {
+    let (app, state, _stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = new_account(&app, "backwards@example.com").await;
+    age_account(&state, &id, 60).await;
+    stripe_event(
+        &app,
+        "e1",
+        "charge.refunded",
+        refund("pi_founding", 1499, 1499),
+    )
+    .await;
+    let kind = "checkout.session.completed";
+    stripe_event(&app, "e2", kind, lifetime_checkout(&id, "founding", 1499)).await;
+    assert_eq!(me(&app, &token).await["access"]["allowed"], false);
+    let (_, config) = call(&app, "GET", "/api/billing/config", None, None).await;
+    assert_eq!(config["plans"][2]["remaining"], 250);
+}
+
+#[tokio::test]
+async fn refunding_an_old_month_leaves_the_running_subscription_alone() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (token, _) = subscriber(&app, &state, &stripe).await;
+    stripe_event(&app, "e1", "invoice.paid", paid_invoice("in_2", "pi_2")).await;
+    stripe_event(&app, "e2", "charge.refunded", refund("pi_1", 299, 299)).await;
+    assert!(stripe.calls("DELETE", "subscriptions/sub_1").is_empty());
+    assert_eq!(me(&app, &token).await["access"]["level"], "pro");
+}
+
+/// Ο υπολογιστής ήταν κλειστός και το Stripe σταμάτησε να ξαναπροσπαθεί.
+#[tokio::test]
+async fn a_payment_whose_webhook_never_came_is_found_anyway() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = new_account(&app, "unlucky@example.com").await;
+    age_account(&state, &id, 60).await;
+    stripe.set_subscription("sub_1", subscription(&id, "active", "paid", in_days(30)));
+    let kind = "checkout.session.completed";
+    stripe.missed_event("evt_a", kind, subscription_checkout(&id));
+    stripe.missed_event("evt_b", "invoice.paid", paid_invoice("in_1", "pi_1"));
+    assert_eq!(me(&app, &token).await["access"]["allowed"], false);
+
+    // Πατά ξανά «πληρωμή»: δεν ανοίγει δεύτερη χρέωση, ανοίγει η εφαρμογή.
+    let (status, body) = checkout(&app, &token, "monthly").await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::CONFLICT, &json!("subscription_exists"))
+    );
+    assert_eq!(me(&app, &token).await["access"]["level"], "pro");
+
+    // Το webhook που φτάνει αργά δεν μετρά δεύτερη φορά.
+    stripe_event(&app, "evt_b", "invoice.paid", paid_invoice("in_1", "pi_1")).await;
+    let paid: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM billing_events")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(paid, 1);
+
+    // Ανανέωση που δεν μάθαμε: τη ρωτάμε μόλις περάσει η ημερομηνία.
+    let late = format_iso(now() - time::Duration::days(4));
+    for change in [
+        "UPDATE billing_subscriptions SET current_period_end = ?, paid_through = current_period_end",
+        "UPDATE accounts SET plan_expires_at = ?",
+    ] {
+        sqlx::query(change).bind(&late).execute(&state.pool).await.unwrap();
+    }
+    assert_eq!(me(&app, &token).await["access"]["allowed"], false);
+    anabasis_api::billing::refresh_overdue(&state)
+        .await
+        .unwrap();
+    assert_eq!(me(&app, &token).await["access"]["level"], "pro");
+}
+
+#[tokio::test]
+async fn deleting_an_account_stops_even_a_subscription_we_never_heard_of() {
+    let (app, _state, stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = new_account(&app, "leaving@example.com").await;
+    stripe.set_subscription("sub_1", subscription(&id, "active", "paid", in_days(30)));
+    stripe.missed_event(
+        "evt_a",
+        "checkout.session.completed",
+        subscription_checkout(&id),
+    );
+    let body = json!({ "confirm_email": "leaving@example.com", "proof": { "password": PASSWORD } });
+    let uri = "/api/auth/delete_account";
+    assert_eq!(
+        call(&app, "POST", uri, Some(&token), Some(body)).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(stripe.calls("DELETE", "subscriptions/sub_1").len(), 1);
+}
+
+#[tokio::test]
+async fn nobody_pays_two_subscriptions_or_one_without_an_account() {
+    let (app, mut state, stripe, _dir) = test_app_with_billing().await;
+    state.email = Some(email_config());
+    state.outbox = Some(Default::default());
+    let mailing = router(state.clone());
+    let (token, id) = subscriber(&app, &state, &stripe).await;
+    let mut yearly = subscription(&id, "active", "paid", in_days(365));
+    yearly["items"]["data"][0]["price"] = json!({ "id": "price_yearly" });
+    stripe.set_subscription("sub_2", yearly);
+    let updated = "customer.subscription.updated";
+    stripe_event(&mailing, "e1", updated, json!({ "id": "sub_2" })).await;
+    assert_eq!(
+        stripe.calls("DELETE", "subscriptions/sub_1").len(),
+        1,
+        "μένει η μεγαλύτερη"
+    );
+    assert!(stripe.calls("DELETE", "subscriptions/sub_2").is_empty());
+    assert_eq!(me(&app, &token).await["subscription"]["plan"], "yearly");
+    let mail = sent_mail(&state).pop().unwrap();
+    assert_eq!(mail.to, "admin@example.com");
+    assert!(mail.text.contains("sub_1"));
+
+    let orphan = subscription("a-deleted-account", "active", "paid", in_days(30));
+    stripe.set_subscription("sub_3", orphan);
+    stripe_event(&mailing, "e2", updated, json!({ "id": "sub_3" })).await;
+    assert_eq!(stripe.calls("DELETE", "subscriptions/sub_3").len(), 1);
+    assert!(sent_mail(&state).pop().unwrap().text.contains("sub_3"));
+}
+
+/// Κάτι άλλο που πουλιέται από τον ίδιο λογαριασμό Stripe δεν ανοίγει το Anabasis.
+#[tokio::test]
+async fn a_subscription_to_something_else_gives_nothing() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (token, id) = new_account(&app, "clever@example.com").await;
+    age_account(&state, &id, 60).await;
+    let mut other = subscription(&id, "active", "paid", in_days(30));
+    other["metadata"] = json!({});
+    other["items"]["data"][0]["price"] = json!({ "id": "price_newsletter" });
+    stripe.set_subscription("sub_1", other);
+    let kind = "checkout.session.completed";
+    stripe_event(&app, "e1", kind, subscription_checkout(&id)).await;
+    assert_eq!(me(&app, &token).await["access"]["allowed"], false);
+}
+
+#[tokio::test]
+async fn a_payment_page_closes_after_half_an_hour() {
+    let (app, _state, stripe, _dir) = test_app_with_billing().await;
+    let (token, _) = new_account(&app, "slow@example.com").await;
+    checkout(&app, &token, "founding").await;
+    let session = stripe
+        .calls("POST", "checkout/sessions")
+        .pop()
+        .unwrap()
+        .params;
+    let left = session["expires_at"].parse::<i64>().unwrap() - now().unix_timestamp();
+    assert!((30 * 60..=33 * 60).contains(&left), "{left}");
+}
+
 #[tokio::test]
 async fn deleting_an_account_first_stops_the_charges() {
     let (app, state, stripe, _dir) = test_app_with_billing().await;
     let (token, _) = subscriber(&app, &state, &stripe).await;
     let uri = "/api/auth/delete_account";
-    let confirm = || Some(json!({ "confirm_email": "subscriber@example.com" }));
+    let confirm = || {
+        let proof = json!({ "password": PASSWORD });
+        Some(json!({ "confirm_email": "subscriber@example.com", "proof": proof }))
+    };
 
     stripe.set_down(true);
     let (status, body) = call(&app, "POST", uri, Some(&token), confirm()).await;

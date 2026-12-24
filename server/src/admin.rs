@@ -7,72 +7,61 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use time::Duration as TimeDuration;
 
-use crate::access::{is_lifetime, plan_is_active, Access};
+use crate::access::Cover;
 use crate::app::AppState;
-use crate::auth::{find_account, AdminUser};
+use crate::auth::{find_account, AccountView, AdminUser};
 use crate::billing;
-use crate::codes::end_of_day;
+use crate::codes::{end_of_day, set_gift};
+use crate::email_code::change_email;
 use crate::error::AppError;
 use crate::json::AppJson;
-use crate::util::{format_iso, now, parse_iso};
+use crate::mail::parse_email;
+use crate::util::{now, now_iso};
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct AdminUserRow {
     id: String,
-    email: String,
-    role: String,
     disabled: bool,
-    created_at: String,
-    last_sync_at: Option<String>,
     row_count: i64,
     /// Ενεργά (μη ληγμένα) sessions = πόσες συσκευές είναι συνδεδεμένες τώρα.
     sessions: i64,
-    auth_provider: Option<String>,
-    password_set: bool,
-    plan: String,
-    plan_expires_at: Option<String>,
-    plan_source: Option<String>,
-    plan_active: bool,
 }
 
+/// Ό,τι βλέπει και ο ίδιος ο χρήστης (`/me`), ώστε ο διαχειριστής να μη βλέπει ποτέ κάτι
+/// άλλο, μαζί με όσα αφορούν μόνο τη διαχείριση.
 #[derive(Serialize)]
 pub struct AdminUserView {
     #[serde(flatten)]
-    account: AdminUserRow,
-    access: Access,
+    account: AccountView,
+    disabled: bool,
+    row_count: i64,
+    sessions: i64,
 }
 
 pub async fn list_users(
     State(state): State<AppState>,
     _admin: AdminUser,
 ) -> Result<impl IntoResponse, AppError> {
-    // Τα timestamps είναι RFC3339 UTC με κλάσματα δευτερολέπτου και στις δύο
-    // πλευρές (util::iso_in / util::now_iso), οπότε η λεξικογραφική σύγκριση
-    // ταυτίζεται με τη χρονική. Είναι μετρητής οθόνης, όχι auth απόφαση — η
-    // πραγματική λήξη ελέγχεται με parse_iso στο auth.rs.
     let rows = sqlx::query_as::<_, AdminUserRow>(
-        "SELECT a.id, a.email, a.role, a.disabled, a.created_at, a.last_sync_at,
+        "SELECT a.id, a.disabled,
                 (SELECT COUNT(*) FROM sync_rows sr WHERE sr.account_id = a.id) AS row_count,
                 (SELECT COUNT(*) FROM sessions s
-                  WHERE s.account_id = a.id AND s.expires_at > ?1) AS sessions,
-                a.auth_provider, a.password_set, a.plan, a.plan_expires_at, a.plan_source,
-                CASE WHEN a.plan = 'pro'
-                      AND (a.plan_expires_at IS NULL OR a.plan_expires_at > ?1)
-                     THEN 1 ELSE 0 END AS plan_active
+                  WHERE s.account_id = a.id AND s.expires_at > ?1) AS sessions
          FROM accounts a ORDER BY a.created_at",
     )
-    .bind(crate::util::now_iso())
+    .bind(now_iso())
     .fetch_all(&state.pool)
     .await?;
 
-    // Η πρόσβαση βγαίνει από εκεί που τη διαβάζει και ο ίδιος ο χρήστης (`/me`), ώστε ο
-    // διαχειριστής να μη βλέπει ποτέ κάτι άλλο. Όποιος σβήστηκε στο μεταξύ απλώς λείπει.
     let mut users = Vec::with_capacity(rows.len());
-    for account in rows {
-        if let Some(view) = find_account(&state, &account.id).await? {
+    for row in rows {
+        // Όποιος σβήστηκε στο μεταξύ απλώς λείπει.
+        if let Some(account) = find_account(&state, &row.id).await? {
             users.push(AdminUserView {
                 account,
-                access: view.access,
+                disabled: row.disabled,
+                row_count: row.row_count,
+                sessions: row.sessions,
             });
         }
     }
@@ -219,15 +208,11 @@ pub async fn reset_password(
 
     // Νέος κωδικός = ακύρωσε ΟΛΑ τα ενεργά sessions του χρήστη (αλλιώς ένας
     // κλεμμένος token θα επιβίωνε του reset) και καθάρισε τυχόν lockout.
-    sqlx::query(
-        "UPDATE accounts SET password_hash = ?, password_set = 1, failed_logins = 0,
-                locked_until = NULL
-         WHERE id = ?",
-    )
-    .bind(&temp_hash)
-    .bind(&id)
-    .execute(&state.pool)
-    .await?;
+    sqlx::query("UPDATE accounts SET password_hash = ?, password_set = 1 WHERE id = ?")
+        .bind(&temp_hash)
+        .bind(&id)
+        .execute(&state.pool)
+        .await?;
     sqlx::query("DELETE FROM sessions WHERE account_id = ?")
         .bind(&id)
         .execute(&state.pool)
@@ -249,55 +234,45 @@ pub struct PlanRequest {
 }
 
 /// POST /api/admin/users/{id}/plan — δωρεάν πρόσβαση: δίνεται, αλλάζει ημερομηνία ή
-/// τελειώνει. Ό,τι έχει πληρωθεί δεν κόβεται από εδώ, μόνο με επιστροφή χρημάτων.
+/// τελειώνει. Ό,τι έχει πληρωθεί μένει όπως είναι· εκείνο κλείνει με επιστροφή χρημάτων.
 pub async fn set_plan(
     State(state): State<AppState>,
     _admin: AdminUser,
     Path(id): Path<String>,
     AppJson(body): AppJson<PlanRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    let (plan, current, source): (String, Option<String>, Option<String>) =
-        sqlx::query_as("SELECT plan, plan_expires_at, plan_source FROM accounts WHERE id = ?")
-            .bind(&id)
-            .fetch_optional(&state.pool)
-            .await?
-            .ok_or_else(AppError::not_found)?;
-    let lifetime = is_lifetime(&plan, current.as_deref());
-    let covered = current
-        .as_deref()
-        .and_then(parse_iso)
-        .filter(|until| plan == "pro" && *until > now());
-    let is_paid = source.as_deref() == Some("stripe") && (lifetime || covered.is_some());
-    let paid_plan = || {
-        AppError::conflict(
-            "paid_plan",
-            "Αυτός ο λογαριασμός έχει πληρώσει. Η πρόσβαση κλείνει με επιστροφή χρημάτων.",
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let (plan, expires_at, gift_open, gift_until): (String, Option<String>, bool, Option<String>) =
+        sqlx::query_as(
+            "SELECT plan, plan_expires_at, gift_open, gift_until FROM accounts WHERE id = ?",
         )
-    };
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let paid = Cover::paid(&plan, expires_at.as_deref());
+    let covered = paid.max(Cover::gift(gift_open, gift_until.as_deref()));
 
-    let (plan, expires_at) = match body.plan.as_str() {
-        "free" if is_paid => return Err(paid_plan()),
-        "free" => ("free", None),
-        "pro" if body.indefinite == Some(true) => ("pro", None),
-        "pro" => {
-            let until = match body.until.as_deref() {
-                Some(day) => end_of_day(day).filter(|end| *end > now()).ok_or_else(|| {
+    let gift = match body.plan.as_str() {
+        "free" => Cover::Nothing,
+        "pro" if body.indefinite == Some(true) => Cover::Forever,
+        "pro" => match body.until.as_deref() {
+            Some(day) => end_of_day(day)
+                .filter(|end| *end > now())
+                .map(Cover::Until)
+                .ok_or_else(|| {
                     AppError::bad_request(
                         "invalid_date",
                         "Η ημερομηνία πρέπει να είναι μελλοντική.",
                     )
                 })?,
-                None if lifetime => return Err(AppError::already_lifetime()),
-                None => {
-                    let days = body.days.unwrap_or(60).clamp(1, 3650);
-                    covered.unwrap_or_else(now) + TimeDuration::days(days)
-                }
-            };
-            if is_paid && (lifetime || covered.is_some_and(|covered| until < covered)) {
-                return Err(paid_plan());
+            None if covered == Cover::Forever => return Err(AppError::already_lifetime()),
+            None => {
+                let days = body.days.unwrap_or(60).clamp(1, 3650);
+                let from = covered.end().filter(|end| *end > now());
+                Cover::Until(from.unwrap_or_else(now) + TimeDuration::days(days))
             }
-            ("pro", Some(format_iso(until)))
-        }
+        },
         _ => {
             return Err(AppError::bad_request(
                 "invalid_plan",
@@ -305,24 +280,41 @@ pub async fn set_plan(
             ));
         }
     };
-    // Όταν τελειώνει το δώρο, τελειώνουν και οι μέρες που είχαν μπει πάνω στη δοκιμή.
-    sqlx::query(
-        "UPDATE accounts SET plan = ?1, plan_expires_at = ?2, plan_source = 'admin',
-                trial_notice_at = NULL,
-                bonus_days = CASE WHEN ?1 = 'free' THEN 0 ELSE bonus_days END
-         WHERE id = ?3",
-    )
-    .bind(plan)
-    .bind(&expires_at)
-    .bind(&id)
-    .execute(&state.pool)
-    .await?;
+    set_gift(&mut tx, &id, gift).await?;
+    if gift == Cover::Nothing {
+        // Τελειώνουν και οι μέρες δώρου που είχαν μπει πάνω στη δοκιμή.
+        sqlx::query("UPDATE accounts SET bonus_days = 0 WHERE id = ?")
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    if gift == Cover::Forever {
+        // Αλλιώς θα συνέχιζε να πληρώνει κάθε μήνα κάτι που του χαρίστηκε.
+        billing::cancel_all_subscriptions(&state, &id).await?;
+    }
+    let account = find_account(&state, &id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    Ok(Json(serde_json::json!({ "access": account.access })))
+}
 
-    Ok(Json(serde_json::json!({
-        "plan": plan,
-        "plan_active": plan_is_active(plan, expires_at.as_deref()),
-        "plan_expires_at": expires_at,
-    })))
+#[derive(Deserialize)]
+pub struct EmailRequest {
+    email: String,
+}
+
+/// POST /api/admin/users/{id}/email — για όποιον έχασε το παλιό του email και το απέδειξε
+/// στον διαχειριστή. Ο ίδιος δεν μπορεί, γιατί η αλλαγή ζητά κωδικό από εκεί.
+pub async fn set_email(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<String>,
+    AppJson(body): AppJson<EmailRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let email = parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
+    change_email(&state, &id, &email, None).await?;
+    Ok(Json(serde_json::json!({ "email": email })))
 }
 
 #[derive(Serialize)]
@@ -498,7 +490,7 @@ pub async fn review_report(
         ));
     }
 
-    let at = crate::util::now_iso();
+    let at = now_iso();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let report: Option<(String, String)> = sqlx::query_as(
         "UPDATE reports SET status = ?, reviewed_at = ?, reviewer_id = ? WHERE id = ?
@@ -545,14 +537,15 @@ pub async fn stats(
     .fetch_one(&state.pool)
     .await?;
     let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE expires_at > ?")
-        .bind(crate::util::now_iso())
+        .bind(now_iso())
         .fetch_one(&state.pool)
         .await?;
     let pro_accounts: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM accounts
-         WHERE plan = 'pro' AND (plan_expires_at IS NULL OR plan_expires_at > ?)",
+         WHERE (plan = 'pro' AND (plan_expires_at IS NULL OR plan_expires_at > ?1))
+            OR gift_open = 1 OR gift_until > ?1",
     )
-    .bind(crate::util::now_iso())
+    .bind(now_iso())
     .fetch_one(&state.pool)
     .await?;
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sync_rows")

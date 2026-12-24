@@ -9,7 +9,7 @@ use time::{Duration, OffsetDateTime};
 use crate::app::AppState;
 use crate::auth::{load_account, AuthUser};
 use crate::error::AppError;
-use crate::util::{format_iso, now, parse_iso};
+use crate::util::{format_iso, parse_iso};
 
 const DEFAULT_TRIAL_DAYS: i64 = 14;
 
@@ -32,12 +32,11 @@ pub enum PlansFrom {
 }
 
 impl PlansFrom {
-    fn parse(raw: &str) -> Self {
-        match raw.trim() {
-            "" => Self::Always,
-            // Ό,τι δεν διαβάζεται ως ημερομηνία μένει κλειστό: ένα τυπογραφικό δεν
-            // πρέπει να ανοίγει τις πληρωμές.
-            text => parse_iso(&format!("{text}T00:00:00Z")).map_or(Self::Later, Self::Date),
+    fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "always" => Some(Self::Always),
+            "later" => Some(Self::Later),
+            date => parse_iso(&format!("{date}T00:00:00Z")).map(Self::Date),
         }
     }
 
@@ -68,8 +67,13 @@ pub struct AccessPolicy {
 }
 
 impl AccessPolicy {
-    /// Χωρίς ρητή ρύθμιση, συνδρομή απαιτείται όπου υπάρχει τρόπος να αγοραστεί.
-    pub fn resolve(get: impl Fn(&str) -> Option<String>, billing_enabled: bool) -> Self {
+    /// Χωρίς ρητή ρύθμιση, συνδρομή απαιτείται όπου υπάρχει τρόπος να αγοραστεί. Τότε όμως η
+    /// μέρα που ανοίγουν γράφεται πάντα: με ένα τυπογραφικό η εφαρμογή έμενε για πάντα
+    /// δωρεάν, και χωρίς τη ρύθμιση κλείδωναν μονομιάς όλοι οι παλιοί λογαριασμοί.
+    pub fn resolve(
+        get: impl Fn(&str) -> Option<String>,
+        billing_enabled: bool,
+    ) -> Result<Self, String> {
         let pick = |key: &str| get(key).map(|v| v.trim().to_ascii_lowercase());
         let require_plan = match pick("ANABASIS_REQUIRE_PLAN").as_deref() {
             Some("1" | "true" | "yes") => true,
@@ -80,22 +84,64 @@ impl AccessPolicy {
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(DEFAULT_TRIAL_DAYS)
             .clamp(0, 365);
-        Self {
+        let plans_from = match get("ANABASIS_PLANS_FROM") {
+            None if !require_plan => PlansFrom::Always,
+            raw => PlansFrom::parse(&raw.unwrap_or_default())
+                .ok_or("ANABASIS_PLANS_FROM: γράψε ημερομηνία (2027-02-01), «later» ή «always»")?,
+        };
+        Ok(Self {
             require_plan,
             trial_days,
-            plans_from: PlansFrom::parse(&get("ANABASIS_PLANS_FROM").unwrap_or_default()),
-        }
+            plans_from,
+        })
     }
 
     /// `bonus_days`: δωρεάν μέρες από κωδικό που χρησιμοποιήθηκε πριν ανοίξουν οι συνδρομές.
-    pub fn trial_end(&self, created_at: &str, bonus_days: i64) -> Option<OffsetDateTime> {
+    pub fn trial_end(&self, trial_from: &str, bonus_days: i64) -> Option<OffsetDateTime> {
         let days = self.trial_days + bonus_days;
-        let created = parse_iso(created_at).filter(|_| days > 0)?;
+        let from = parse_iso(trial_from).filter(|_| days > 0)?;
         let start = match self.plans_from {
-            PlansFrom::Date(date) => created.max(date),
-            _ => created,
+            PlansFrom::Date(date) => from.max(date),
+            _ => from,
         };
         Some(start + Duration::days(days))
+    }
+}
+
+/// Ως πότε φτάνει κάτι που πληρώθηκε ή χαρίστηκε. Η σειρά των τιμών είναι και η σύγκρισή τους.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Cover {
+    Nothing,
+    Until(OffsetDateTime),
+    Forever,
+}
+
+impl Cover {
+    /// Από τα `plan` και `plan_expires_at`: `pro` χωρίς ημερομηνία = για πάντα.
+    pub fn paid(plan: &str, expires_at: Option<&str>) -> Self {
+        match expires_at {
+            _ if plan != "pro" => Self::Nothing,
+            None => Self::Forever,
+            Some(raw) => parse_iso(raw).map_or(Self::Nothing, Self::Until),
+        }
+    }
+
+    pub fn gift(open: bool, until: Option<&str>) -> Self {
+        if open {
+            return Self::Forever;
+        }
+        until.and_then(parse_iso).map_or(Self::Nothing, Self::Until)
+    }
+
+    pub fn end(self) -> Option<OffsetDateTime> {
+        match self {
+            Self::Until(end) => Some(end),
+            _ => None,
+        }
+    }
+
+    pub fn is_live(self, now: OffsetDateTime) -> bool {
+        self == Self::Forever || self.end().is_some_and(|end| end > now)
     }
 }
 
@@ -116,6 +162,8 @@ pub struct Access {
     pub level: AccessLevel,
     /// Πότε τελειώνει (ή τελείωσε)· `None` = δεν τελειώνει.
     pub until: Option<String>,
+    /// Την έδωσε ο διαχειριστής, δεν πληρώθηκε.
+    pub gift: bool,
     #[serde(skip)]
     accepts_uploads: bool,
 }
@@ -126,6 +174,7 @@ impl Access {
             allowed: true,
             level,
             until: until.map(format_iso),
+            gift: false,
             accepts_uploads: true,
         }
     }
@@ -137,10 +186,11 @@ impl Access {
 
 pub struct AccessFacts<'a> {
     pub is_admin: bool,
-    pub created_at: &'a str,
+    /// Αρχή της δοκιμής: η εγγραφή, ή νωρίτερα αν ο ίδιος άνθρωπος είχε ξανάρθει.
+    pub trial_from: &'a str,
     pub bonus_days: i64,
-    pub plan: &'a str,
-    pub plan_expires_at: Option<&'a str>,
+    pub paid: Cover,
+    pub gift: Cover,
     /// Ενεργή συνδρομή που θα ξαναχρεωθεί.
     pub renews: bool,
 }
@@ -150,40 +200,43 @@ pub fn evaluate(policy: &AccessPolicy, facts: &AccessFacts, now: OffsetDateTime)
         return Access::granted(AccessLevel::Admin, None);
     }
 
-    let mut ended: Option<OffsetDateTime> = None;
-    if facts.plan == "pro" {
-        match facts.plan_expires_at {
-            None => return Access::granted(AccessLevel::Lifetime, None),
-            Some(raw) => {
-                let grace = if facts.renews {
-                    RENEWAL_GRACE
-                } else {
-                    Duration::ZERO
-                };
-                let until = parse_iso(raw);
-                if until.is_some_and(|until| until + grace > now) {
-                    return Access::granted(AccessLevel::Pro, until);
-                }
-                ended = until;
-            }
-        }
+    let grace = if facts.renews {
+        RENEWAL_GRACE
+    } else {
+        Duration::ZERO
+    };
+    let paid = facts.paid.is_live(now) || facts.paid.end().is_some_and(|end| end + grace > now);
+    let longest = match (paid, facts.gift.is_live(now)) {
+        (true, true) => facts.paid.max(facts.gift),
+        (true, false) => facts.paid,
+        (false, true) => facts.gift,
+        (false, false) => Cover::Nothing,
+    };
+    if longest != Cover::Nothing {
+        let level = match longest {
+            Cover::Forever => AccessLevel::Lifetime,
+            _ => AccessLevel::Pro,
+        };
+        return Access {
+            gift: !paid || facts.gift > facts.paid,
+            ..Access::granted(level, longest.end())
+        };
     }
 
     if !policy.require_plan || !policy.plans_from.has_come(now) {
         return Access::granted(AccessLevel::Open, None);
     }
 
-    if let Some(until) = policy.trial_end(facts.created_at, facts.bonus_days) {
-        if until > now {
-            return Access::granted(AccessLevel::Trial, Some(until));
-        }
-        ended = ended.max(Some(until));
+    let trial = policy.trial_end(facts.trial_from, facts.bonus_days);
+    if let Some(until) = trial.filter(|until| *until > now) {
+        return Access::granted(AccessLevel::Trial, Some(until));
     }
-
+    let ended = trial.max(facts.paid.end()).max(facts.gift.end());
     Access {
         allowed: false,
         level: AccessLevel::Expired,
         until: ended.map(format_iso),
+        gift: false,
         accepts_uploads: ended.is_some_and(|ended| ended + UPLOAD_GRACE > now),
     }
 }
@@ -220,20 +273,6 @@ pub async fn require_uploads(state: &AppState, account_id: &str) -> Result<(), A
     }
 }
 
-/// `pro` χωρίς ημερομηνία = για πάντα.
-pub fn is_lifetime(plan: &str, expires_at: Option<&str>) -> bool {
-    plan == "pro" && expires_at.is_none()
-}
-
-/// Πληρωμένο ή χαρισμένο Pro που ισχύει τώρα (χωρίς δοκιμή και χωρίς περιθώρια).
-pub fn plan_is_active(plan: &str, expires_at: Option<&str>) -> bool {
-    is_lifetime(plan, expires_at)
-        || (plan == "pro"
-            && expires_at
-                .and_then(parse_iso)
-                .is_some_and(|until| until > now()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,13 +287,17 @@ mod tests {
         parse_iso(raw).unwrap()
     }
 
+    fn until(raw: &str) -> Cover {
+        Cover::Until(at(raw))
+    }
+
     fn free<'a>() -> AccessFacts<'a> {
         AccessFacts {
             is_admin: false,
-            created_at: "2026-01-01T00:00:00Z",
+            trial_from: "2026-01-01T00:00:00Z",
             bonus_days: 0,
-            plan: "free",
-            plan_expires_at: None,
+            paid: Cover::Nothing,
+            gift: Cover::Nothing,
             renews: false,
         }
     }
@@ -306,8 +349,7 @@ mod tests {
     #[test]
     fn renewing_subscription_survives_the_gap_until_the_invoice_is_paid() {
         let facts = AccessFacts {
-            plan: "pro",
-            plan_expires_at: Some("2026-03-01T00:00:00Z"),
+            paid: until("2026-03-01T00:00:00Z"),
             renews: true,
             ..free()
         };
@@ -331,37 +373,116 @@ mod tests {
         };
         assert_eq!(evaluate(&POLICY, &admin, late).level, AccessLevel::Admin);
         let lifetime = AccessFacts {
-            plan: "pro",
+            paid: Cover::Forever,
             ..free()
         };
-        assert_eq!(
-            evaluate(&POLICY, &lifetime, late).level,
-            AccessLevel::Lifetime
-        );
+        let access = evaluate(&POLICY, &lifetime, late);
+        assert_eq!((access.level, access.gift), (AccessLevel::Lifetime, false));
+    }
+
+    #[test]
+    fn the_longer_of_paid_and_gift_counts_and_says_which_it_is() {
+        let march = at("2026-03-01T00:00:00Z");
+        for (paid, gift, end, is_gift) in [
+            (
+                until("2026-04-01T00:00:00Z"),
+                until("2026-06-01T00:00:00Z"),
+                Some("2026-06-01T00:00:00Z"),
+                true,
+            ),
+            (
+                until("2026-06-01T00:00:00Z"),
+                until("2026-04-01T00:00:00Z"),
+                Some("2026-06-01T00:00:00Z"),
+                false,
+            ),
+            (
+                until("2026-02-01T00:00:00Z"),
+                until("2026-04-01T00:00:00Z"),
+                Some("2026-04-01T00:00:00Z"),
+                true,
+            ),
+            (until("2026-04-01T00:00:00Z"), Cover::Forever, None, true),
+            (Cover::Forever, Cover::Forever, None, false),
+        ] {
+            let access = evaluate(
+                &POLICY,
+                &AccessFacts {
+                    paid,
+                    gift,
+                    ..free()
+                },
+                march,
+            );
+            assert!(access.allowed);
+            assert_eq!(access.until.as_deref(), end, "{paid:?} {gift:?}");
+            assert_eq!(access.gift, is_gift, "{paid:?} {gift:?}");
+        }
+        let over = AccessFacts {
+            paid: until("2026-02-01T00:00:00Z"),
+            gift: until("2026-02-28T00:00:00Z"),
+            ..free()
+        };
+        let access = evaluate(&POLICY, &over, march);
+        assert_eq!(access.level, AccessLevel::Expired);
+        assert_eq!(access.until.as_deref(), Some("2026-02-28T00:00:00Z"));
     }
 
     #[test]
     fn unreadable_expiry_is_not_a_lifetime_plan() {
-        assert!(!plan_is_active("pro", Some("soon")));
-        assert!(plan_is_active("pro", None));
-        let facts = AccessFacts {
-            plan: "pro",
-            plan_expires_at: Some("soon"),
-            ..free()
+        assert_eq!(Cover::paid("pro", Some("soon")), Cover::Nothing);
+        assert_eq!(Cover::paid("pro", None), Cover::Forever);
+        assert_eq!(Cover::paid("free", None), Cover::Nothing);
+        assert_eq!(Cover::gift(false, Some("soon")), Cover::Nothing);
+    }
+
+    #[test]
+    fn a_missing_or_mistyped_opening_date_stops_the_start() {
+        let resolve = |date: Option<&str>, billing: bool| {
+            let date = date.map(str::to_string);
+            AccessPolicy::resolve(
+                |key| {
+                    (key == "ANABASIS_PLANS_FROM")
+                        .then(|| date.clone())
+                        .flatten()
+                },
+                billing,
+            )
         };
-        assert!(!evaluate(&POLICY, &facts, at("2026-06-01T00:00:00Z")).allowed);
+        for wrong in [
+            None,
+            Some(""),
+            Some("2027-2-1"),
+            Some("1/2/2027"),
+            Some("2027-13-45"),
+        ] {
+            assert!(resolve(wrong, true).is_err(), "{wrong:?}");
+        }
+        assert_eq!(
+            resolve(Some(" Later "), true).unwrap().plans_from,
+            PlansFrom::Later
+        );
+        assert_eq!(
+            resolve(Some("always"), true).unwrap().plans_from,
+            PlansFrom::Always
+        );
+        assert!(
+            !resolve(None, false).unwrap().require_plan,
+            "server χωρίς πληρωμές"
+        );
     }
 
     #[test]
     fn policy_follows_billing_unless_told_otherwise() {
-        assert!(AccessPolicy::resolve(|_| None, true).require_plan);
-        assert!(!AccessPolicy::resolve(|_| None, false).require_plan);
+        let opened = |key: &str| (key == "ANABASIS_PLANS_FROM").then(|| "always".to_string());
+        assert!(AccessPolicy::resolve(opened, true).unwrap().require_plan);
+        assert!(!AccessPolicy::resolve(opened, false).unwrap().require_plan);
         let env = |key: &str| match key {
             "ANABASIS_REQUIRE_PLAN" => Some("0".to_string()),
             "ANABASIS_TRIAL_DAYS" => Some("30".to_string()),
             _ => None,
         };
-        let policy = AccessPolicy::resolve(env, true);
+        let policy = AccessPolicy::resolve(env, true).unwrap();
         assert!(!policy.require_plan);
         assert_eq!(policy.trial_days, 30);
     }
@@ -369,7 +490,7 @@ mod tests {
     #[test]
     fn before_plans_start_everyone_is_in_and_the_trial_counts_from_that_day() {
         let policy = |raw: &str| AccessPolicy {
-            plans_from: PlansFrom::parse(raw),
+            plans_from: PlansFrom::parse(raw).unwrap(),
             ..POLICY
         };
         let level = |policy: &AccessPolicy, at_: &str| evaluate(policy, &free(), at(at_));
@@ -385,16 +506,14 @@ mod tests {
         assert!(!level(&dated, "2026-06-15T00:00:00Z").allowed);
 
         let late_signup = AccessFacts {
-            created_at: "2026-07-01T00:00:00Z",
+            trial_from: "2026-07-01T00:00:00Z",
             ..free()
         };
         let access = evaluate(&dated, &late_signup, at("2026-07-02T00:00:00Z"));
         assert_eq!(access.until.as_deref(), Some("2026-07-15T00:00:00Z"));
 
-        for closed in ["later", "2026-13-45", "1/2/2027"] {
-            let access = level(&policy(closed), "2099-01-01T00:00:00Z");
-            assert_eq!(access.level, AccessLevel::Open, "{closed}");
-        }
+        let access = level(&policy("later"), "2099-01-01T00:00:00Z");
+        assert_eq!(access.level, AccessLevel::Open);
     }
 
     #[test]

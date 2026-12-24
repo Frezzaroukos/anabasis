@@ -8,7 +8,7 @@ use time::Duration;
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::auth::AdminUser;
+use crate::auth::{AdminUser, AuthUser};
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::mail::{self, Lang};
@@ -60,11 +60,24 @@ pub struct Receipt {
 
 pub async fn submit(
     State(state): State<AppState>,
+    signed_in: Result<AuthUser, AppError>,
     AppJson(body): AppJson<WithdrawalRequest>,
 ) -> Result<Json<Receipt>, AppError> {
     let name = parse_name(&body.name)?;
     let email = mail::parse_email(&body.email).ok_or_else(AppError::invalid_email)?;
     let plan = body.plan.as_str();
+    // Η φόρμα μένει ανοιχτή χωρίς σύνδεση, όπως θέλει ο νόμος. Ο διαχειριστής βλέπει όμως
+    // αν τη δήλωση την έκανε ο κάτοχος ή κάποιος που απλώς ξέρει το email του.
+    let confirmed: bool = match signed_in {
+        Ok(user) => {
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ? AND email = ?)")
+                .bind(&user.account_id)
+                .bind(&email)
+                .fetch_one(&state.pool)
+                .await?
+        }
+        Err(_) => false,
+    };
 
     // Διπλό πάτημα ή νέα προσπάθεια μετά από σφάλμα δικτύου: ίδια δήλωση, όχι δεύτερη.
     let existing: Option<(String, String, Option<String>)> = sqlx::query_as(
@@ -98,14 +111,15 @@ pub async fn submit(
                 emailed: false,
             };
             sqlx::query(
-                "INSERT INTO withdrawals (id, name, email, plan, created_at)
-                 VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO withdrawals (id, name, email, plan, created_at, confirmed)
+                 VALUES (?, ?, ?, ?, ?, ?)",
             )
             .bind(&receipt.id)
             .bind(&receipt.name)
             .bind(&receipt.email)
             .bind(receipt.plan)
             .bind(&receipt.created_at)
+            .bind(confirmed)
             .execute(&state.pool)
             .await?;
             tracing::info!(id = %receipt.id, plan, "withdrawal statement received");
@@ -114,7 +128,7 @@ pub async fn submit(
     };
 
     if !receipt.emailed {
-        receipt.emailed = send_receipt(&state, &receipt, body.lang).await?;
+        receipt.emailed = send_receipt(&state, &receipt, confirmed, body.lang).await?;
     }
     Ok(Json(receipt))
 }
@@ -130,7 +144,12 @@ fn parse_name(raw: &str) -> Result<String, AppError> {
 }
 
 /// `false` όταν το email δεν μπορεί να φύγει: η δήλωση έχει ήδη γραφτεί και ισχύει.
-async fn send_receipt(state: &AppState, receipt: &Receipt, lang: Lang) -> Result<bool, AppError> {
+async fn send_receipt(
+    state: &AppState,
+    receipt: &Receipt,
+    confirmed: bool,
+    lang: Lang,
+) -> Result<bool, AppError> {
     let Some(cfg) = state.email.as_ref() else {
         return Ok(false);
     };
@@ -160,7 +179,12 @@ async fn send_receipt(state: &AppState, receipt: &Receipt, lang: Lang) -> Result
 
     if let Some(admin) = &state.admin_email {
         // Αν δεν φτάσει, η δήλωση φαίνεται ούτως ή άλλως στη σελίδα διαχείρισης.
-        let _ = mail::send(state, cfg, mail::withdrawal_notice(admin, receipt)).await;
+        let _ = mail::send(
+            state,
+            cfg,
+            mail::withdrawal_notice(admin, receipt, confirmed),
+        )
+        .await;
     }
     Ok(true)
 }
@@ -175,6 +199,8 @@ pub struct AdminWithdrawal {
     plan: String,
     created_at: String,
     done_at: Option<String>,
+    /// Την έκανε ο συνδεδεμένος κάτοχος του email.
+    confirmed: bool,
     /// Τελευταία πληρωμή του λογαριασμού με αυτό το email, για τον έλεγχο των 14 ημερών.
     last_payment_at: Option<String>,
 }
@@ -185,7 +211,7 @@ pub async fn list(
     _admin: AdminUser,
 ) -> Result<Json<Vec<AdminWithdrawal>>, AppError> {
     let rows = sqlx::query_as(
-        "SELECT w.id, w.name, w.email, w.plan, w.created_at, w.done_at,
+        "SELECT w.id, w.name, w.email, w.plan, w.created_at, w.done_at, w.confirmed,
                 (SELECT MAX(b.created_at) FROM billing_events b
                    JOIN accounts a ON a.id = b.account_id
                   WHERE a.email = w.email AND b.kind != 'refund') AS last_payment_at

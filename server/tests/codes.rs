@@ -99,7 +99,7 @@ async fn free_until_a_date_covers_that_whole_day() {
         json!(format!("{day}T20:59:59Z"))
     );
 
-    sqlx::query("UPDATE accounts SET plan_expires_at = ? WHERE id = ?")
+    sqlx::query("UPDATE accounts SET gift_until = ? WHERE id = ?")
         .bind(iso_days_ago(1))
         .bind(&user_id)
         .execute(&state.pool)
@@ -432,49 +432,35 @@ async fn a_revoked_discount_is_gone_but_given_access_stays() {
     assert!(stripe.calls("POST", "coupons").is_empty());
 }
 
-/// Ό,τι πλήρωσε κάποιος δεν κλείνει με ένα κουμπί.
+/// Τα δώρα δίνονται και παίρνονται πίσω χωρίς να αγγίζουν ό,τι έχει πληρωθεί.
 #[tokio::test]
-async fn the_admin_cannot_cut_what_was_paid() {
+async fn ending_a_gift_never_cuts_what_was_paid() {
     let (app, state, _stripe, _dir) = test_app_with_billing().await;
     let (admin, _) = new_account(&app, "admin@example.com").await;
     let (user, id) = invite(&app, &state, "payer").await;
-    let paid = |expires: Option<String>| {
-        sqlx::query("UPDATE accounts SET plan = 'pro', plan_source = 'stripe', plan_expires_at = ? WHERE id = ?")
-            .bind(expires)
-            .bind(id.clone())
-            .execute(&state.pool)
-    };
-    paid(None).await.unwrap();
-    for body in [
-        json!({ "plan": "free" }),
-        json!({ "plan": "pro", "until": in_days(5) }),
-    ] {
-        let (status, answer) = set_plan(&app, &admin, &id, body).await;
-        assert_eq!(
-            (status, &answer["error"]),
-            (StatusCode::CONFLICT, &json!("paid_plan"))
-        );
-    }
-    assert_eq!(me(&app, &user).await["access"]["level"], "lifetime");
-
     let ahead = format_iso(now() + time::Duration::days(20));
-    paid(Some(ahead)).await.unwrap();
-    let shorter = json!({ "plan": "pro", "until": in_days(5) });
-    assert_eq!(
-        set_plan(&app, &admin, &id, shorter).await.0,
-        StatusCode::CONFLICT
-    );
-    let longer = json!({ "plan": "pro", "until": in_days(50) });
-    assert_eq!(set_plan(&app, &admin, &id, longer).await.0, StatusCode::OK);
-
-    // Συνδρομή που έληξε δεν προστατεύει τίποτα.
-    paid(Some(iso_days_ago(5))).await.unwrap();
-    assert_eq!(
-        set_plan(&app, &admin, &id, json!({ "plan": "free" }))
-            .await
-            .0,
-        StatusCode::OK
-    );
+    sqlx::query("UPDATE accounts SET plan = 'pro', plan_source = 'stripe', plan_expires_at = ? WHERE id = ?")
+        .bind(&ahead)
+        .bind(&id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    for (body, until, gift) in [
+        (json!({ "plan": "pro", "until": in_days(5) }), 19, false),
+        (json!({ "plan": "pro", "until": in_days(50) }), 49, true),
+        (json!({ "plan": "free" }), 19, false),
+    ] {
+        assert_eq!(
+            set_plan(&app, &admin, &id, body.clone()).await.0,
+            StatusCode::OK
+        );
+        let access = me(&app, &user).await["access"].clone();
+        assert!(
+            (until..=until + 1).contains(&days_left(&access["until"])),
+            "{body}: {access}"
+        );
+        assert_eq!(access["gift"], gift, "{body}");
+    }
 }
 
 #[tokio::test]

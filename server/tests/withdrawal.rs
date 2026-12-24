@@ -26,12 +26,12 @@ async fn withdraw(app: &Router, body: Value) -> (StatusCode, Value) {
 
 /// Συνδεδεμένος διαχειριστής, με τον κωδικό που πήρε στο email του.
 async fn admin_token(app: &Router, state: &AppState) -> String {
-    post(app, "/api/auth/email/start", json!({ "email": ADMIN })).await;
+    let (_, asked) = post(app, "/api/auth/email/start", json!({ "email": ADMIN })).await;
     let code = last_code(state);
     let (_, body) = post(
         app,
         "/api/auth/email/verify",
-        json!({ "email": ADMIN, "code": code }),
+        json!({ "email": ADMIN, "code": code, "request_id": asked["request_id"] }),
     )
     .await;
     body["token"].as_str().expect("token").to_string()
@@ -157,4 +157,27 @@ async fn only_the_admin_sees_and_closes_statements() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Η φόρμα δέχεται και όποιον δεν συνδέθηκε, αλλά ο διαχειριστής ξέρει ποιον να ρωτήσει πρώτα.
+#[tokio::test]
+async fn the_admin_sees_who_confirmed_and_no_name_becomes_a_link() {
+    let (app, state, _dir) = app_with_admin().await;
+    let admin = admin_token(&app, &state).await;
+    let (status, _) = withdraw(
+        &app,
+        statement("Γ.Παπαδόπουλος evil.example", "victim@example.com"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mails = sent_mail(&state);
+    let to_owner = mails.last().unwrap();
+    assert!(to_owner.text.contains("μπορεί να την έστειλε άλλος"));
+    assert!(mails.iter().all(|mail| !mail.text.contains("evil.example")));
+
+    let own = Some(statement("Owner Name", ADMIN));
+    call(&app, "POST", "/api/billing/withdrawal", Some(&admin), own).await;
+    let (_, list) = call(&app, "GET", "/api/admin/withdrawals", Some(&admin), None).await;
+    assert_eq!(list[0]["confirmed"], false);
+    assert_eq!(list[1]["confirmed"], true);
 }

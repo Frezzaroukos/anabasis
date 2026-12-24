@@ -37,26 +37,37 @@ pub async fn connect(db_path: &Path) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
-/// Διαβάζει ή δημιουργεί το epoch της βάσης — INSERT OR IGNORE + SELECT ώστε
-/// δύο ταυτόχρονα starts να καταλήγουν πάντα στην ίδια τιμή.
-pub async fn get_or_create_epoch(pool: &SqlitePool) -> Result<String, sqlx::Error> {
-    let candidate = uuid::Uuid::new_v4().to_string();
-    sqlx::query("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)")
-        .bind(&candidate)
+/// Μια τυχαία τιμή που φτιάχνεται μία φορά ανά βάση — INSERT OR IGNORE + SELECT ώστε
+/// δύο ταυτόχρονα starts να καταλήγουν πάντα στην ίδια.
+pub async fn get_or_create(pool: &SqlitePool, key: &str) -> Result<String, sqlx::Error> {
+    sqlx::query("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)")
+        .bind(key)
+        .bind(uuid::Uuid::new_v4().to_string())
         .execute(pool)
         .await?;
-    let (epoch,): (String,) = sqlx::query_as("SELECT value FROM meta WHERE key = 'epoch'")
+    sqlx::query_scalar("SELECT value FROM meta WHERE key = ?")
+        .bind(key)
         .fetch_one(pool)
-        .await?;
-    Ok(epoch)
+        .await
 }
 
 /// Σβήνει ό,τι έχει λήξει. Τρέχει κάθε ώρα από το `main`· κανένα αίτημα δεν βασίζεται
 /// σε αυτό, γιατί όλα ελέγχουν μόνα τους τη λήξη.
 pub async fn forget_expired(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    // Οι κωδικοί μένουν μία μέρα: με αυτούς μετράμε το ημερήσιο όριο.
-    sqlx::query("DELETE FROM email_codes WHERE created_at < ?")
-        .bind(iso_in(-time::Duration::days(1)))
+    // Αυτά μένουν μία μέρα: με αυτά μετράμε τα ημερήσια όρια.
+    for daily in [
+        "DELETE FROM email_codes WHERE created_at < ?",
+        "DELETE FROM sent_mail WHERE created_at < ?",
+        "DELETE FROM login_failures WHERE last_at < ?",
+    ] {
+        sqlx::query(daily)
+            .bind(iso_in(-time::Duration::days(1)))
+            .execute(pool)
+            .await?;
+    }
+    // Το Stripe δεν ξαναστέλνει ούτε δείχνει γεγονότα πιο παλιά από 30 μέρες.
+    sqlx::query("DELETE FROM stripe_events WHERE handled_at < ?")
+        .bind(iso_in(-time::Duration::days(45)))
         .execute(pool)
         .await?;
     for expired in [
@@ -64,6 +75,7 @@ pub async fn forget_expired(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         "DELETE FROM oauth_states WHERE expires_at <= ?",
         "DELETE FROM oauth_exchanges WHERE expires_at <= ?",
         "DELETE FROM sessions WHERE expires_at <= ?",
+        "DELETE FROM trial_starts WHERE forget_after <= ?",
     ] {
         sqlx::query(expired).bind(now_iso()).execute(pool).await?;
     }

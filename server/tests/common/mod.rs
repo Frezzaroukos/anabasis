@@ -31,7 +31,7 @@ pub async fn test_state(
     email: Option<EmailConfig>,
 ) -> (AppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let state = build_state(
+    let mut state = build_state(
         dir.path().join("anabasis-test.db"),
         admin_email.map(str::to_string),
         admin_code.map(str::to_string),
@@ -40,6 +40,7 @@ pub async fn test_state(
     )
     .await
     .expect("build_state");
+    state.password_signup = true;
     (state, dir)
 }
 
@@ -229,6 +230,8 @@ pub struct StripeWorld {
     pub invoices: HashMap<String, Value>,
     pub prices: HashMap<String, Value>,
     pub coupons: HashSet<String>,
+    /// Ό,τι συνέβη στο Stripe, είτε έφτασε το webhook είτε όχι.
+    pub events: Vec<Value>,
     pub calls: Vec<StripeCall>,
     /// Όσο είναι `true`, κάθε αίτημα αποτυγχάνει με 500.
     pub down: bool,
@@ -246,6 +249,12 @@ impl FakeStripe {
             .unwrap()
             .subscriptions
             .insert(id.to_string(), value);
+    }
+
+    /// Event που το Stripe έχει και εμείς δεν λάβαμε.
+    pub fn missed_event(&self, id: &str, kind: &str, object: Value) {
+        let event = json!({ "id": id, "type": kind, "data": { "object": object } });
+        self.0.lock().unwrap().events.push(event);
     }
 
     pub fn set_down(&self, down: bool) {
@@ -321,6 +330,11 @@ async fn stripe_api(
                 let body = json!({ "error": { "code": "resource_already_exists" } });
                 (StatusCode::BAD_REQUEST, Json(body)).into_response()
             }
+        }
+        // Από το νεότερο στο παλιότερο, σε μία σελίδα.
+        ("GET", "events") => {
+            let events: Vec<_> = world.events.iter().rev().cloned().collect();
+            Json(json!({ "data": events, "has_more": false })).into_response()
         }
         ("GET", "prices") => match world.prices.get(id) {
             Some(price) => Json(price.clone()).into_response(),

@@ -6,7 +6,8 @@ use tokio::signal::unix::{signal, SignalKind};
 
 use anabasis_api::app::{build_state, default_db_path, router, EmailConfig, GoogleOAuthConfig};
 use anabasis_api::db::forget_expired;
-use anabasis_api::trial_notice;
+use anabasis_api::util::now;
+use anabasis_api::{billing, trial_notice};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -78,13 +79,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     if let Some(mut billing) = state.billing.take() {
+        let configured = billing.plans.len();
         billing.check_prices(&state).await;
-        if billing.plans.is_empty() {
-            tracing::error!("no plan can be sold, leaving the app open to everyone");
-            state.access.require_plan = false;
-        }
+        let sold = billing.plans.len();
         state.billing = Some(billing);
+        // Όποιος έχει πληρώσει δεν επηρεάζεται, αλλά κανείς νέος δεν μπορεί να αγοράσει.
+        if sold < configured && state.access.plans_from.has_come(now()) {
+            let problem = format!("Στο Stripe ταιριάζουν {sold} από τα {configured} πακέτα. Τα υπόλοιπα δεν πωλούνται.");
+            billing::tell_owner(&state, "Οι τιμές δεν ταιριάζουν", &problem).await;
+        }
     }
+    tracing::info!(access = ?state.access, "who can use the app");
     let hourly_state = state.clone();
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(Duration::from_secs(3600));
@@ -92,6 +97,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             hourly.tick().await;
             if let Err(err) = forget_expired(&hourly_state.pool).await {
                 tracing::warn!(%err, "could not delete expired rows");
+            }
+            for result in [
+                billing::catch_up(&hourly_state).await,
+                billing::refresh_overdue(&hourly_state).await,
+            ] {
+                if let Err(err) = result {
+                    tracing::warn!(?err, "could not catch up with stripe");
+                }
             }
             match trial_notice::send_due(&hourly_state).await {
                 Ok(0) => {}

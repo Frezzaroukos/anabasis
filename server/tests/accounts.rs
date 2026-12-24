@@ -14,12 +14,26 @@ use tower::ServiceExt;
 
 // ── Κωδικός στο email ───────────────────────────────────────────────────────
 
+thread_local! {
+    /// Το αίτημα που θυμάται η συσκευή ανάμεσα στο «στείλε μου κωδικό» και στο «να τος».
+    static REQUEST: std::cell::RefCell<String> = Default::default();
+}
+
+fn remember(answer: &(StatusCode, Value)) {
+    if let Some(id) = answer.1["request_id"].as_str() {
+        REQUEST.set(id.to_string());
+    }
+}
+
 async fn start(app: &Router, email: &str) -> (StatusCode, Value) {
-    post(app, "/api/auth/email/start", json!({ "email": email })).await
+    let answer = post(app, "/api/auth/email/start", json!({ "email": email })).await;
+    remember(&answer);
+    answer
 }
 
 async fn verify(app: &Router, email: &str, code: &str) -> (StatusCode, Value) {
-    let body = json!({ "email": email, "code": code });
+    let body = json!({ "email": email, "code": code, "request_id": REQUEST.take() });
+    REQUEST.set(body["request_id"].as_str().unwrap().to_string());
     post(app, "/api/auth/email/verify", body).await
 }
 
@@ -141,8 +155,8 @@ async fn resend_waits_a_minute_and_the_day_has_a_limit() {
 
     for i in 0..12 {
         sqlx::query(
-            "INSERT INTO email_codes (id, email, code_hash, created_at, expires_at)
-             VALUES (?, 'busy@example.com', '-', ?, ?)",
+            "INSERT INTO email_codes (id, email, code_hash, created_at, expires_at, network)
+             VALUES (?, 'busy@example.com', '-', ?, ?, '203.0.113.7')",
         )
         .bind(format!("old-{i}"))
         .bind(iso_in(-time::Duration::hours(2)))
@@ -175,16 +189,29 @@ async fn member(app: &Router, state: &AppState, email: &str) -> String {
     start(app, email).await;
     let (_, body) = verify(app, email, &last_code(state)).await;
     let token = body["token"].as_str().unwrap().to_string();
-    let password = Some(json!({ "new_password": PASSWORD }));
+    let password = json!({ "new_password": PASSWORD, "proof": proof(app, state, &token).await });
     let uri = "/api/auth/set_password";
-    let (status, _) = call(app, "POST", uri, Some(&token), password).await;
+    let (status, _) = call(app, "POST", uri, Some(&token), Some(password)).await;
     assert_eq!(status, StatusCode::OK);
     token
 }
 
+/// Κωδικός στο τωρινό email, για όποιον δεν έχει κωδικό πρόσβασης.
+async fn proof(app: &Router, state: &AppState, token: &str) -> Value {
+    let (status, body) = call(app, "POST", "/api/auth/confirm/start", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    json!({ "code": last_code(state), "request_id": body["request_id"] })
+}
+
 async fn change_email(app: &Router, token: &str, step: &str, body: Value) -> (StatusCode, Value) {
     let uri = format!("/api/auth/email/change/{step}");
-    call(app, "POST", &uri, Some(token), Some(body)).await
+    let mut body = body;
+    if step == "verify" {
+        body["request_id"] = json!(REQUEST.with_borrow(String::clone));
+    }
+    let answer = call(app, "POST", &uri, Some(token), Some(body)).await;
+    remember(&answer);
+    answer
 }
 
 #[tokio::test]
@@ -199,7 +226,9 @@ async fn the_email_changes_only_after_the_new_address_is_proven() {
         err["error"], "wrong_password",
         "έχει κωδικό, άρα τον ζητάμε"
     );
-    let start = json!({ "email": " New@Example.com ", "password": PASSWORD, "lang": "el" });
+    let start = json!({
+        "email": " New@Example.com ", "proof": { "password": PASSWORD }, "lang": "el"
+    });
     let (status, body) = change_email(&app, &token, "start", start).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let mail = sent_mail(&state).pop().unwrap();
@@ -208,9 +237,11 @@ async fn the_email_changes_only_after_the_new_address_is_proven() {
     let code = last_code(&state);
 
     // Ο κωδικός δεν συνδέει κανέναν και δεν δουλεύει σε άλλον λογαριασμό.
+    let request = REQUEST.with_borrow(String::clone);
     let (_, err) = verify(&app, new, &code).await;
     assert_eq!(err["error"], "expired_code");
     let stranger = member(&app, &state, "stranger@example.com").await;
+    REQUEST.set(request);
     let proof = |code: &str| json!({ "email": new, "code": code });
     let (_, err) = change_email(&app, &stranger, "verify", proof(&code)).await;
     assert_eq!(err["error"], "expired_code");
@@ -235,7 +266,7 @@ async fn an_address_with_an_account_cannot_be_taken_over() {
     let (app, state, _dir) = test_app_with_email().await;
     let token = member(&app, &state, "me@example.com").await;
     member(&app, &state, "other@example.com").await;
-    let start = json!({ "email": "other@example.com", "password": PASSWORD });
+    let start = json!({ "email": "other@example.com", "proof": { "password": PASSWORD } });
     let (status, _) = change_email(&app, &token, "start", start).await;
     assert_eq!(status, StatusCode::OK, "δεν λέμε αν υπάρχει");
     let proof = json!({ "email": "other@example.com", "code": last_code(&state) });
@@ -256,7 +287,7 @@ async fn bad_addresses_and_missing_smtp_are_refused() {
 
     let (app, _state, _dir) = test_app(None).await;
     for uri in ["/api/auth/email/start", "/api/auth/email/verify"] {
-        let body = json!({ "email": "a@example.com", "code": "123456" });
+        let body = json!({ "email": "a@example.com", "code": "123456", "request_id": "x" });
         let (status, body) = post(&app, uri, body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"], "email_login_unavailable");
@@ -287,7 +318,9 @@ async fn proving_the_email_locks_out_whoever_squatted_it() {
 
     // Από εδώ και πέρα το email είναι αποδεδειγμένο: ο δικός του κωδικός μένει.
     let owner = body["token"].as_str().unwrap();
-    let new_password = json!({ "new_password": "owners-own-password" });
+    let new_password = json!({
+        "new_password": "owners-own-password", "proof": proof(&app, &state, owner).await
+    });
     let uri = "/api/auth/set_password";
     let (status, _) = call(&app, "POST", uri, Some(owner), Some(new_password)).await;
     assert_eq!(status, StatusCode::OK);
@@ -338,7 +371,8 @@ async fn password_signup_is_only_for_servers_without_another_way_in() {
 async fn sending_email_has_its_own_tight_limit() {
     let (app, _state, _dir) = test_app_with_email().await;
     let ip = "198.51.100.77";
-    for _ in 0..8 {
+    // Ένα ολόκληρο τμήμα στο γυμναστήριο γράφεται από το ίδιο Wi-Fi.
+    for _ in 0..30 {
         let status = call_ip(&app, "POST", "/api/auth/email/start", ip).await;
         assert_ne!(status, StatusCode::TOO_MANY_REQUESTS);
     }
@@ -419,6 +453,306 @@ async fn wrong_current_password_does_not_look_like_a_dead_session() {
     let (status, body) = call(&app, "POST", uri, Some(&token), Some(body)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "wrong_password");
+}
+
+// ── Όρια και απόδειξη ───────────────────────────────────────────────────────
+
+/// Αίτημα από άλλο δίκτυο.
+async fn post_from(app: &Router, ip: &str, uri: &str, body: Value) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header("cf-connecting-ip", ip)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn a_locked_sign_in_does_not_say_when_the_password_is_right() {
+    let (app, state, _dir) = test_app(None).await;
+    new_account(&app, "target@example.com").await;
+    let attempt = |ip: &'static str, email: &'static str, password: &'static str| {
+        let body = json!({ "email": email, "password": password });
+        let app = app.clone();
+        async move { post_from(&app, ip, "/api/auth/login", body).await }
+    };
+    for email in ["target@example.com", "nobody@example.com"] {
+        for _ in 0..5 {
+            let (status, body) = attempt("198.51.100.1", email, "wrong-password").await;
+            assert_eq!(
+                (status, &body["error"]),
+                (StatusCode::UNAUTHORIZED, &json!("bad_credentials"))
+            );
+        }
+    }
+    let wrong = attempt("198.51.100.1", "target@example.com", "wrong-password").await;
+    let right = attempt("198.51.100.1", "target@example.com", PASSWORD).await;
+    let unknown = attempt("198.51.100.1", "nobody@example.com", PASSWORD).await;
+    assert_eq!(wrong.0, StatusCode::LOCKED);
+    assert_eq!(wrong, right);
+    assert_eq!(wrong, unknown, "ούτε το αν υπάρχει λογαριασμός");
+
+    // Όποιος δοκιμάζει κλειδώνει τον εαυτό του, όχι τον κάτοχο.
+    let (status, _) = attempt("203.0.113.50", "target@example.com", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Από πολλά δίκτυα μαζί, το σύνολο της ημέρας έχει κι αυτό όριο.
+    sqlx::query(
+        "INSERT INTO login_failures (who, network, failures, last_at)
+         VALUES ('target@example.com', 'many', 50, ?)",
+    )
+    .bind(now_iso())
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let (status, _) = attempt("203.0.113.51", "target@example.com", PASSWORD).await;
+    assert_eq!(status, StatusCode::LOCKED);
+}
+
+#[tokio::test]
+async fn a_stranger_cannot_burn_the_code_of_the_owner() {
+    let (app, state, _dir) = test_app_with_email().await;
+    start(&app, "owner@example.com").await;
+    let code = last_code(&state);
+    let uri = "/api/auth/email/verify";
+    for id in ["", "guess", "00000000-0000-4000-8000-000000000000"] {
+        for _ in 0..4 {
+            let body = json!({ "email": "owner@example.com", "code": "123123", "request_id": id });
+            let (_, err) = post_from(&app, "198.51.100.9", uri, body).await;
+            assert_eq!(err["error"], "expired_code");
+        }
+    }
+    // Ούτε ζητώντας δικούς του κωδικούς για την ίδια διεύθυνση.
+    let ask = json!({ "email": "owner@example.com" });
+    for _ in 0..12 {
+        age_codes(&state, 61).await;
+        post_from(&app, "198.51.100.9", "/api/auth/email/start", ask.clone()).await;
+    }
+    let (status, _) = verify(&app, "owner@example.com", &code).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = start(&app, "owner@example.com").await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "το όριο της ημέρας είναι ανά δίκτυο"
+    );
+}
+
+#[tokio::test]
+async fn requests_at_the_same_moment_send_one_code() {
+    let (app, state, _dir) = test_app_with_email().await;
+    let asks = (0..12).map(|_| {
+        let app = app.clone();
+        tokio::spawn(async move {
+            post(
+                &app,
+                "/api/auth/email/start",
+                json!({ "email": "burst@example.com" }),
+            )
+            .await
+        })
+    });
+    for ask in asks.collect::<Vec<_>>() {
+        assert_eq!(ask.await.unwrap().0, StatusCode::OK);
+    }
+    assert_eq!(sent_mail(&state).len(), 1);
+}
+
+#[tokio::test]
+async fn strangers_cannot_use_up_the_mail_of_those_who_have_an_account() {
+    let (app, state, _dir) = test_app_with_email().await;
+    member(&app, &state, "member@example.com").await;
+    for i in 0..250 {
+        sqlx::query("INSERT INTO sent_mail (kind, recipient, created_at) VALUES ('code', ?, ?)")
+            .bind(format!("x{i}@example.com"))
+            .bind(now_iso())
+            .execute(&state.pool)
+            .await
+            .unwrap();
+    }
+    age_codes(&state, 61).await;
+    let (status, body) = start(&app, "new@example.com").await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::TOO_MANY_REQUESTS, &json!("too_many_codes"))
+    );
+    assert_eq!(start(&app, "member@example.com").await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn one_ipv6_provider_block_has_its_own_ceiling() {
+    let (app, _state, _dir) = test_app_with_email().await;
+    let ask = |i: u32, block: u32| {
+        let (app, ip) = (app.clone(), format!("2001:db8:{block:x}:{i:x}::1"));
+        let body = json!({ "email": format!("v6-{block}-{i}@example.com") });
+        async move { post_from(&app, &ip, "/api/auth/email/start", body).await.0 }
+    };
+    for i in 0..40 {
+        assert_eq!(ask(i, 1).await, StatusCode::OK);
+    }
+    assert_eq!(ask(41, 1).await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(ask(1, 2).await, StatusCode::OK);
+}
+
+/// Ένα ανοιχτό κινητό δεν φτάνει για να πάρει κάποιος τον λογαριασμό ή να τον σβήσει.
+#[tokio::test]
+async fn an_open_session_is_not_enough_to_take_or_delete_the_account() {
+    let (app, state, _dir) = test_app_with_email().await;
+    start(&app, "victim@example.com").await;
+    let (_, body) = verify(&app, "victim@example.com", &last_code(&state)).await;
+    let token = body["token"].as_str().unwrap().to_string();
+    let delete = json!({ "confirm_email": "victim@example.com" });
+    let set = json!({ "new_password": "thiefs-password" });
+    let change = json!({ "email": "thief@example.com" });
+    for (uri, body) in [
+        ("/api/auth/delete_account", &delete),
+        ("/api/auth/set_password", &set),
+        ("/api/auth/email/change/start", &change),
+    ] {
+        let (status, err) = call(&app, "POST", uri, Some(&token), Some(body.clone())).await;
+        assert_eq!(
+            (status, &err["error"]),
+            (StatusCode::BAD_REQUEST, &json!("proof_required")),
+            "{uri}"
+        );
+    }
+
+    // Ο κωδικός επιβεβαίωσης δεν συνδέει κανέναν, και κάθε αλλαγή τη μαθαίνει ο κάτοχος.
+    let proven = proof(&app, &state, &token).await;
+    REQUEST.set(proven["request_id"].as_str().unwrap().into());
+    let (_, err) = verify(&app, "victim@example.com", proven["code"].as_str().unwrap()).await;
+    assert_eq!(err["error"], "expired_code");
+    let body = json!({ "new_password": PASSWORD, "proof": proven });
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/auth/set_password",
+        Some(&token),
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let notice = sent_mail(&state).pop().unwrap();
+    assert_eq!(notice.to, "victim@example.com");
+    assert_eq!(notice.subject, "Your Anabasis password changed");
+
+    // Με κωδικό πρόσβασης ζητάμε εκείνον, κι όποιος τον ξέχασε παίρνει κωδικό στο email.
+    let wrong = json!({ "confirm_email": "victim@example.com", "proof": { "password": "nope" } });
+    let uri = "/api/auth/delete_account";
+    let (_, err) = call(&app, "POST", uri, Some(&token), Some(wrong)).await;
+    assert_eq!(err["error"], "wrong_password");
+    age_codes(&state, 61).await;
+    let proven = proof(&app, &state, &token).await;
+    let body = json!({ "confirm_email": "victim@example.com", "proof": proven });
+    assert_eq!(
+        call(&app, "POST", uri, Some(&token), Some(body)).await.0,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn guessing_the_current_password_locks_that_device_only() {
+    let (app, _state, _dir) = test_app(None).await;
+    let (stolen, _) = new_account(&app, "phone@example.com").await;
+    let (_, body) = login(&app, "phone@example.com", PASSWORD).await;
+    let own = body["token"].as_str().unwrap();
+    let change = |token: &str, current: &str| {
+        let body = json!({ "current_password": current, "new_password": "a-brand-new-one" });
+        let (app, token) = (app.clone(), token.to_string());
+        async move {
+            call(
+                &app,
+                "POST",
+                "/api/auth/change_password",
+                Some(&token),
+                Some(body),
+            )
+            .await
+            .0
+        }
+    };
+    for _ in 0..5 {
+        assert_eq!(change(&stolen, "guess").await, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(change(&stolen, PASSWORD).await, StatusCode::LOCKED);
+    assert_eq!(change(own, PASSWORD).await, StatusCode::OK);
+}
+
+/// Ό,τι είχε σταλεί στην παλιά διεύθυνση παύει να ανοίγει τον λογαριασμό.
+#[tokio::test]
+async fn after_a_change_of_email_the_old_address_opens_nothing() {
+    let (app, state, _dir) = test_app_with_email().await;
+    let token = member(&app, &state, "before@example.com").await;
+    let (_, other_device) = login(&app, "before@example.com", PASSWORD).await;
+    let count = sent_mail(&state).len();
+    post(
+        &app,
+        "/api/auth/password/reset/request",
+        json!({ "email": "before@example.com" }),
+    )
+    .await;
+    wait_for_mail(&state, count + 1).await;
+    let mail = sent_mail(&state).pop().unwrap();
+    let link = mail.text.split("#reset=").nth(1).unwrap();
+    let reset = link.split_whitespace().next().unwrap().to_string();
+
+    let start = json!({ "email": "after@example.com", "proof": { "password": PASSWORD } });
+    change_email(&app, &token, "start", start).await;
+    let done = json!({ "email": "after@example.com", "code": last_code(&state) });
+    assert_eq!(
+        change_email(&app, &token, "verify", done).await.0,
+        StatusCode::OK
+    );
+
+    let body = json!({ "token": reset, "password": "thiefs-password" });
+    let (_, err) = post(&app, "/api/auth/password/reset/consume", body).await;
+    assert_eq!(err["error"], "invalid_reset");
+    let other = other_device["token"].as_str();
+    assert_eq!(
+        call(&app, "GET", "/api/me", other, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/me", Some(&token), None).await.0,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn the_admin_can_move_an_account_whose_mailbox_was_lost() {
+    let (mut state, _dir) = test_state(Some("admin@example.com"), None, None, None).await;
+    let before = router(state.clone());
+    let (admin, _) = new_account(&before, "admin@example.com").await;
+    let (user, id) = new_account(&before, "lost@example.com").await;
+    state.email = Some(email_config());
+    state.outbox = Some(Default::default());
+    let app = router(state.clone());
+    let uri = format!("/api/admin/users/{id}/email");
+    let body = |email: &str| Some(json!({ "email": email }));
+    assert_eq!(
+        call(&app, "POST", &uri, Some(&user), body("x@example.com"))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (_, err) = call(&app, "POST", &uri, Some(&admin), body("admin@example.com")).await;
+    assert_eq!(err["error"], "email_taken");
+    let (status, _) = call(&app, "POST", &uri, Some(&admin), body("Found@example.com")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sent_mail(&state).pop().unwrap().to, "lost@example.com");
+    start(&app, "found@example.com").await;
+    let (_, body) = verify(&app, "found@example.com", &last_code(&state)).await;
+    assert_eq!(body["account"]["id"], id.as_str());
 }
 
 // ── Google ──────────────────────────────────────────────────────────────────
@@ -505,10 +839,17 @@ async fn start_google(app: &Router) -> (String, String) {
         .1
         .to_string();
     let raw = &start.cookies[0];
-    for attribute in ["HttpOnly", "Secure", "SameSite=Lax", "Max-Age=600"] {
+    for attribute in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Max-Age=600",
+        "Path=/;",
+    ] {
         assert!(raw.contains(attribute), "{raw}");
     }
-    (state, start.cookie("anabasis_oauth_state"))
+    assert!(!raw.contains("Domain"), "το __Host- δεν το δέχεται");
+    (state, start.cookie("__Host-anabasis_oauth_state"))
 }
 
 #[tokio::test]
@@ -524,7 +865,7 @@ async fn google_sign_in_never_puts_the_session_in_a_url() {
         back.location,
         "https://anabasis.axonos.dev/login?google=done"
     );
-    let exchange = back.cookie("anabasis_oauth_exchange");
+    let exchange = back.cookie("__Host-anabasis_oauth_exchange");
     let raw = back
         .cookies
         .iter()
@@ -546,6 +887,32 @@ async fn google_sign_in_never_puts_the_session_in_a_url() {
     assert_eq!(without.body["error"], "invalid_state");
 }
 
+/// Όποιος άλλαξε διεύθυνση στο Anabasis και πατά το κουμπί της Google βρίσκει τον
+/// λογαριασμό του, όχι έναν άδειο.
+#[tokio::test]
+async fn google_finds_the_account_after_the_email_changed() {
+    let user = json!({ "sub": "g-1", "email": "climber@gmail.com", "email_verified": true });
+    let (app, state, _dir) = google_app(user).await;
+    let sign_in = || async {
+        let (token, cookie) = start_google(&app).await;
+        let uri = format!("/api/auth/oauth/google/callback?state={token}&code=abc");
+        let back = visit(&app, "GET", &uri, Some(&cookie)).await;
+        let exchange = back.cookie("__Host-anabasis_oauth_exchange");
+        visit(&app, "POST", "/api/auth/oauth/exchange", Some(&exchange))
+            .await
+            .body
+    };
+    let first = sign_in().await;
+    sqlx::query("UPDATE accounts SET email = 'new@example.com'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let second = sign_in().await;
+    assert_eq!(second["is_new"], false);
+    assert_eq!(second["account"]["id"], first["account"]["id"]);
+    assert_eq!(second["account"]["email"], "new@example.com");
+}
+
 #[tokio::test]
 async fn google_failures_return_to_the_login_page_with_a_reason() {
     let user = json!({ "email": "someone@example.com", "email_verified": false });
@@ -559,12 +926,12 @@ async fn google_failures_return_to_the_login_page_with_a_reason() {
         (format!("{callback}?code=x"), None),
         (
             format!("{callback}?code=x&state=nope"),
-            Some("anabasis_oauth_state=nope"),
+            Some("__Host-anabasis_oauth_state=nope"),
         ),
         (format!("{callback}?code=x&state={state}"), None),
         (
             format!("{callback}?code=x&state={state}"),
-            Some("anabasis_oauth_state=other"),
+            Some("__Host-anabasis_oauth_state=other"),
         ),
     ] {
         let back = visit(&app, "GET", &uri, cookie).await;
@@ -664,12 +1031,61 @@ async fn trial_then_wall_but_never_a_locked_door_to_your_own_data() {
         call(&app, "GET", "/api/social/me", token, None).await.0,
         StatusCode::OK
     );
-    let confirm = Some(json!({ "confirm_email": "trial@example.com" }));
+    let confirm =
+        json!({ "confirm_email": "trial@example.com", "proof": { "password": PASSWORD } });
     let uri = "/api/auth/delete_account";
     assert_eq!(
-        call(&app, "POST", uri, token, confirm).await.0,
+        call(&app, "POST", uri, token, Some(confirm)).await.0,
         StatusCode::OK
     );
+}
+
+/// Σβήνω τον λογαριασμό, ξαναγράφομαι, φέρνω τα δεδομένα μου: άλλες 14 μέρες, για πάντα.
+#[tokio::test]
+async fn the_trial_does_not_restart_for_the_same_person() {
+    let (app, state, _stripe, _dir) = test_app_with_billing().await;
+    let level = |body: &Value| body["account"]["access"]["level"].clone();
+    let (token, id) = new_account(&app, "maria.p@gmail.com").await;
+    age_account(&state, &id, 30).await;
+    sqlx::query("UPDATE trial_starts SET started_at = ?")
+        .bind(anabasis_api::util::iso_days_ago(30))
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(me(&app, &token).await["access"]["level"], "expired");
+
+    // Παραλλαγές της ίδιας θυρίδας, όσο υπάρχει ο πρώτος λογαριασμός.
+    for same in ["mariap+gym@gmail.com", "m.ariap@googlemail.com"] {
+        assert_eq!(
+            level(&signup(&app, same, PASSWORD).await.1),
+            "expired",
+            "{same}"
+        );
+    }
+    let delete = json!({ "confirm_email": "maria.p@gmail.com", "proof": { "password": PASSWORD } });
+    let uri = "/api/auth/delete_account";
+    assert_eq!(
+        call(&app, "POST", uri, Some(&token), Some(delete)).await.0,
+        StatusCode::OK
+    );
+    let again = signup(&app, "maria.p@gmail.com", PASSWORD).await.1;
+    assert_eq!(level(&again), "expired");
+
+    // Κανείς άλλος δεν χάνει τις δικές του μέρες, ούτε με παρόμοιο όνομα σε άλλον πάροχο.
+    for other in ["maria.k@gmail.com", "maria.p@example.com"] {
+        assert_eq!(
+            level(&signup(&app, other, PASSWORD).await.1),
+            "trial",
+            "{other}"
+        );
+    }
+    // Έναν χρόνο μετά τη διαγραφή δεν θυμόμαστε τίποτα.
+    sqlx::query("UPDATE trial_starts SET forget_after = ? WHERE forget_after IS NOT NULL")
+        .bind(now_iso())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    anabasis_api::db::forget_expired(&state.pool).await.unwrap();
 }
 
 #[tokio::test]

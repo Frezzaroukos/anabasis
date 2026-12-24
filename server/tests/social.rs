@@ -578,7 +578,7 @@ async fn deleting_an_account_takes_its_friends_and_blocks_along() {
     friends(&app, &me, &friend).await;
     let uri = format!("/api/social/blocks/{}", blocked.id);
     me.post(&app, &uri, json!({})).await;
-    let body = json!({ "confirm_email": "me_@example.com" });
+    let body = json!({ "confirm_email": "me_@example.com", "proof": { "password": PASSWORD } });
     let (status, _) = me.post(&app, "/api/auth/delete_account", body).await;
     assert_eq!(status, StatusCode::OK);
     assert!(friend.people(&app).await.is_empty());

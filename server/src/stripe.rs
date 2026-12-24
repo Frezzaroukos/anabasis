@@ -125,6 +125,11 @@ impl Subscription {
         })
     }
 
+    /// Θα χρεώσει ξανά τον πελάτη αν δεν γίνει τίποτα.
+    pub fn charges_again(&self) -> bool {
+        !self.ends && matches!(self.status.as_str(), "active" | "trialing" | "past_due")
+    }
+
     /// Μέχρι πότε δίνει πρόσβαση αυτή η συνδρομή· `None` = δεν προσθέτει τίποτα.
     pub fn paid_through(&self) -> Option<i64> {
         let live = matches!(self.status.as_str(), "active" | "trialing" | "past_due");

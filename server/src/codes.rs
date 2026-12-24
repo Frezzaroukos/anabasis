@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::access::is_lifetime;
+use crate::access::Cover;
 use crate::app::AppState;
 use crate::auth::{load_account, sha256_hex, AccountView, AdminUser, AuthUser};
 use crate::error::AppError;
@@ -411,14 +411,16 @@ pub async fn redeem(
         return Err(invalid_code());
     }
 
-    let (plan, expires_at, created_at, bonus_days): (String, Option<String>, String, i64) =
-        sqlx::query_as(
-            "SELECT plan, plan_expires_at, created_at, bonus_days FROM accounts WHERE id = ?",
-        )
-        .bind(account_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if is_lifetime(&plan, expires_at.as_deref()) {
+    let holder: Holder = sqlx::query_as(
+        "SELECT plan, plan_expires_at, gift_open, gift_until, bonus_days,
+                COALESCE(trial_from, created_at) AS trial_from
+         FROM accounts WHERE id = ?",
+    )
+    .bind(account_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let covered = holder.cover();
+    if covered == Cover::Forever {
         return Err(AppError::already_lifetime());
     }
     // Με συνδρομή που ανανεώνεται, το δώρο θα έτρεχε ενώ η κάρτα συνεχίζει να χρεώνεται.
@@ -437,47 +439,39 @@ pub async fn redeem(
         ));
     }
 
-    let covered = expires_at
-        .as_deref()
-        .and_then(parse_iso)
-        .filter(|until| plan == "pro" && *until > now());
-    let until = match row.offer() {
-        Offer::Discount { .. } => None,
-        Offer::Open => Some(None),
+    let given = match row.offer() {
+        Offer::Discount { .. } => Cover::Nothing,
+        Offer::Open => Cover::Forever,
         Offer::Until { until } => {
-            let until = parse_iso(&until).ok_or_else(invalid_code)?;
-            if covered.is_some_and(|covered| covered >= until) {
+            let until = Cover::Until(parse_iso(&until).ok_or_else(invalid_code)?);
+            if covered >= until {
                 return Err(AppError::conflict(
                     "already_covered",
                     "Έχεις ήδη πρόσβαση για περισσότερο από όσο δίνει αυτός ο κωδικός.",
                 ));
             }
-            Some(Some(until))
+            until
         }
-        Offer::Days { days } if covered.is_none() && !state.access.plans_from.has_come(now()) => {
+        Offer::Days { days }
+            if !covered.is_live(now()) && !state.access.plans_from.has_come(now()) =>
+        {
             sqlx::query("UPDATE accounts SET bonus_days = bonus_days + ? WHERE id = ?")
                 .bind(days)
                 .bind(account_id)
                 .execute(&mut *tx)
                 .await?;
-            None
+            Cover::Nothing
         }
         Offer::Days { days } => {
-            let trial = state.access.trial_end(&created_at, bonus_days);
-            let from = covered.max(trial).filter(|end| *end > now());
-            Some(Some(from.unwrap_or_else(now) + Duration::days(days)))
+            let trial = state
+                .access
+                .trial_end(&holder.trial_from, holder.bonus_days);
+            let from = covered.end().max(trial).filter(|end| *end > now());
+            Cover::Until(from.unwrap_or_else(now) + Duration::days(days))
         }
     };
-    if let Some(until) = until {
-        sqlx::query(
-            "UPDATE accounts SET plan = 'pro', plan_expires_at = ?, plan_source = 'admin',
-                    trial_notice_at = NULL
-             WHERE id = ?",
-        )
-        .bind(until.map(format_iso))
-        .bind(account_id)
-        .execute(&mut *tx)
-        .await?;
+    if given != Cover::Nothing {
+        set_gift(&mut tx, account_id, given).await?;
     }
 
     sqlx::query("INSERT INTO code_uses (code_id, account_id, used_at) VALUES (?, ?, ?)")
@@ -493,6 +487,41 @@ pub async fn redeem(
     tx.commit().await?;
 
     Ok(Json(load_account(&state, account_id).await?))
+}
+
+#[derive(sqlx::FromRow)]
+struct Holder {
+    plan: String,
+    plan_expires_at: Option<String>,
+    gift_open: bool,
+    gift_until: Option<String>,
+    bonus_days: i64,
+    trial_from: String,
+}
+
+impl Holder {
+    fn cover(&self) -> Cover {
+        let paid = Cover::paid(&self.plan, self.plan_expires_at.as_deref());
+        paid.max(Cover::gift(self.gift_open, self.gift_until.as_deref()))
+    }
+}
+
+/// Ορίζει το δώρο ενός λογαριασμού. Ό,τι έχει πληρωθεί δεν αλλάζει από εδώ.
+pub(crate) async fn set_gift(
+    db: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    gift: Cover,
+) -> Result<(), AppError> {
+    // Το μήνυμα «τελειώνει σε τρεις μέρες» ξαναφεύγει για τη νέα ημερομηνία.
+    sqlx::query(
+        "UPDATE accounts SET gift_open = ?, gift_until = ?, trial_notice_at = NULL WHERE id = ?",
+    )
+    .bind(gift == Cover::Forever)
+    .bind(gift.end().map(format_iso))
+    .bind(account_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 // ── Έκπτωση ─────────────────────────────────────────────────────────────────
