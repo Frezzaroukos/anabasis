@@ -85,7 +85,9 @@ class Handler(SimpleHTTPRequestHandler):
         if file is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return None
-        if path.startswith("/assets/"):
+        # Από το ίδιο το αρχείο και όχι από τη διεύθυνση: το «/assets/%2e%2e/logo.svg» δεν έχει
+        # hash στο όνομα και δεν πρέπει να μείνει για πάντα στο Cloudflare.
+        if file.parent.name == "assets":
             self.cache_control = "public, max-age=31536000, immutable"
         elif file.suffix not in ALWAYS_FRESH and file.name not in WORKERS:
             self.cache_control = "public, max-age=3600"

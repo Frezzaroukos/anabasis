@@ -91,7 +91,8 @@ class ServeTest(unittest.TestCase):
     def test_only_hashed_files_are_cached_for_good(self):
         self.assertEqual(self.get("/assets/app-NEW.js")[0].getheader("Cache-Control"), IMMUTABLE)
         self.assertEqual(self.get("/sw.js")[0].getheader("Cache-Control"), "no-cache")
-        self.assertEqual(self.get("/logo.svg")[0].getheader("Cache-Control"), "public, max-age=3600")
+        for path in ("/logo.svg", "/assets/%2e%2e/logo.svg"):
+            self.assertEqual(self.get(path)[0].getheader("Cache-Control"), "public, max-age=3600", path)
 
     def test_an_open_tab_still_finds_the_files_of_the_previous_release(self):
         response, body = self.get("/assets/app-OLD.js")

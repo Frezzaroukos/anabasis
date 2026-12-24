@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
@@ -25,6 +26,27 @@ function bootMark(): Plugin {
   };
 }
 
+/**
+ * Τα δύο scripts που τρέχουν πριν ζωγραφιστεί η σελίδα παίρνουν στο build όνομα με hash,
+ * όπως όλα τα άλλα. Με σταθερό όνομα, το Cloudflare έδινε το παλιό για πενήντα μέρες.
+ */
+function initScripts(): Plugin {
+  const scripts = ['theme-init', 'landing-init'].map((name) => {
+    const source = readFileSync(page(`public/${name}.js`), 'utf8');
+    const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
+    return { from: `src="/${name}.js"`, fileName: `assets/${name}-${hash}.js`, source };
+  });
+  return {
+    name: 'anabasis-init-scripts',
+    apply: 'build',
+    buildStart() {
+      for (const { fileName, source } of scripts) this.emitFile({ type: 'asset', fileName, source });
+    },
+    transformIndexHtml: (html) =>
+      scripts.reduce((out, { from, fileName }) => out.replaceAll(from, `src="/${fileName}"`), html),
+  };
+}
+
 const LANDING = /\/(src\/landing|en|el)\//;
 
 /** Τα αρχεία του landing: όσα θέλει στο άνοιγμα, και όσα ξυπνούν όταν τα φτάσεις. */
@@ -44,6 +66,7 @@ export default defineConfig({
   plugins: [
     react(),
     bootMark(),
+    initScripts(),
     !desktop && landing(),
     !desktop &&
       VitePWA({
@@ -89,7 +112,8 @@ export default defineConfig({
           globIgnores: [
             'en/**',
             'el/**',
-            'landing-init.js',
+            'theme-init.js',
+            '**/landing-init*.js',
             'screenshots/**',
             'og.png',
             'sw-takeover.js',
