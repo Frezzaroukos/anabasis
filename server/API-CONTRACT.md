@@ -306,7 +306,7 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
 - `GET /api/social/friends` → `[Person]`: φίλοι και εκκρεμή αιτήματα μαζί.
 - `POST /api/social/requests` body `{ username }` → `{ status: "pending"|"accepted" }`·
   409 `already_friends`. `POST /requests/{id}/accept`. `POST /friends/{id}/remove`
-  (απόρριψη, ακύρωση, διαγραφή).
+  (απόρριψη, ακύρωση, διαγραφή)· η διαγραφή φίλου αλλάζει και τον σύνδεσμο πρόσκλησής μου.
 - `GET /api/social/invite` → `{ token }`, ο σύνδεσμός μου (`/i/<token>`).
   `POST /invite/reset` → νέος, ο παλιός σβήνει. `GET /public/invite/{token}` (χωρίς auth) →
   `{ username, display_name, avatar_url, altitude_m }`. `POST /invite/{token}/accept` →

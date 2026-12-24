@@ -542,28 +542,46 @@ pub async fn accept_request(
 }
 
 /// Απόρριψη, ακύρωση και διαγραφή φίλου: και τα τρία σβήνουν ό,τι υπάρχει μεταξύ τους.
+/// Ο πρώην φίλος ίσως έχει ακόμα τον σύνδεσμό μου, που θα τον έκανε πάλι φίλο χωρίς να
+/// ρωτηθώ και θα έδειχνε το κλειστό μου προφίλ: παύει να ισχύει.
 pub async fn remove_friend(
     State(state): State<AppState>,
     user: AuthUser,
     Path(other): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    forget_edge(&state.pool, &user.account_id, &other).await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let status = forget_edge(&mut *tx, &user.account_id, &other).await?;
+    if status.as_deref() == Some("accepted") {
+        forget_invite(&mut *tx, &user.account_id).await?;
+    }
+    tx.commit().await?;
     Ok(Json(serde_json::json!({})))
 }
 
+/// Γυρίζει το `status` που είχαν, αν υπήρχε κάτι.
 async fn forget_edge(
     db: impl sqlx::SqliteExecutor<'_>,
     one: &str,
     other: &str,
-) -> Result<(), AppError> {
-    sqlx::query(
+) -> Result<Option<String>, AppError> {
+    let status = sqlx::query_scalar(
         "DELETE FROM friendships
-         WHERE (requester_id = ?1 AND addressee_id = ?2) OR (requester_id = ?2 AND addressee_id = ?1)",
+         WHERE (requester_id = ?1 AND addressee_id = ?2) OR (requester_id = ?2 AND addressee_id = ?1)
+         RETURNING status",
     )
     .bind(one)
     .bind(other)
-    .execute(db)
+    .fetch_optional(db)
     .await?;
+    Ok(status)
+}
+
+/// Ο επόμενος φτιάχνεται όταν ξαναζητηθεί.
+async fn forget_invite(db: impl sqlx::SqliteExecutor<'_>, account: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE accounts SET invite_token = NULL WHERE id = ?")
+        .bind(account)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -702,10 +720,7 @@ pub async fn block(
         return Err(AppError::not_found());
     }
     forget_edge(&mut *tx, &user.account_id, &other).await?;
-    sqlx::query("UPDATE accounts SET invite_token = NULL WHERE id = ?")
-        .bind(&user.account_id)
-        .execute(&mut *tx)
-        .await?;
+    forget_invite(&mut *tx, &user.account_id).await?;
     tx.commit().await?;
     Ok(Json(serde_json::json!({})))
 }

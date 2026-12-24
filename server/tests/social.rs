@@ -42,6 +42,11 @@ impl Climber {
         self.post(app, &uri, json!({})).await.0
     }
 
+    async fn remove(&self, app: &Router, other: &Climber) {
+        let uri = format!("/api/social/friends/{}/remove", other.id);
+        assert_eq!(self.post(app, &uri, json!({})).await.0, StatusCode::OK);
+    }
+
     /// `(username, σχέση)` για κάθε γραμμή της λίστας του.
     async fn people(&self, app: &Router) -> Vec<(String, String)> {
         let (status, body) = self.get(app, "/api/social/friends").await;
@@ -286,8 +291,7 @@ async fn a_request_becomes_a_friendship_only_when_the_other_accepts() {
     assert_eq!(seen["friendship"], "friend");
     assert_eq!(a.ask(&app, "bbb").await.1["error"], "already_friends");
 
-    let uri = format!("/api/social/friends/{}/remove", b.id);
-    assert_eq!(a.post(&app, &uri, json!({})).await.0, StatusCode::OK);
+    a.remove(&app, &b).await;
     assert!(a.people(&app).await.is_empty() && b.people(&app).await.is_empty());
 }
 
@@ -488,6 +492,44 @@ async fn an_invite_link_makes_friends_without_a_username() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(is_not_found(guest.open_invite(&app, &link).await));
     assert_eq!(host.people(&app).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_removed_friend_cannot_return_with_the_old_link() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let former = climber(&app, "former").await;
+    let stays = climber(&app, "stays").await;
+    let link = me.invite_token(&app).await;
+    let theirs = former.invite_token(&app).await;
+    for friend in [&former, &stays] {
+        assert_eq!(friend.open_invite(&app, &link).await.0, StatusCode::OK);
+    }
+
+    me.remove(&app, &former).await;
+    assert!(is_not_found(former.open_invite(&app, &link).await));
+    let preview = format!("/api/social/public/invite/{link}");
+    assert!(is_not_found(call(&app, "GET", &preview, None, None).await));
+    assert_eq!(me.people(&app).await, [("stays".into(), "friend".into())]);
+    assert_eq!(former.invite_token(&app).await, theirs, "του άλλου μένει");
+
+    let fresh = me.invite_token(&app).await;
+    assert_eq!(former.open_invite(&app, &fresh).await.0, StatusCode::OK);
+}
+
+/// Ο σύνδεσμος που έχει μοιράσει δεν χαλά κάθε φορά που απορρίπτει ή ακυρώνει κάτι.
+#[tokio::test]
+async fn declining_or_cancelling_keeps_the_invite_link() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let other = climber(&app, "other").await;
+    let link = me.invite_token(&app).await;
+    other.ask(&app, "me_").await;
+    me.remove(&app, &other).await;
+    me.ask(&app, "other").await;
+    me.remove(&app, &other).await;
+    assert!(me.people(&app).await.is_empty());
+    assert_eq!(me.invite_token(&app).await, link);
 }
 
 #[tokio::test]
