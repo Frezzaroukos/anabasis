@@ -39,8 +39,8 @@ afterEach(() => {
 });
 
 async function signIn(email = EMAIL) {
-  await api.emailStart(email, 'el');
-  return signInWithCode(email, '123456');
+  const { request_id } = await api.emailStart(email, 'el');
+  return signInWithCode(email, '123456', request_id);
 }
 
 const localWorkouts = (userId: string) => db.workouts.where('user_id').equals(userId).count();
@@ -79,7 +79,7 @@ describe('είσοδος με κωδικό στο email', () => {
     const before = getCurrentUserId();
     await api.emailStart(EMAIL, 'el');
 
-    await expect(signInWithCode(EMAIL, '000000')).rejects.toMatchObject({ code: 'wrong_code' });
+    await expect(signInWithCode(EMAIL, '000000', `ask-${EMAIL}`)).rejects.toMatchObject({ code: 'wrong_code' });
 
     expect(readStoredAuth()).toBeNull();
     expect(getCurrentUserId()).toBe(before);
@@ -177,7 +177,7 @@ describe('διαγραφή λογαριασμού', () => {
     const { account } = await signIn();
     await queries.startWorkout('strength');
 
-    await deleteAccount(EMAIL);
+    await deleteAccount(EMAIL, { password: 'x' });
 
     expect(server.accounts.has(account.id)).toBe(false);
     expect(await localWorkouts(account.id)).toBe(0);
@@ -188,7 +188,7 @@ describe('διαγραφή λογαριασμού', () => {
     const { account } = await signIn();
     await queries.startWorkout('strength');
 
-    await expect(deleteAccount('other@example.com')).rejects.toMatchObject({
+    await expect(deleteAccount('other@example.com', { password: 'x' })).rejects.toMatchObject({
       code: 'confirmation_mismatch',
     });
 

@@ -12,6 +12,8 @@ export interface Access {
   level: AccessLevel;
   /** Πότε τελειώνει (ή τελείωσε)· null = δεν τελειώνει. */
   until: string | null;
+  /** Τη χάρισε ο διαχειριστής, δεν την πλήρωσε ο ίδιος. */
+  gift?: boolean;
 }
 
 export interface Subscription {
@@ -120,6 +122,16 @@ export interface BillingConfig {
   trial_days: number;
   plans: BillingPlan[];
 }
+
+/** Κωδικός που στάλθηκε σε email. Το `request_id` τον συνοδεύει: τον δοκιμάζει μόνο όποιος τον ζήτησε. */
+export interface SentCode {
+  request_id: string;
+  /** Δευτερόλεπτα ως τον επόμενο. */
+  resend_in: number;
+}
+
+/** Ότι είσαι ο κάτοχος: ο κωδικός πρόσβασης, ή κωδικός που πήγε στο email του λογαριασμού. */
+export type Proof = { password: string } | { code: string; request_id: string };
 
 /** GET /api/auth/sessions — μία ενεργή συσκευή, χωρίς token/hash. */
 export interface AuthSession {
@@ -315,6 +327,8 @@ export interface AdminWithdrawal {
   created_at: string;
   done_at: string | null;
   last_payment_at: string | null;
+  /** Την έστειλε συνδεδεμένος με αυτό το email. Αλλιώς ίσως την έστειλε άλλος. */
+  confirmed: boolean;
 }
 
 /** GET /api/admin/reports */

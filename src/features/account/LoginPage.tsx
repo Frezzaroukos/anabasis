@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, Mail } from 'lucide-react';
 import { landingPath } from '@/i18n';
 import { api, googleSignInUrl, IS_DESKTOP_APP } from '@/lib/api/client';
-import type { SignInMethods, SignInResponse } from '@/lib/api/types';
+import type { SentCode, SignInMethods, SignInResponse } from '@/lib/api/types';
 import { isLoggedIn, useAccount } from '@/lib/api/session';
 import { db } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/db/session';
@@ -26,8 +26,15 @@ import { useAppBootReady } from '@/app/BootContext';
 import { codeText, errorText } from './errorText';
 import { FormError, PasswordField } from './fields';
 import { GoogleMark } from './GoogleMark';
-import { readPendingEmail, rememberNext, savePendingEmail, takeNext } from './signInFlow';
+import {
+  readPendingCode,
+  rememberNext,
+  savePendingCode,
+  takeNext,
+  type PendingCode,
+} from './signInFlow';
 import { useBillingConfig } from './useBillingConfig';
+import { useCountdown } from './useCountdown';
 
 type SignIn = () => Promise<SignInResponse>;
 
@@ -54,7 +61,7 @@ export function LoginPage() {
     setError(null);
     try {
       const { is_new } = await signIn();
-      savePendingEmail(null);
+      savePendingCode(null);
       // Όποιος είχε ήδη λογαριασμό έχει κάνει το στήσιμο σε άλλη συσκευή.
       if (!is_new) {
         setOnboarded();
@@ -136,10 +143,9 @@ function SignInForms({
   const { t } = useTranslation();
   const { methods, failed, retry } = useSignInMethods();
   const { config, failed: noConfig } = useBillingConfig();
-  const [email, setEmail] = useState(() => readPendingEmail() ?? '');
-  const [step, setStep] = useState<'start' | 'code' | 'password'>(() =>
-    readPendingEmail() ? 'code' : 'start',
-  );
+  const [pending, setPending] = useState(() => readPendingCode());
+  const [email, setEmail] = useState(pending?.email ?? '');
+  const [step, setStep] = useState<'start' | 'code' | 'password'>(pending ? 'code' : 'start');
   const [resendIn, setResendIn] = useState(0);
 
   const go = (next: typeof step) => {
@@ -147,16 +153,24 @@ function SignInForms({
     setStep(next);
   };
 
-  if (step === 'code') {
+  const keep = (next: PendingCode | null) => {
+    savePendingCode(next);
+    setPending(next);
+  };
+
+  if (step === 'code' && pending) {
     return (
       <CodeStep
-        email={email}
+        email={pending.email}
         resendIn={resendIn}
         error={error}
         setError={setError}
-        onCode={(code) => enter(async () => (await auth()).signInWithCode(email, code))}
+        onCode={(code) =>
+          enter(async () => (await auth()).signInWithCode(pending.email, code, pending.requestId))
+        }
+        onResent={(requestId) => keep({ email: pending.email, requestId })}
         onBack={() => {
-          savePendingEmail(null);
+          keep(null);
           go('start');
         }}
       />
@@ -226,9 +240,9 @@ function SignInForms({
               email={email}
               setEmail={setEmail}
               onError={setError}
-              onSent={(seconds) => {
-                savePendingEmail(email.trim());
-                setResendIn(seconds);
+              onSent={({ request_id, resend_in }) => {
+                keep({ email: email.trim(), requestId: request_id });
+                setResendIn(resend_in);
                 go('code');
               }}
             />
@@ -288,7 +302,7 @@ function EmailForm({
 }: {
   email: string;
   setEmail: (email: string) => void;
-  onSent: (resendIn: number) => void;
+  onSent: (sent: SentCode) => void;
   onError: (error: string | null) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -300,8 +314,7 @@ function EmailForm({
     onError(null);
     setBusy(true);
     try {
-      const { resend_in } = await api.emailStart(email.trim(), i18n.resolvedLanguage ?? 'en');
-      onSent(resend_in);
+      onSent(await api.emailStart(email.trim(), i18n.resolvedLanguage ?? 'en'));
     } catch (err) {
       onError(errorText(t, err));
       setBusy(false);
@@ -344,6 +357,7 @@ function CodeStep({
   error,
   setError,
   onCode,
+  onResent,
   onBack,
 }: {
   email: string;
@@ -351,11 +365,12 @@ function CodeStep({
   error: string | null;
   setError: (error: string | null) => void;
   onCode: (code: string) => Promise<void>;
+  onResent: (requestId: string) => void;
   onBack: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [code, setCode] = useState('');
-  const [seconds, setSeconds] = useState(resendIn);
+  const [seconds, restart] = useCountdown(resendIn);
   const [resent, setResent] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -364,12 +379,6 @@ function CodeStep({
     setCode('');
     input.current?.focus();
   }, [error]);
-
-  useEffect(() => {
-    if (seconds <= 0) return;
-    const timer = setTimeout(() => setSeconds((s) => s - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [seconds]);
 
   const change = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 6);
@@ -381,9 +390,9 @@ function CodeStep({
     setError(null);
     setCode('');
     try {
-      const { resend_in } = await api.emailStart(email, i18n.resolvedLanguage ?? 'en');
-      savePendingEmail(email);
-      setSeconds(resend_in);
+      const { request_id, resend_in } = await api.emailStart(email, i18n.resolvedLanguage ?? 'en');
+      onResent(request_id);
+      restart(resend_in);
       setResent(true);
     } catch (err) {
       setError(errorText(t, err));

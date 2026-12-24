@@ -24,7 +24,7 @@ import { getCurrentUserId, initSession, setCurrentUserId } from '../db/session';
 import { countPendingChanges, flushUnsynced, fullResync } from '../sync';
 import { resetCursors } from '../sync/cursors';
 import { clearPersonalStorage } from '../personalStorage';
-import type { Account, SignInResponse } from './types';
+import type { Account, Proof, SignInResponse } from './types';
 
 /**
  * Πετιέται όταν ένα logout/deleteAccount θα έσβηνε τοπικές αλλαγές που ΔΕΝ
@@ -101,8 +101,12 @@ async function enter(res: SignInResponse): Promise<SignInResponse> {
   return res;
 }
 
-export async function signInWithCode(email: string, code: string): Promise<SignInResponse> {
-  return enter(await api.emailVerify(email, code));
+export async function signInWithCode(
+  email: string,
+  code: string,
+  requestId: string,
+): Promise<SignInResponse> {
+  return enter(await api.emailVerify(email, code, requestId));
 }
 
 export async function finishGoogleSignIn(): Promise<SignInResponse> {
@@ -135,8 +139,8 @@ export async function logout(opts: { force?: boolean } = {}): Promise<void> {
 }
 
 /** Ο server σβήνει τα πάντα, άρα φεύγει και το αντίγραφο αυτής της συσκευής. */
-export async function deleteAccount(confirmEmail: string): Promise<void> {
-  await api.deleteAccount(confirmEmail);
+export async function deleteAccount(confirmEmail: string, proof: Proof): Promise<void> {
+  await api.deleteAccount(confirmEmail, proof);
   await leaveDevice();
 }
 

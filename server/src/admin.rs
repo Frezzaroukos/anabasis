@@ -11,7 +11,7 @@ use crate::access::Cover;
 use crate::app::AppState;
 use crate::auth::{find_account, AccountView, AdminUser};
 use crate::billing;
-use crate::codes::{end_of_day, set_gift};
+use crate::codes::{end_of_day, set_gift, subscription_renews};
 use crate::email_code::change_email;
 use crate::error::AppError;
 use crate::json::AppJson;
@@ -280,6 +280,9 @@ pub async fn set_plan(
             ));
         }
     };
+    if matches!(gift, Cover::Until(_)) && subscription_renews(&mut tx, &id).await? {
+        return Err(AppError::subscription_active());
+    }
     set_gift(&mut tx, &id, gift).await?;
     if gift == Cover::Nothing {
         // Τελειώνουν και οι μέρες δώρου που είχαν μπει πάνω στη δοκιμή.

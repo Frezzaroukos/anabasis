@@ -38,25 +38,31 @@ export function takeNext(params = new URLSearchParams()): string {
   return next;
 }
 
+/** Πού πήγε ο κωδικός, και ποιο αίτημα τον ζήτησε. */
+export interface PendingCode {
+  email: string;
+  requestId: string;
+}
+
 /**
  * Στο κινητό ο κωδικός διαβάζεται σε άλλη εφαρμογή, και το iOS κλείνει συχνά αυτή
  * εδώ στο μεταξύ. Στην επιστροφή συνεχίζει από το πεδίο του κωδικού.
  */
-export function savePendingEmail(email: string | null, now = Date.now()): void {
-  if (email) {
-    localStorage.setItem(PENDING_KEY, JSON.stringify({ email, until: now + CODE_LIFETIME_MS }));
+export function savePendingCode(pending: PendingCode | null, now = Date.now()): void {
+  if (pending) {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ ...pending, until: now + CODE_LIFETIME_MS }));
   } else {
     localStorage.removeItem(PENDING_KEY);
   }
 }
 
-export function readPendingEmail(now = Date.now()): string | null {
+export function readPendingCode(now = Date.now()): PendingCode | null {
   try {
-    const pending = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as {
-      email: string;
-      until: number;
-    } | null;
-    return pending && pending.until > now ? pending.email : null;
+    const saved = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as
+      | (Partial<PendingCode> & { until: number })
+      | null;
+    if (!saved?.email || !saved.requestId || saved.until <= now) return null;
+    return { email: saved.email, requestId: saved.requestId };
   } catch {
     return null;
   }

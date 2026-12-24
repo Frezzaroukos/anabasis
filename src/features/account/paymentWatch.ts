@@ -4,8 +4,8 @@ import { readStoredAuth } from '@/lib/api/client';
 const KEY = 'anabasis.checkout';
 const POLL_MS = 2_500;
 const GIVE_UP_MS = 90_000;
-/** Τόσο κρατά ένα Checkout του Stripe πριν λήξει. */
-const CHECKOUT_LIFETIME_MS = 24 * 60 * 60_000;
+/** Η σελίδα πληρωμής του Stripe κλείνει σε 32 λεπτά, κι άλλα λίγα για να φτάσει το νέο. */
+const CHECKOUT_LIFETIME_MS = 35 * 60_000;
 
 /** Τι πλήρωνε ο λογαριασμός όταν έφυγε για το Stripe. */
 interface Pending {

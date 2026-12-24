@@ -67,6 +67,9 @@ export function WithdrawalsPanel() {
                 ? t('admin.withdrawals.lastPayment', { date: formatDay(row.last_payment_at) })
                 : t('admin.withdrawals.noPayment')}
             </p>
+            {!row.confirmed && !row.done_at && (
+              <p className="mt-1 text-foreground">{t('admin.withdrawals.unconfirmed')}</p>
+            )}
           </div>
           {row.done_at ? (
             <p className="text-sm text-muted-foreground">

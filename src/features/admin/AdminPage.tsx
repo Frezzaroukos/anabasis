@@ -18,6 +18,8 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { Card } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
 import { AccessSheet } from './AccessSheet';
+import { EmailSheet } from './EmailSheet';
+import { PlansStatus } from './PlansStatus';
 import { CodesPanel } from './CodesPanel';
 import { WithdrawalsPanel } from './WithdrawalsPanel';
 import {
@@ -62,6 +64,7 @@ export function AdminPage() {
   const [confirmReset, setConfirmReset] = useState<AdminUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [granting, setGranting] = useState<AdminUser | null>(null);
+  const [moving, setMoving] = useState<AdminUser | null>(null);
   const [tempPassword, setTempPassword] = useState<{ id: string; password: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionErrorKey, setActionErrorKey] = useState<string | null>(null);
@@ -151,6 +154,8 @@ export function AdminPage() {
           <RefreshCw className={cn('h-4 w-4', state === 'loading' && 'animate-spin')} />
         </Button>
       </header>
+
+      <PlansStatus />
 
       <CodesPanel />
 
@@ -245,6 +250,7 @@ export function AdminPage() {
                 onToggle={() => setConfirmToggle(u)}
                 onReset={() => setConfirmReset(u)}
                 onAccess={() => setGranting(u)}
+                onEmail={() => setMoving(u)}
               />
             ))}
         </section>
@@ -259,6 +265,14 @@ export function AdminPage() {
         onClose={() => setGranting(null)}
         onChanged={() => {
           setGranting(null);
+          void load();
+        }}
+      />
+      <EmailSheet
+        user={moving}
+        onClose={() => setMoving(null)}
+        onChanged={() => {
+          setMoving(null);
           void load();
         }}
       />
@@ -566,6 +580,7 @@ function UserCard({
   onToggle,
   onReset,
   onAccess,
+  onEmail,
 }: {
   user: AdminUser;
   isSelf: boolean;
@@ -577,12 +592,11 @@ function UserCard({
   onToggle: () => void;
   onReset: () => void;
   onAccess: () => void;
+  onEmail: () => void;
 }) {
   const { t } = useTranslation();
   const [showRows, setShowRows] = useState(false);
   const { level, until } = user.access;
-  // Πληρωμένο πλάνο κλείνει με επιστροφή χρημάτων στο Stripe· ο διαχειριστής έχει πάντα πρόσβαση.
-  const canGive = level !== 'admin' && !(user.plan_active && user.plan_source === 'stripe');
 
   return (
     <Card className={cn(user.disabled && 'opacity-70')}>
@@ -643,10 +657,15 @@ function UserCard({
             {t('admin.resetPassword')}
           </Button>
         )}
-        {canGive && (
+        {!isSelf && (
+          <Button variant="ghost" disabled={busy} onClick={onEmail}>
+            {t('admin.changeEmail')}
+          </Button>
+        )}
+        {level !== 'admin' && (
           <Button variant="outline" disabled={busy} onClick={onAccess}>
             <Gift className="h-4 w-4" aria-hidden />
-            {t(user.plan_active ? 'codes.changeAccess' : 'codes.giveAccess')}
+            {t(user.access.gift ? 'codes.changeAccess' : 'codes.giveAccess')}
           </Button>
         )}
         <Button

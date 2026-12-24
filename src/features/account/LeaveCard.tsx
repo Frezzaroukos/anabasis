@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download } from 'lucide-react';
 import { deleteAccount, logout, UnsyncedChangesError } from '@/lib/api/auth';
-import type { Account } from '@/lib/api/types';
+import type { Account, Proof } from '@/lib/api/types';
 import { downloadMyData } from '@/lib/download';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/Section';
 import { errorText } from './errorText';
 import { FormError } from './fields';
+import { ProofField } from './ProofField';
 
 /** Αποσύνδεση και διαγραφή: και τα δύο αδειάζουν τη συσκευή. */
 export function LeaveCard({ account }: { account: Account }) {
@@ -17,6 +18,7 @@ export function LeaveCard({ account }: { account: Account }) {
   const [unsynced, setUnsynced] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [confirmation, setConfirmation] = useState('');
+  const [proof, setProof] = useState<Proof | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const leave = async (force: boolean) => {
@@ -36,10 +38,11 @@ export function LeaveCard({ account }: { account: Account }) {
   const remove = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || !confirmed) return;
+    if (!proof) return setError(t('errors.proof_required'));
     setBusy('delete');
     setError(null);
     try {
-      await deleteAccount(confirmation.trim());
+      await deleteAccount(confirmation.trim(), proof);
     } catch (err) {
       setError(errorText(t, err));
       setBusy(null);
@@ -98,6 +101,7 @@ export function LeaveCard({ account }: { account: Account }) {
               onChange={(e) => setConfirmation(e.target.value)}
             />
           </Field>
+          <ProofField account={account} onChange={setProof} />
           <div className="flex flex-wrap gap-2">
             <Button
               type="submit"

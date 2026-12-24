@@ -4,8 +4,8 @@ import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import en from '@/i18n/en.json';
-import { api, type AdminReport, type AdminStats, type AdminUser } from '@/lib/api/client';
-import type { AdminCode, AdminWithdrawal } from '@/lib/api/types';
+import { api, ApiError, type AdminReport, type AdminStats, type AdminUser } from '@/lib/api/client';
+import type { AdminCode, AdminWithdrawal, BillingConfig } from '@/lib/api/types';
 import { testAccount } from '@/test/render';
 import { AdminPage } from './AdminPage';
 
@@ -93,7 +93,7 @@ const GIFT: AdminUser = {
   email: 'gift@example.com',
   plan_expires_at: null,
   plan_source: 'admin',
-  access: { allowed: true, level: 'lifetime', until: null },
+  access: { allowed: true, level: 'lifetime', until: null, gift: true },
 };
 const EXPIRED: AdminUser = {
   ...FRIEND,
@@ -216,16 +216,52 @@ describe('AdminPage — ποιος έχει πρόσβαση', () => {
     expect(screen.getByText('Paid 1 · Gifts 1')).toBeTruthy();
   });
 
-  it('δεν παίρνει πίσω πληρωμένο πλάνο: αυτό γίνεται με επιστροφή χρημάτων', async () => {
+  it('σε όποιον πληρώνει δίνει δώρο, αλλά δεν τελειώνει ό,τι πλήρωσε', async () => {
     stub([PAID]);
-    const { unmount } = renderPage();
-    await screen.findByText('paid@example.com');
-    expect(screen.queryByRole('button', { name: /access$/ })).toBeNull();
-    unmount();
-
-    stub([GIFT]);
+    vi.spyOn(api, 'adminSetPlan').mockRejectedValue(new ApiError(409, 'subscription_active', 'x'));
     renderPage();
-    expect(await screen.findByRole('button', { name: 'Change access' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Give access' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'paid@example.com' }));
+    expect(sheet.queryByRole('button', { name: 'End now' })).toBeNull();
+    fireEvent.click(sheet.getByRole('radio', { name: '30 days' }));
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect((await sheet.findByRole('alert')).textContent).toBe(en.codes.accessRenews);
+  });
+
+  it('λέει αν πουλιούνται συνδρομές, και φωνάζει όταν δεν υπάρχει καμία τιμή', async () => {
+    const plans = [{ id: 'monthly' }] as never;
+    const config = { enabled: false, opens_at: null, founding_limit: 250, trial_days: 14, plans };
+    for (const [answer, text] of [
+      [{ ...config, enabled: true }, /Subscriptions: open\. After 14 trial days/],
+      [{ ...config, opens_at: '2027-02-01T00:00:00Z' }, /open on .*2027/],
+      [config, /Subscriptions: closed/],
+      [{ ...config, plans: [] }, /No plan is on sale/],
+    ] as const) {
+      stub([]);
+      vi.spyOn(api, 'billingConfig').mockResolvedValue(answer as BillingConfig);
+      const { unmount } = renderPage();
+      expect(await screen.findByText(text)).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('αλλάζει το email όποιου έχασε το παλιό του, ποτέ το δικό του', async () => {
+    stub(USERS);
+    const setEmail = vi
+      .spyOn(api, 'adminSetEmail')
+      .mockRejectedValueOnce(new ApiError(409, 'email_taken', 'x'))
+      .mockResolvedValue({ email: 'new@example.com' });
+    renderPage();
+    const buttons = await screen.findAllByRole('button', { name: 'Change email' });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    const sheet = within(await screen.findByRole('dialog', { name: 'friend@proton.me' }));
+    fireEvent.change(sheet.getByLabelText('New email'), { target: { value: ' new@example.com ' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect((await sheet.findByRole('alert')).textContent).toBe(en.errors.email_taken);
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(setEmail).toHaveBeenLastCalledWith('u-2', 'new@example.com');
   });
 
   it('το δώρο τελειώνει όποτε το πει ο διαχειριστής: τώρα ή σε μια μέρα που διαλέγει', async () => {
@@ -357,7 +393,19 @@ describe('AdminPage — υπαναχωρήσεις', () => {
     created_at: '2026-12-20T10:00:00Z',
     done_at: null,
     last_payment_at: '2026-12-18T10:00:00Z',
+    confirmed: true,
   };
+
+  it('ξεχωρίζει όποια ήρθε από κάποιον χωρίς σύνδεση', async () => {
+    stub(USERS);
+    vi.spyOn(api, 'adminWithdrawals').mockResolvedValue([
+      OPEN,
+      { ...OPEN, id: 'W-5678', name: 'Someone Else', confirmed: false },
+    ]);
+    renderPage();
+    await screen.findByText(/Someone Else/);
+    expect(screen.getAllByText(en.admin.withdrawals.unconfirmed)).toHaveLength(1);
+  });
 
   it('δείχνει ποιος, τι και πότε, και κλείνει μετά την επιστροφή', async () => {
     stub(USERS);

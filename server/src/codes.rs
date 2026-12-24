@@ -423,20 +423,8 @@ pub async fn redeem(
     if covered == Cover::Forever {
         return Err(AppError::already_lifetime());
     }
-    // Με συνδρομή που ανανεώνεται, το δώρο θα έτρεχε ενώ η κάρτα συνεχίζει να χρεώνεται.
-    let renews: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM billing_subscriptions
-                       WHERE account_id = ? AND cancel_at_period_end = 0
-                         AND status IN ('active', 'trialing', 'past_due'))",
-    )
-    .bind(account_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if renews {
-        return Err(AppError::conflict(
-            "subscription_active",
-            "Έχεις συνδρομή που ανανεώνεται. Ακύρωσέ την πρώτα και μετά βάλε τον κωδικό.",
-        ));
+    if subscription_renews(&mut tx, account_id).await? {
+        return Err(AppError::subscription_active());
     }
 
     let given = match row.offer() {
@@ -504,6 +492,21 @@ impl Holder {
         let paid = Cover::paid(&self.plan, self.plan_expires_at.as_deref());
         paid.max(Cover::gift(self.gift_open, self.gift_until.as_deref()))
     }
+}
+
+/// Με συνδρομή που ανανεώνεται, ένα δώρο με λήξη θα έτρεχε ενώ η κάρτα συνεχίζει να χρεώνεται.
+pub(crate) async fn subscription_renews(
+    db: &mut sqlx::SqliteConnection,
+    account_id: &str,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM billing_subscriptions
+                       WHERE account_id = ? AND cancel_at_period_end = 0
+                         AND status IN ('active', 'trialing', 'past_due'))",
+    )
+    .bind(account_id)
+    .fetch_one(db)
+    .await?)
 }
 
 /// Ορίζει το δώρο ενός λογαριασμού. Ό,τι έχει πληρωθεί δεν αλλάζει από εδώ.

@@ -46,19 +46,24 @@ describe('κωδικός', () => {
 
   it('όποιος μπαίνει με email ή Google βάζει έναν χωρίς να ξέρει τίποτα παλιό', async () => {
     const set = vi.spyOn(api, 'setPassword').mockResolvedValue();
+    vi.spyOn(api, 'confirmStart').mockResolvedValue({ request_id: 'ask-1', resend_in: 60 });
     vi.spyOn(api, 'me').mockResolvedValue(testAccount({ password_set: true }));
     open(testAccount());
     press(en.account.setPassword);
     expect(screen.queryByLabelText(en.account.currentPassword)).toBeNull();
     type(en.account.newPassword, 'a-much-longer-one');
+    press(en.account.proof.send);
+    await screen.findByText(/We sent it to user@example.com/);
+    type(en.account.proof.code, '123456');
     press(en.common.save);
-    await waitFor(() => expect(set).toHaveBeenCalledWith('a-much-longer-one'));
+    const proof = { code: '123456', request_id: 'ask-1' };
+    await waitFor(() => expect(set).toHaveBeenCalledWith('a-much-longer-one', proof));
   });
 });
 
 describe('email', () => {
   it('αλλάζει μόνο αφού γραφτεί ο κωδικός που πήγε στη νέα διεύθυνση', async () => {
-    const start = vi.spyOn(api, 'changeEmailStart').mockResolvedValue({ resend_in: 60 });
+    const start = vi.spyOn(api, 'changeEmailStart').mockResolvedValue({ request_id: 'ask-2', resend_in: 60 });
     const verify = vi
       .spyOn(api, 'changeEmailVerify')
       .mockRejectedValueOnce(new ApiError(400, 'wrong_code', 'x'))
@@ -69,7 +74,7 @@ describe('email', () => {
     type(en.account.currentPassword, 'secret-word');
     press(en.account.sendCode);
     await screen.findByLabelText(en.account.emailCode);
-    expect(start).toHaveBeenCalledWith('new@example.com', 'secret-word', 'en');
+    expect(start).toHaveBeenCalledWith('new@example.com', { password: 'secret-word' }, 'en');
 
     type(en.account.emailCode, '111111');
     press(en.account.confirmChange);
@@ -79,6 +84,6 @@ describe('email', () => {
     type(en.account.emailCode, '222222');
     press(en.account.confirmChange);
     await waitFor(() => expect(readStoredAuth()?.account.email).toBe('new@example.com'));
-    expect(verify).toHaveBeenLastCalledWith('new@example.com', '222222');
+    expect(verify).toHaveBeenLastCalledWith('new@example.com', '222222', 'ask-2');
   });
 });

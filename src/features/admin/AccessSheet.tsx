@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { BottomSheet } from '@/components/ui/sheet';
 import { errorText } from '@/features/account/errorText';
 import { FormError } from '@/features/account/fields';
-import { api } from '@/lib/api/client';
+import { api, ApiError } from '@/lib/api/client';
 import type { AdminAccess, AdminUser } from '@/lib/api/types';
 import { FreeChoice, type FreeOffer } from './FreeChoice';
 
@@ -36,7 +36,7 @@ function AccessForm({ user, onChanged }: { user: AdminUser; onChanged: () => voi
   const [offer, setOffer] = useState<FreeOffer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const hasGift = user.plan_active && user.plan_source !== 'stripe';
+  const hasGift = user.access.gift ?? user.plan_source === 'admin';
 
   const save = async (access: AdminAccess) => {
     setBusy(true);
@@ -45,7 +45,8 @@ function AccessForm({ user, onChanged }: { user: AdminUser; onChanged: () => voi
       await api.adminSetPlan(user.id, access);
       onChanged();
     } catch (err) {
-      setError(errorText(t, err));
+      const renews = err instanceof ApiError && err.code === 'subscription_active';
+      setError(renews ? t('codes.accessRenews') : errorText(t, err));
       setBusy(false);
     }
   };

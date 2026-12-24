@@ -93,6 +93,13 @@ impl AppError {
         )
     }
 
+    pub fn subscription_active() -> Self {
+        Self::conflict(
+            "subscription_active",
+            "Έχεις συνδρομή που ανανεώνεται. Ακύρωσέ την πρώτα και μετά βάλε τον κωδικό.",
+        )
+    }
+
     pub fn already_lifetime() -> Self {
         Self::conflict(
             "already_lifetime",

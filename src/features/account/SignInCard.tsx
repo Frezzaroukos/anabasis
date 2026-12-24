@@ -6,10 +6,11 @@ import { Card, SectionTitle } from '@/components/ui/Section';
 import { useToast } from '@/components/ui/toast-context';
 import { refreshAccount } from '@/lib/api/auth';
 import { api, updateStoredAccount } from '@/lib/api/client';
-import type { Account } from '@/lib/api/types';
+import type { Account, Proof } from '@/lib/api/types';
 import { errorText } from './errorText';
 import { FormError, PasswordField } from './fields';
 import { MIN_PASSWORD } from './password';
+import { ProofField } from './ProofField';
 
 /** Με τι μπαίνεις: email και κωδικός, το καθένα με την αλλαγή του επί τόπου. */
 export function SignInCard({ account }: { account: Account }) {
@@ -84,6 +85,7 @@ function PasswordForm({ account, onDone }: { account: Account; onDone: () => voi
   const { t } = useTranslation();
   const { showToast } = useToast();
   const [current, setCurrent] = useState('');
+  const [proof, setProof] = useState<Proof | null>(null);
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,11 +94,12 @@ function PasswordForm({ account, onDone }: { account: Account; onDone: () => voi
     e.preventDefault();
     if (busy) return;
     if (next.length < MIN_PASSWORD) return setError(t('errors.weak_password'));
+    if (!account.password_set && !proof) return setError(t('errors.proof_required'));
     setBusy(true);
     setError(null);
     try {
-      if (account.password_set) await api.changePassword(current, next);
-      else await api.setPassword(next);
+      if (proof) await api.setPassword(next, proof);
+      else await api.changePassword(current, next);
       await refreshAccount().catch(() => {});
       showToast({ message: t('account.passwordSaved') });
       onDone();
@@ -127,6 +130,7 @@ function PasswordForm({ account, onDone }: { account: Account; onDone: () => voi
         value={next}
         onChange={(e) => setNext(e.target.value)}
       />
+      {!account.password_set && <ProofField account={account} onChange={setProof} />}
       <FormError>{error}</FormError>
       <Buttons busy={busy} label={t('common.save')} onCancel={onDone} />
     </form>
@@ -138,8 +142,8 @@ function EmailForm({ account, onDone }: { account: Account; onDone: () => void }
   const { t, i18n } = useTranslation();
   const { showToast } = useToast();
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [sent, setSent] = useState(false);
+  const [proof, setProof] = useState<Proof | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,16 +151,17 @@ function EmailForm({ account, onDone }: { account: Account; onDone: () => void }
   const run = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    if (!proof) return setError(t('errors.proof_required'));
     setBusy(true);
     setError(null);
     try {
       if (sent) {
-        updateStoredAccount(await api.changeEmailVerify(email, code));
+        updateStoredAccount(await api.changeEmailVerify(email, code, sent));
         showToast({ message: t('account.emailChanged') });
         return onDone();
       }
-      await api.changeEmailStart(email, password, i18n.resolvedLanguage ?? 'en');
-      setSent(true);
+      const { request_id } = await api.changeEmailStart(email, proof, i18n.resolvedLanguage ?? 'en');
+      setSent(request_id);
     } catch (err) {
       setError(errorText(t, err));
     }
@@ -190,15 +195,7 @@ function EmailForm({ account, onDone }: { account: Account; onDone: () => void }
               onChange={(e) => setEmail(e.target.value)}
             />
           </Field>
-          {account.password_set && (
-            <PasswordField
-              label={t('account.currentPassword')}
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          )}
+          <ProofField account={account} onChange={setProof} />
         </>
       )}
       <FormError>{error}</FormError>

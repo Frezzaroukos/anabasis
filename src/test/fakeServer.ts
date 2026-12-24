@@ -118,10 +118,13 @@ export class FakeServer {
     if (url.includes('/billing/config')) return json(this.billing);
     if (url.includes('/auth/email/start')) {
       this.codes.set(String(body.email), '123456');
-      return json({ ok: true, resend_in: 60 });
+      return json({ request_id: `ask-${String(body.email)}`, resend_in: 60 });
     }
     if (url.includes('/auth/email/verify')) {
       const email = String(body.email);
+      if (body.request_id !== `ask-${email}`) {
+        return json({ error: 'expired_code', message: 'x' }, 400);
+      }
       if (this.codes.get(email) !== body.code) {
         return json({ error: 'wrong_code', message: 'x' }, 400);
       }

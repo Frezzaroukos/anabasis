@@ -925,6 +925,26 @@ async fn a_payment_page_closes_after_half_an_hour() {
     assert!((30 * 60..=33 * 60).contains(&left), "{left}");
 }
 
+/// Με δώρο που λήγει θα πλήρωνε κάθε μήνα κάτι που του χαρίστηκε.
+#[tokio::test]
+async fn a_subscriber_gets_a_gift_only_for_good() {
+    let (app, state, stripe, _dir) = test_app_with_billing().await;
+    let (admin, _) = new_account(&app, "admin@example.com").await;
+    let (token, id) = subscriber(&app, &state, &stripe).await;
+    let uri = format!("/api/admin/users/{id}/plan");
+    let give = |body: Value| call(&app, "POST", &uri, Some(&admin), Some(body));
+    let (status, err) = give(json!({ "plan": "pro", "days": 30 })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "subscription_active");
+    assert_eq!(me(&app, &token).await["access"]["gift"], false);
+    assert!(stripe.calls("DELETE", "subscriptions/sub_1").is_empty());
+
+    let (status, _) = give(json!({ "plan": "pro", "indefinite": true })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stripe.calls("DELETE", "subscriptions/sub_1").len(), 1);
+    assert_eq!(me(&app, &token).await["access"]["level"], "lifetime");
+}
+
 #[tokio::test]
 async fn deleting_an_account_first_stops_the_charges() {
     let (app, state, stripe, _dir) = test_app_with_billing().await;

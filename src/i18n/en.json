@@ -1152,7 +1152,8 @@
       "lastPayment": "Last payment {{date}}",
       "noPayment": "No payment found for this email",
       "done": "Refund done",
-      "closed": "Done {{date}}"
+      "closed": "Done {{date}}",
+      "unconfirmed": "Sent by someone who was not signed in. Ask them by email first."
     },
     "filter": {
       "all": "All",
@@ -1189,7 +1190,15 @@
     "reportsClear": "Clear the profile",
     "reportsDismiss": "Nothing wrong",
     "reportsClearTitle": "Clear the profile @{{name}}?",
-    "reportsClearText": "The name, username, picture and text are removed and the profile becomes private. The user sees the reason and how to disagree."
+    "reportsClearText": "The name, username, picture and text are removed and the profile becomes private. The user sees the reason and how to disagree.",
+    "changeEmail": "Change email",
+    "changeEmailNote": "Only if they lost their old email and you know it is really them. We tell the old address, and they are signed out everywhere.",
+    "plans": {
+      "open": "Subscriptions: open. After {{count}} trial days people need a plan or access from you.",
+      "opens": "Subscriptions open on {{date}}. Until then the app is open to everyone.",
+      "closed": "Subscriptions: closed. The app is open to everyone.",
+      "none": "No plan is on sale. Check the prices in Stripe."
+    }
   },
   "templates": {
     "fullBody5x5": {
@@ -1805,11 +1814,13 @@
     "own_invite": "This is your own link. Send it to a friend.",
     "already_covered": "You already have access for longer than this code gives.",
     "subscription_active": "You have a subscription that renews. Cancel it first from payment management, then enter the code.",
-    "paid_plan": "This account has paid. Its access ends with a refund in Stripe.",
     "invalid_date": "Pick a date after today.",
     "invalid_percent": "The percent must be from 1 to 95.",
     "invalid_uses": "Enter how many people, from 1 to 10000.",
-    "invalid_days": "The days must be from 1 to 3650."
+    "invalid_days": "The days must be from 1 to 3650.",
+    "proof_required": "Enter the code we send to your email.",
+    "too_many_sent": "You have many requests waiting. Cancel some, or send your link.",
+    "too_many_received": "This person has many requests waiting. Ask for their link."
   },
   "plans": {
     "heading": {
@@ -1886,6 +1897,15 @@
     "hidePassword": "Hide password",
     "currentPassword": "Current password",
     "newPassword": "New password",
+    "proof": {
+      "forgot": "I don't remember it, email me a code",
+      "code": "Code from your email",
+      "why": "So we know it's you, we send it to {{email}}.",
+      "sent": "We sent it to {{email}}. It works for 10 minutes.",
+      "send": "Send code",
+      "again": "Again in {{seconds}}s",
+      "resend": "Send again"
+    },
     "passwordOn": "You have a password",
     "passwordOff": "None: you sign in with a code sent to your email",
     "passwordSaved": "Password saved. Your other devices were logged out.",
@@ -2236,6 +2256,7 @@
       "discount": "It works on any plan you choose. The price changes on its own on the plans page.",
       "use": "Use the code",
       "join": "Continue with an account"
-    }
+    },
+    "accessRenews": "They pay for a subscription that renews. Give “Until I stop it”, which cancels it, or wait for it to end."
   }
 }

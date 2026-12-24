@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryStorage } from '../../test/fakeServer';
 import {
-  readPendingEmail,
+  readPendingCode,
   rememberNext,
   safePath,
-  savePendingEmail,
+  savePendingCode,
   takeNext,
 } from './signInFlow';
 
@@ -49,17 +49,25 @@ describe('προορισμός μετά την είσοδο', () => {
 });
 
 describe('email που περιμένει κωδικό', () => {
+  const asked = { email: 'a@example.com', requestId: 'ask-1' };
+
   it('μένει όσο ισχύει ο κωδικός', () => {
-    savePendingEmail('a@example.com', 0);
-    expect(readPendingEmail(9 * 60_000)).toBe('a@example.com');
-    expect(readPendingEmail(10 * 60_000)).toBeNull();
+    savePendingCode(asked, 0);
+    expect(readPendingCode(9 * 60_000)).toEqual(asked);
+    expect(readPendingCode(10 * 60_000)).toBeNull();
+  });
+
+  it('χωρίς το αίτημα που τον ζήτησε δεν ωφελεί: ξεκινά από την αρχή', () => {
+    const saved = { email: 'a@example.com', until: Date.now() + 60_000 };
+    localStorage.setItem('anabasis.login.pending', JSON.stringify(saved));
+    expect(readPendingCode()).toBeNull();
   });
 
   it('ξεχνιέται όταν το ζητήσει η σελίδα, ή αν έχει χαλάσει', () => {
-    savePendingEmail('a@example.com');
-    savePendingEmail(null);
-    expect(readPendingEmail()).toBeNull();
+    savePendingCode(asked);
+    savePendingCode(null);
+    expect(readPendingCode()).toBeNull();
     localStorage.setItem('anabasis.login.pending', '{χαλασμένο');
-    expect(readPendingEmail()).toBeNull();
+    expect(readPendingCode()).toBeNull();
   });
 });

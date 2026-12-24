@@ -28,6 +28,7 @@ const NEVER_SHOWN = new Set([
   'missing_event_id',
   'payload_too_large',
   'quota_exceeded',
+  'row_too_large',
   'self_disable',
   'unauthorized',
   'unknown_table',

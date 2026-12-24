@@ -8,20 +8,16 @@
 
 import type {
   Account,
-  SignInResponse,
-  SignInMethods,
-  SyncPullRequest,
-  SyncPullResponse,
-  SyncPushRequest,
-  SyncPushResponse,
-  AdminUser,
-  AdminStats,
   AdminAccess,
   AdminCode,
+  AdminReport,
+  AdminStats,
+  AdminTableBreakdown,
+  AdminUser,
+  AdminWithdrawal,
   AuthSession,
   BillingConfig,
   BillingPlanId,
-  AdminTableBreakdown,
   BlockedPerson,
   InvitePreview,
   KnownPerson,
@@ -30,11 +26,17 @@ import type {
   Offer,
   Person,
   ProfilePatch,
+  Proof,
   PublishedStats,
-  ReportReason,
-  AdminReport,
-  AdminWithdrawal,
   Purchase,
+  ReportReason,
+  SentCode,
+  SignInMethods,
+  SignInResponse,
+  SyncPullRequest,
+  SyncPullResponse,
+  SyncPushRequest,
+  SyncPushResponse,
   WithdrawalReceipt,
 } from './types';
 
@@ -227,13 +229,13 @@ export const api = {
     return request<SignInMethods>('/auth/oauth/providers');
   },
 
-  /** Στέλνει εξαψήφιο κωδικό· `resend_in` = δευτερόλεπτα ως τον επόμενο. */
-  emailStart(email: string, lang: string): Promise<{ resend_in: number }> {
+  /** Στέλνει εξαψήφιο κωδικό. */
+  emailStart(email: string, lang: string): Promise<SentCode> {
     return request('/auth/email/start', { method: 'POST', body: { email, lang } });
   },
 
-  emailVerify(email: string, code: string): Promise<SignInResponse> {
-    return signIn('/auth/email/verify', { email, code });
+  emailVerify(email: string, code: string, requestId: string): Promise<SignInResponse> {
+    return signIn('/auth/email/verify', { email, code, request_id: requestId });
   },
 
   /** Μετά το Google: το cookie μίας χρήσης γίνεται σύνδεση. */
@@ -254,11 +256,16 @@ export const api = {
     return request('/auth/logout', { method: 'POST' });
   },
 
-  deleteAccount(confirmEmail: string): Promise<void> {
+  deleteAccount(confirmEmail: string, proof: Proof): Promise<void> {
     return request('/auth/delete_account', {
       method: 'POST',
-      body: { confirm_email: confirmEmail },
+      body: { confirm_email: confirmEmail, proof },
     });
+  },
+
+  /** Κωδικός στο email του λογαριασμού, για όποιον δεν έχει ή δεν θυμάται κωδικό πρόσβασης. */
+  confirmStart(): Promise<SentCode> {
+    return request('/auth/confirm/start', { method: 'POST' });
   },
 
   me(): Promise<Account> {
@@ -272,26 +279,22 @@ export const api = {
     });
   },
 
-  /** Κωδικός στη νέα διεύθυνση. Λογαριασμός με κωδικό επιβεβαιώνει πρώτα τον τωρινό. */
-  changeEmailStart(
-    email: string,
-    password: string,
-    lang: string,
-  ): Promise<{ resend_in: number }> {
-    return request('/auth/email/change/start', {
+  /** Κωδικός στη νέα διεύθυνση. */
+  changeEmailStart(email: string, proof: Proof, lang: string): Promise<SentCode> {
+    return request('/auth/email/change/start', { method: 'POST', body: { email, proof, lang } });
+  },
+
+  changeEmailVerify(email: string, code: string, requestId: string): Promise<Account> {
+    return request<Account>('/auth/email/change/verify', {
       method: 'POST',
-      body: { email, password, lang },
+      body: { email, code, request_id: requestId },
     });
   },
 
-  changeEmailVerify(email: string, code: string): Promise<Account> {
-    return request<Account>('/auth/email/change/verify', { method: 'POST', body: { email, code } });
-  },
-
-  setPassword(newPassword: string): Promise<void> {
+  setPassword(newPassword: string, proof: Proof): Promise<void> {
     return request('/auth/set_password', {
       method: 'POST',
-      body: { new_password: newPassword },
+      body: { new_password: newPassword, proof },
     });
   },
 
@@ -335,6 +338,11 @@ export const api = {
 
   adminSetDisabled(id: string, disabled: boolean): Promise<void> {
     return request(`/admin/users/${id}/disable`, { method: 'POST', body: { disabled } });
+  },
+
+  /** Για όποιον έχασε το παλιό του email: ο ίδιος δεν μπορεί να το αλλάξει. */
+  adminSetEmail(id: string, email: string): Promise<{ email: string }> {
+    return request(`/admin/users/${id}/email`, { method: 'POST', body: { email } });
   },
 
   adminResetPassword(id: string): Promise<{ temp_password: string }> {
