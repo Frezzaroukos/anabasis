@@ -1483,6 +1483,20 @@
     "releases": [
       {
         "date": "December 2026",
+        "title": "Simpler logging, day and night",
+        "items": [
+          "Exercises with weights ask for kilos and reps. For exercises with your body, reps are enough, and you add weight whenever you want.",
+          "A drop set always belongs to the set you just did, in the same exercise.",
+          "When you correct an old workout, its exercises stay in order. And every exercise shows its whole history, however old.",
+          "Pasted notes also understand rounds and “no weight”.",
+          "The app icon wears the colour and the theme you chose, and the automatic theme follows your device right away.",
+          "Access or a discount with a code: open the link someone sent you and start.",
+          "Before your email changes or your account is deleted, we check that it is you.",
+          "If something is too big to sync, we tell you which one, and everything else carries on."
+        ]
+      },
+      {
+        "date": "December 2026",
         "title": "Every workout, one step",
         "items": [
           "What you log gives you metres and you climb eight real mountains, from Lycabettus to Everest. Everything you have already logged counts.",
