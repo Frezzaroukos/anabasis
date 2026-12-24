@@ -23,6 +23,7 @@ const CHECKS = {
   /** Από 1 ως 5· το 0 δεν δείχνει τίποτα. */
   feel: (value: unknown) => [0, 1, 2, 3, 4, 5].includes(value as number),
   period: (value: unknown) => BUILTIN_GOAL_PERIODS.includes(value as GoalPeriod),
+  unit: (value: unknown) => value === 'kg' || value === 'lb',
   cards: listOf((card) => isText((card as { key?: unknown } | null)?.key)),
 };
 
@@ -85,7 +86,8 @@ export const SHAPES: Record<string, Shape> = {
   app_settings: {
     text: 'user_id',
     'number?': 'default_rest_timer_seconds',
-    'text?': 'reminder_time weight_unit theme',
+    'text?': 'reminder_time theme',
+    'unit?': 'weight_unit',
     'numbers?': 'reminder_days',
     'texts?': 'steps_not_yet',
     'cards?': 'dashboard_cards',
