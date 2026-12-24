@@ -353,10 +353,11 @@ export function ExerciseCard({
 
       {visibleSets.length > 0 && (
         <div className="divide-y divide-border/60 border-t border-border/60">
-          {visibleSets.map((s) => (
+          {visibleSets.map((s, i) => (
             <SetRow
               key={s.id}
               set={s}
+              position={i + 1}
               bodyweight={exercise.is_bodyweight}
               holdMode={isHold}
               onDuplicated={logged}

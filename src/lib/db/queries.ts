@@ -1411,6 +1411,26 @@ export async function reorderWorkoutExercises(
 }
 
 /**
+ * Σε προπόνηση από εισαγωγή όλα τα σετ έχουν την ίδια ώρα, και τη σειρά των ασκήσεων την
+ * κρατούν μόνο οι αριθμοί τους. Πριν αλλάξουν οι αριθμοί, η σειρά περνά στην ώρα (1 ms το
+ * ένα από το άλλο), και στα σβησμένα, για να γυρίσουν στη θέση τους.
+ */
+async function spreadSetTimes(workoutId: string): Promise<void> {
+  const sets = (await db.sets.where('workout_id').equals(workoutId).toArray()).sort(
+    (a, b) => a.created_at.localeCompare(b.created_at) || a.set_number - b.set_number,
+  );
+  let last = -Infinity;
+  for (const set of sets) {
+    const written = Date.parse(set.created_at);
+    last = Math.max(written, last + 1);
+    if (last !== written) {
+      const created_at = new Date(last).toISOString();
+      await db.sets.update(set.id, { created_at, updated_at: now() });
+    }
+  }
+}
+
+/**
  * Ξαναριθμεί τα ΖΩΝΤΑΝΑ σετ μιας άσκησης σε 1..N με βάση την τρέχουσα σειρά
  * τους (set_number, με created_at tiebreak). Χωρίς αυτό, όταν φεύγει/μπαίνει
  * σετ από μια άσκηση μένει «κενό» (π.χ. #1, #3) — μοιάζει σαν να χάθηκε σετ.
@@ -1420,6 +1440,7 @@ export async function renumberSetsForExercise(
   workoutId: string,
   exerciseId: string,
 ): Promise<string[]> {
+  await spreadSetTimes(workoutId);
   const live = (
     await db.sets
       .where('workout_id')
@@ -1451,6 +1472,7 @@ export async function moveSetToExercise(setId: string, exerciseId: string): Prom
   if (!set || set.exercise_id === exerciseId) return;
   const previousExerciseId = set.exercise_id;
   const workoutId = set.workout_id;
+  await spreadSetTimes(workoutId);
   const targetSets = await db.sets
     .where('workout_id')
     .equals(workoutId)
@@ -1640,6 +1662,8 @@ export async function getExerciseSummaries(): Promise<
 export async function softDeleteSet(setId: string): Promise<void> {
   const t = now();
   const set = await db.sets.get(setId);
+  // Και πριν: με τον αριθμό που έχει τώρα μέσα στην άσκηση θα γυρίσει στη θέση του.
+  if (set) await renumberSetsForExercise(set.workout_id, set.exercise_id);
   await db.sets.update(setId, { deleted_at: t, updated_at: t });
   // Σβήσιμο σετ αφήνει κενό στη σειρά (#1, #3) — ξαναρίθμησε τα υπόλοιπα.
   if (set) await renumberSetsForExercise(set.workout_id, set.exercise_id);

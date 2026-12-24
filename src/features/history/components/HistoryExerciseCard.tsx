@@ -130,10 +130,11 @@ export function HistoryExerciseCard({
 
       {sets.length > 0 && (
         <div className="divide-y divide-border/60 border-t border-border/60">
-          {sets.map((s) => (
+          {sets.map((s, i) => (
             <SetRow
               key={s.id}
               set={s}
+              position={i + 1}
               bodyweight={exercise?.is_bodyweight}
               holdMode={isHold}
               animateCommit={false}

@@ -31,7 +31,7 @@ const renderRow = (props: Partial<Parameters<typeof SetRow>[0]> = {}) =>
   render(
     <I18nextProvider i18n={i18next}>
       <ToastProvider>
-        <SetRow set={set} bodyweight {...props} />
+        <SetRow set={set} position={1} bodyweight {...props} />
       </ToastProvider>
     </I18nextProvider>,
   );

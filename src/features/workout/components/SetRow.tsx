@@ -14,6 +14,8 @@ import { formatSet, groupColorClass, isGroupedSetType } from '../utils';
 
 interface SetRowProps {
   set: SetEntry;
+  /** Η θέση του στην άσκηση: 1, 2, 3. */
+  position: number;
   /** Άσκηση με το σώμα: τα κιλά είναι πρόσθετα. */
   bodyweight?: boolean;
   /** Άσκηση skill/isometric — δείχνει hold (δευτ) αντί για reps στο edit. */
@@ -38,6 +40,7 @@ const COMMIT_GLOW_MS = 300;
  */
 export function SetRow({
   set,
+  position,
   bodyweight = false,
   holdMode = false,
   animateCommit = true,
@@ -243,7 +246,7 @@ export function SetRow({
         >
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
             <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-              #{set.set_number}
+              #{position}
             </span>{' '}
             <span className="font-mono font-semibold tabular-nums">{value}</span>{' '}
             {details.length > 0 && (
@@ -278,7 +281,7 @@ export function SetRow({
           <Copy className="h-4 w-4" aria-hidden />
         </button>
         <ActionMenu
-          name={t('workout.setName', { number: set.set_number, value })}
+          name={t('workout.setName', { number: position, value })}
           className="h-10 w-10 tap:h-11 tap:w-11"
           actions={[
             { label: t('common.edit'), Icon: Pencil, onSelect: () => setEditing(true) },
