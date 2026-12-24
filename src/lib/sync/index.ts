@@ -201,9 +201,10 @@ async function pushInBatches(changes: SyncChange[]): Promise<PushOutcome> {
   return 'sent';
 }
 
+const keyOf = (tbl: string, id: unknown) => `${tbl}/${String(id)}`;
+
 /** Ό,τι δεν ήταν σε αυτό το push μένει όπως το ξέραμε: δεν έχει αλλάξει από τότε. */
 async function rememberHeld(pushed: SyncChange[], refused: Item[]): Promise<void> {
-  const keyOf = (tbl: string, id: unknown) => `${tbl}/${String(id)}`;
   const seen = new Set(
     pushed.flatMap(({ tbl, rows }) => (rows as AnyRow[]).map((row) => keyOf(tbl, row.id))),
   );
@@ -388,6 +389,8 @@ async function drainSnapshotFromZero(): Promise<SnapVersions> {
 async function destructiveReset(): Promise<void> {
   const uid = getCurrentUserId();
   const boundary = readCursors().lastPushAt ?? '';
+  // Λείπουν από τον server γιατί δεν τα δέχτηκε, όχι επειδή σβήστηκαν αλλού.
+  const held = new Set(readCursors().held.map((row) => keyOf(row.tbl, row.id)));
   const localBefore = await collectOwnedLocalRaw(uid);
   const snap = await drainSnapshotFromZero();
 
@@ -422,6 +425,7 @@ async function destructiveReset(): Promise<void> {
       const sv = serverVer?.get(id);
 
       if (sv === undefined) {
+        if (held.has(keyOf(tbl, id))) continue;
         if (!tombstoned && updatedAtMs(upd) > updatedAtMs(boundary)) {
           // Γνήσια νέα τοπική γραμμή (ο server δεν την έχει) → κράτα & σπρώξε.
           toPush.push(toWireRow(tbl, raw, uid));

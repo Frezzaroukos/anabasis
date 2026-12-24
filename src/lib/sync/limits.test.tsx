@@ -3,11 +3,12 @@
  * συγχρονίζονται κανονικά, και προς τις δύο κατευθύνσεις.
  */
 import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SyncNotice } from '@/components/layout/SyncNotice';
 import { login, freshDevice, signup, startCloud } from '../../test/devices';
 import { renderAt } from '../../test/render';
 import { logout, UnsyncedChangesError } from '../api/auth';
+import { api } from '../api/client';
 import { importAll } from '../db/backup';
 import {
   createExercise,
@@ -18,7 +19,7 @@ import {
 } from '../db/queries';
 import { db } from '../db/schema';
 import type { Exercise } from '../db/types';
-import { readCursors } from './cursors';
+import { readCursors, writeCursors } from './cursors';
 import { syncNow } from './index';
 
 const cloud = startCloud();
@@ -112,6 +113,23 @@ describe('στοιχείο πολύ μεγάλο για τον server', () => {
     expect(cloud.server.live(id, 'workouts')).toMatchObject([{ notes: 'Πιο σύντομα' }]);
     renderAt('/', <SyncNotice />);
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('δεν σβήνεται όταν ο server ζητήσει να ξεκινήσουμε από την αρχή', async () => {
+    await signup('me@example.com');
+    const workout = await workoutWithNotes('Πόδια', huge);
+    await syncNow();
+    vi.spyOn(api, 'syncPull').mockResolvedValueOnce({
+      changes: [],
+      cursor: 0,
+      has_more: false,
+      epoch: 'epoch-1',
+      reset_required: true,
+    });
+    writeCursors({ lastPushAt: new Date(Date.now() + 1000).toISOString() });
+    await syncNow();
+    expect(await db.workouts.get(workout)).toBeTruthy();
+    expect(readCursors().held).toHaveLength(1);
   });
 
   it('βρίσκεται κι όταν ο server μετρά πιο αυστηρά από εμάς', async () => {
