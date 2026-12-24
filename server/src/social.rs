@@ -33,7 +33,10 @@ const BIO_MAX_CHARS: usize = 160;
 /// Η εφαρμογή στέλνει 256×256 px, που χωρά άνετα εδώ.
 const AVATAR_MAX_CHARS: usize = 120_000;
 const AVATAR_MAX_SIDE: u32 = 512;
-const XP_MAX: i64 = 100_000_000;
+// Δύο προπονήσεις τη μέρα επί είκοσι χρόνια, και η εβδομάδα που κάποιος περνά ό,τι έχει ήδη
+// κατακτήσει. Δεν αποδεικνύουν τίποτα, απλώς κόβουν τα αδύνατα.
+const XP_MAX: i64 = 5_000_000;
+const WEEK_XP_MAX: i64 = 30_000;
 const MAX_LADDERS: usize = 20;
 // Ένα ολόκληρο γυμναστήριο μπορεί να ζητήσει τον ίδιο προπονητή, ή εκείνος να ζητήσει όλους.
 // Οι σύνδεσμοι πρόσκλησης κάνουν φίλους αμέσως και δεν μετρούν εδώ.
@@ -399,7 +402,7 @@ pub async fn publish_stats(
     )
     .bind(&user.account_id)
     .bind(xp)
-    .bind(body.week_xp.clamp(0, xp))
+    .bind(body.week_xp.clamp(0, xp.min(WEEK_XP_MAX)))
     .bind(sqlx::types::Json(badges))
     .bind(sqlx::types::Json(ladders))
     .bind(streak)
@@ -870,7 +873,9 @@ pub struct SearchQuery {
     q: String,
 }
 
-/// Μόνο όσοι έχουν ανοίξει το προφίλ τους σε όλους. Από δύο γράμματα και πάνω.
+/// Μόνο όσοι έχουν ανοίξει το προφίλ τους σε όλους. Από δύο γράμματα και πάνω. Πρώτος ο
+/// παλιότερος λογαριασμός και όχι το υψόμετρο, που το δηλώνει ο καθένας μόνος του: αλλιώς
+/// λίγοι ψεύτικοι με το ίδιο όνομα θα έκρυβαν τον αληθινό.
 pub async fn search(
     State(state): State<AppState>,
     EntitledUser(user): EntitledUser,
@@ -884,7 +889,9 @@ pub async fn search(
     let people = sqlx::query_as(person!(
         "AND a.share_profile = 1 AND a.username IS NOT NULL AND a.id != ?1
          AND (instr(a.username, ?3) > 0 OR instr(COALESCE(a.search_name, ''), ?3) > 0)
-         ORDER BY a.username != ?3, altitude_m DESC, a.username
+         ORDER BY a.username != ?3,
+                  instr(a.username, ?3) != 1 AND instr(COALESCE(a.search_name, ''), ?3) != 1,
+                  a.created_at, a.id
          LIMIT 8"
     ))
     .bind(&user.account_id)

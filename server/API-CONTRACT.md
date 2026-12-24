@@ -298,17 +298,18 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
 - `POST /api/social/profile` body `{ username?, display_name?, avatar_url?, bio?,
   share_profile?, moderation_seen? }` — ό,τι λείπει μένει, το `""` σβήνει. Όλα ή τίποτα.
   Όνομα έως 40 χαρακτήρες, βιογραφικό έως 160, μία γραμμή. 409 `username_taken`· 400
-  `invalid_username` (3–20, `a-z 0-9 _`), `invalid_avatar` (data URL έως 120KB με αληθινό webp/jpeg/png,
-  όπως δηλώνεται, έως 512×512).
+  `invalid_username` (3–20, `a-z 0-9 _`), `invalid_avatar` (data URL έως 120KB με αληθινό
+  webp/jpeg/png, όπως δηλώνεται, έως 512×512).
 - `GET /api/social/avatar/<token>` (χωρίς auth, 300/min) → η εικόνα. Το token αλλάζει με
   κάθε νέα εικόνα.
 - `POST /api/social/stats` body `{ xp, week_xp, streak_days, longest_streak_days, badges,
-  ladders }` → `{ altitude_m }`. 10 xp = 1 m. Άγνωστα σήματα και αδύνατα σκαλιά πετιούνται.
+  ladders }` → `{ altitude_m }`. 10 xp = 1 m, έως 500.000 m και 3.000 m την εβδομάδα.
+  Άγνωστα σήματα και αδύνατα σκαλιά πετιούνται.
 - `GET /api/social/friends` → `[Person]`: πρώτα τα εκκρεμή αιτήματα, μετά οι φίλοι, έως 1000.
 - `POST /api/social/requests` body `{ username }` → `{ status: "pending"|"accepted" }`·
   409 `already_friends`, `too_many_sent` (200 δικά μου περιμένουν απάντηση),
-  `too_many_received` (300 περιμένουν τον άλλο). `POST /requests/{id}/accept`. `POST /friends/{id}/remove`
-  (απόρριψη, ακύρωση, διαγραφή)· η διαγραφή φίλου αλλάζει και τον σύνδεσμο πρόσκλησής μου.
+  `too_many_received` (300 περιμένουν τον άλλο). `POST /requests/{id}/accept`.
+  `POST /friends/{id}/remove` (απόρριψη, ακύρωση, διαγραφή)· η διαγραφή φίλου αλλάζει και τον σύνδεσμο πρόσκλησής μου.
 - `GET /api/social/invite` → `{ token }`, ο σύνδεσμός μου (`/i/<token>`).
   `POST /invite/reset` → νέος, ο παλιός σβήνει. `GET /public/invite/{token}` (χωρίς auth) →
   `{ username, display_name, avatar_url, altitude_m }`. `POST /invite/{token}/accept` →
@@ -317,7 +318,8 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
   που έβλεπα όταν απέκλεισα (`display_name` μόνο χωρίς username, και τα δύο `null` αν δεν
   έβλεπα κανένα)· `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται,
   και ο σύνδεσμος πρόσκλησής μου αλλάζει.
-- `GET /api/social/search?q=` — από 2 γράμματα, μόνο ανοιχτά προφίλ, έως 8.
+- `GET /api/social/search?q=` — από 2 γράμματα, μόνο ανοιχτά προφίλ, έως 8. Πρώτα το ακριβές
+  username, μετά όσα ονόματα αρχίζουν έτσι, μετά οι παλιότεροι λογαριασμοί.
 - `GET /api/social/user/{username}` · `GET /api/social/public/user/{username}` (χωρίς
   auth, `account_id` και `friendship` πάντα `null`).
 - `POST /api/social/report` body `{ account_id, reason, note? }` — `reason` ∈

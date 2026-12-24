@@ -670,6 +670,45 @@ async fn search_finds_only_open_profiles() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn invented_numbers_do_not_hide_anyone_from_search() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let public = |name: &str| json!({ "share_profile": true, "display_name": name });
+    let real = climber(&app, "niki_real").await;
+    real.profile(&app, public("Νίκη Π.")).await;
+    let loose = climber(&app, "old_friend").await;
+    loose.profile(&app, public("Η Νίκη")).await;
+    sqlx::query("UPDATE accounts SET created_at = '2026-01-01T00:00:00Z' WHERE id = ?")
+        .bind(&loose.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let stats = json!({ "xp": 100_000_000_000_i64, "week_xp": 100_000_000_000_i64,
+        "streak_days": 0, "longest_streak_days": 0 });
+    for i in 0..8 {
+        let fake = climber(&app, &format!("aa_{i}")).await;
+        fake.profile(&app, public("Νίκη Π.")).await;
+        let (_, body) = fake.post(&app, "/api/social/stats", stats.clone()).await;
+        assert_eq!(body["altitude_m"], 500_000);
+    }
+
+    let (_, found) = me
+        .get(&app, "/api/social/search?q=%CE%BD%CE%B9%CE%BA%CE%B7")
+        .await;
+    assert_eq!(found.as_array().unwrap().len(), 8);
+    assert_eq!(
+        found[0]["username"], "niki_real",
+        "αρχίζει έτσι και ήρθε πρώτος"
+    );
+    assert_eq!(
+        (&found[1]["altitude_m"], &found[1]["week_m"]),
+        (&json!(500_000), &json!(3000))
+    );
+    let (_, found) = me.get(&app, "/api/social/search?q=aa_7").await;
+    assert_eq!(found[0]["username"], "aa_7", "το ακριβές username πρώτο");
+}
+
 // ── Πρόσκληση ───────────────────────────────────────────────────────────────────
 
 #[tokio::test]
