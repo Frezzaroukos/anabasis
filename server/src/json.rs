@@ -20,12 +20,9 @@ where
     async fn from_request(req: Request, state: &AppState) -> Result<Self, Self::Rejection> {
         let Json(value) = Json::<T>::from_request(req, state)
             .await
-            .map_err(|rejection| {
-                AppError::new(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_json",
-                    rejection.to_string(),
-                )
+            .map_err(|rejection| match rejection.status() {
+                StatusCode::PAYLOAD_TOO_LARGE => AppError::payload_too_large(),
+                _ => AppError::bad_request("invalid_json", rejection.to_string()),
             })?;
         Ok(AppJson(value))
     }

@@ -1,17 +1,22 @@
-use std::collections::BTreeMap;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::Json;
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::Value;
+use sqlx::QueryBuilder;
+use time::OffsetDateTime;
 
 use crate::access::require_uploads;
 use crate::app::AppState;
 use crate::auth::AuthUser;
 use crate::error::AppError;
 use crate::json::AppJson;
-use crate::util::{lww_store_timestamp, now, now_iso, parse_iso};
+use crate::util::{clamp_timestamp, format_iso, is_newer, now, now_iso, parse_iso};
 
 /// 19 backup tables του client — allowlist, βλ. API-CONTRACT.md §SQLite schema.
 const ALLOWED_TABLES: &[&str] = &[
@@ -40,6 +45,14 @@ const MAX_PUSH_ROWS: usize = 5000;
 const DEFAULT_PULL_LIMIT: i64 = 1000;
 const MAX_PULL_LIMIT: i64 = 2000;
 
+// Το μεγαλύτερο πραγματικό row είναι πολύ κάτω από 16 KB και ένας βαρύς λογαριασμός λίγα
+// MB: τα όρια σταματούν όποιον γεμίζει τον δίσκο, όχι όποιον προπονείται.
+const MAX_ROW_BYTES: usize = 64 * 1024;
+const MAX_ACCOUNT_BYTES: i64 = 50 * 1024 * 1024;
+/// Μια σελίδα κρατιέται ολόκληρη στη μνήμη ώσπου να φύγει.
+const MAX_PULL_BYTES: usize = 2 * 1024 * 1024;
+const ROWS_PER_INSERT: usize = 500;
+
 #[derive(Deserialize)]
 pub struct PushRequest {
     changes: Vec<PushChange>,
@@ -53,7 +66,9 @@ pub struct PushRequest {
 #[derive(Deserialize)]
 pub struct PushChange {
     tbl: String,
-    rows: Vec<Value>,
+    /// Κείμενο ώσπου να έρθει η σειρά του: 4 MB από μικρούς αριθμούς πιάνουν δεκαπλάσια
+    /// μνήμη ως `Value`.
+    rows: Vec<Box<RawValue>>,
 }
 
 #[derive(Serialize)]
@@ -76,7 +91,9 @@ pub async fn push(
         return Err(AppError::payload_too_large());
     }
 
-    // Validation πριν αγγίξουμε τη βάση — μηδέν partial-write ρίσκο σε bad input.
+    // Όλα ελέγχονται και ετοιμάζονται πριν κλειδώσει η βάση.
+    let now = now();
+    let mut rows = Vec::with_capacity(total_rows);
     for change in &body.changes {
         if !ALLOWED_TABLES.contains(&change.tbl.as_str()) {
             return Err(AppError::bad_request(
@@ -85,19 +102,7 @@ pub async fn push(
             ));
         }
         for row in &change.rows {
-            if row.get("id").and_then(Value::as_str).is_none() {
-                return Err(AppError::bad_request(
-                    "invalid_row",
-                    "Κάθε row χρειάζεται string πεδίο id.",
-                ));
-            }
-            let user_id = row.get("user_id").and_then(Value::as_str);
-            if user_id != Some(auth.account_id.as_str()) {
-                return Err(AppError::bad_request(
-                    "wrong_user",
-                    "Το user_id του row δεν ταιριάζει με τον συνδεδεμένο λογαριασμό.",
-                ));
-            }
+            rows.push(read_row(&change.tbl, row, &auth.account_id, now)?);
         }
     }
 
@@ -143,155 +148,120 @@ pub async fn push(
         }));
     }
 
-    let now = now_iso();
+    let rows = newest_of_each(rows);
+    let keys: Vec<_> = rows.iter().map(|r| (r.tbl, &r.id, r.clamped)).collect();
+    let keys =
+        serde_json::to_string(&keys).map_err(|_| AppError::internal("Αποτυχία σειριοποίησης."))?;
+
     // IMMEDIATE: το write lock πιάνεται από την αρχή. Μια deferred transaction που
     // διαβάζει πρώτα και γράφει μετά παίρνει «database is locked» χωρίς αναμονή αν
-    // έγραψε κάποιος άλλος στο ενδιάμεσο.
+    // έγραψε κάποιος άλλος στο ενδιάμεσο. Όσο κρατά, δεν γράφει κανένας άλλος
+    // λογαριασμός: ένα ερώτημα για όλα τα rows, όχι ένα για το καθένα.
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let mut cursor = 0i64;
+    let stored: Vec<Stored> = sqlx::query_as(
+        "SELECT g.row_id IS NOT NULL AS buried,
+                s.row_id IS NOT NULL AS known,
+                CAST(json_extract(s.payload, '$.updated_at') AS TEXT) AS updated_at,
+                COALESCE(octet_length(s.payload), 0) AS bytes,
+                CASE WHEN k.value ->> 2 THEN s.payload END AS payload
+         FROM json_each(?2) k
+         LEFT JOIN sync_rows s
+                ON s.account_id = ?1 AND s.tbl = k.value ->> 0 AND s.row_id = k.value ->> 1
+         LEFT JOIN gc_graveyard g
+                ON g.account_id = ?1 AND g.tbl = k.value ->> 0 AND g.row_id = k.value ->> 1
+         ORDER BY k.key",
+    )
+    .bind(&auth.account_id)
+    .bind(&keys)
+    .fetch_all(&mut *tx)
+    .await?;
 
-    // Per-account row quota (abusive-growth φρένο). Μετράμε ΟΛΑ τα sync_rows του
-    // λογαριασμού (μαζί με tombstones — καταναλώνουν κι αυτά χώρο) στην αρχή της
-    // transaction· επιτρέπουμε updates/deletes ακόμα και στο cap, αλλά μπλοκάρουμε
-    // ΝΕΑ row_ids πέρα από το όριο. Το admin GC (prune_tombstones) ελευθερώνει χώρο.
-    let existing_rows: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM sync_rows WHERE account_id = ?")
-            .bind(&auth.account_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    let quota = state.max_rows_per_account;
-    let mut new_rows = 0i64;
-    let mut written = 0i64;
-    // Αν έστω ένα row στόχευε graveyard-αρισμένο id (resurrection προσπάθεια που
-    // κόπηκε χωρίς write), το σηματοδοτούμε με reset_required στην απάντηση ώστε
-    // ένας σύγχρονος client να καθαρίσει το τοπικό ghost. Ο legacy client το
-    // αγνοεί — αβλαβές (δες push-side graveyard guard παρακάτω).
     let mut graveyard_hit = false;
-
-    for change in &body.changes {
-        for row in &change.rows {
-            let row_id = row
-                .get("id")
-                .and_then(Value::as_str)
-                .expect("επιβεβαιώθηκε πιο πάνω");
-            let deleted = row.get("deleted_at").map(|v| !v.is_null()).unwrap_or(false);
-
-            // Push-side graveyard guard (ανεξάρτητος από τον client). Αν το
-            // (tbl, row_id) έχει ήδη γίνει GC (ζει στο gc_graveyard), ΚΑΘΕ push
-            // γι' αυτό είναι resurrection ενός οριστικά σβησμένου row — το
-            // κόβουμε ΧΩΡΙΣ write, είτε ο client έστειλε cursor είτε όχι (το
-            // live bundle δεν στέλνει). Έτσι ο anti-ghost έλεγχος δεν εξαρτάται
-            // από συμπεριφορά του client (gc_floor πιάνει μόνο έγκυρο cursor <
-            // floor). Τα soft-deleted ids δεν ξαναγεννιούνται με το ίδιο uuid,
-            // οπότε η απόρριψη δεν χάνει ποτέ γνήσιο νέο row.
-            let in_graveyard: Option<String> = sqlx::query_scalar(
-                "SELECT row_id FROM gc_graveyard
-                     WHERE account_id = ? AND tbl = ? AND row_id = ?",
-            )
-            .bind(&auth.account_id)
-            .bind(&change.tbl)
-            .bind(row_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-            if in_graveyard.is_some() {
-                graveyard_hit = true;
+    let mut new_rows = 0i64;
+    let mut growth = 0i64;
+    let mut winners = Vec::with_capacity(rows.len());
+    for (row, stored) in rows.into_iter().zip(stored) {
+        // Ένα οριστικά σβησμένο row δεν ξαναγυρίζει, ό,τι cursor κι αν έστειλε ο client.
+        // Τα ids δεν ξαναχρησιμοποιούνται, άρα δεν χάνεται ποτέ κάτι καινούργιο.
+        if stored.buried {
+            graveyard_hit = true;
+            continue;
+        }
+        if stored.known {
+            let existing = stored.updated_at.as_deref().unwrap_or_default();
+            // Συσκευή με ρολόι μπροστά ξαναστέλνει το ίδιο row, και κάθε φορά θα κέρδιζε.
+            let resent = |payload| differ_only_in_time(&row.payload, payload);
+            if !is_newer(&row.updated_at, existing) || stored.payload.as_deref().is_some_and(resent)
+            {
                 continue;
             }
+        } else {
+            new_rows += 1;
+        }
+        growth += row.payload.len() as i64 - stored.bytes;
+        winners.push(row);
+    }
 
-            // Clock-skew guard: σύγκριση instants, όχι λεξικογραφική. Το RFC3339
-            // του `time` κόβει τα μηδενικά (`.9Z`) ενώ ο client στέλνει πάντα
-            // millis (`.950Z`)· ως κείμενο το νεότερο μπορεί να «χάνει». Ό,τι
-            // είναι μπροστά από το ρολόι του server κόβεται στο now και
-            // αποθηκεύεται πάντα ως millis+Z.
-            let raw_updated_at = row.get("updated_at").and_then(Value::as_str).unwrap_or("");
-            let existing_payload: Option<String> = sqlx::query_scalar(
-                "SELECT payload FROM sync_rows WHERE account_id = ? AND tbl = ? AND row_id = ?",
-            )
-            .bind(&auth.account_id)
-            .bind(&change.tbl)
-            .bind(row_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-            let existing_updated_at = existing_payload.as_deref().and_then(|payload| {
-                serde_json::from_str::<Value>(payload).ok().and_then(|v| {
-                    v.get("updated_at")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                })
-            });
-            let Some(canonical) =
-                lww_store_timestamp(raw_updated_at, existing_updated_at.as_deref(), &now)
-            else {
-                // Stale push — το ήδη αποθηκευμένο row είναι νεότερο (ή ίδιας
-                // στιγμής). Δεν γράφουμε τίποτα, δεν καταναλώνουμε seq.
-                continue;
-            };
-            let mut stored = row.clone();
-            if let Some(obj) = stored.as_object_mut() {
-                obj.insert("updated_at".to_string(), Value::String(canonical));
-            }
-            let payload = serde_json::to_string(&stored)
-                .map_err(|_| AppError::internal("Αποτυχία σειριοποίησης row."))?;
-
-            // Νέο row_id (δεν υπάρχει payload) → μετράει στο quota growth. Updates
-            // σε υπαρκτά rows δεν αυξάνουν το πλήθος, άρα δεν φρενάρονται εδώ.
-            if existing_payload.is_none() {
-                if existing_rows + new_rows >= quota {
-                    // Rollback (drop tx) — μηδέν partial write.
-                    return Err(AppError::quota_exceeded());
-                }
-                new_rows += 1;
-            }
-
-            // last_seq bump + upsert ΣΤΗΝ ΙΔΙΑ transaction — αλλιώς ο pull
-            // cursor μπορεί να προσπεράσει ένα committed row (lost update).
-            let seq: i64 = sqlx::query_scalar(
-                "UPDATE accounts SET last_seq = last_seq + 1 WHERE id = ? RETURNING last_seq",
-            )
-            .bind(&auth.account_id)
-            .fetch_one(&mut *tx)
-            .await?;
-
-            sqlx::query(
-                "INSERT INTO sync_rows (account_id, tbl, row_id, payload, seq, deleted, server_updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT(account_id, tbl, row_id) DO UPDATE SET
-                   payload = excluded.payload,
-                   seq = excluded.seq,
-                   deleted = excluded.deleted,
-                   server_updated_at = excluded.server_updated_at",
-            )
-            .bind(&auth.account_id)
-            .bind(&change.tbl)
-            .bind(row_id)
-            .bind(&payload)
-            .bind(seq)
-            .bind(deleted)
-            .bind(&now)
-            .execute(&mut *tx)
-            .await?;
-
-            cursor = seq;
-            written += 1;
+    if new_rows > 0 || growth > 0 {
+        let (count, bytes): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*), COALESCE(SUM(octet_length(payload)), 0)
+             FROM sync_rows WHERE account_id = ?",
+        )
+        .bind(&auth.account_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        // Μια αλλαγή ή διαγραφή μεγαλώνει το row κατά λίγα bytes: περνά και από γεμάτο
+        // λογαριασμό, που αλλιώς δεν θα μπορούσε ούτε να αδειάσει.
+        let max_bytes = if new_rows > 0 {
+            MAX_ACCOUNT_BYTES
+        } else {
+            MAX_ACCOUNT_BYTES + MAX_ACCOUNT_BYTES / 10
+        };
+        let too_many = new_rows > 0 && count + new_rows > state.max_rows_per_account;
+        if too_many || bytes + growth > max_bytes {
+            return Err(AppError::quota_exceeded());
         }
     }
 
-    // Αν ΟΛΑ τα rows αυτού του push ήταν LWW losers, δεν καταναλώθηκε seq —
-    // ο cursor πρέπει να δείχνει το ΤΡΕΧΟΝ last_seq, όχι το αρχικό 0 (αλλιώς
-    // ο caller θα νόμιζε ότι ο λογαριασμός δεν έχει προχωρήσει καθόλου).
-    if cursor == 0 {
-        cursor = sqlx::query_scalar("SELECT last_seq FROM accounts WHERE id = ?")
-            .bind(&auth.account_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    // Οι αριθμοί και τα rows στην ίδια συναλλαγή, αλλιώς ο cursor ενός pull μπορεί να
+    // προσπεράσει ένα row που δεν έχει γραφτεί ακόμα.
+    let written = winners.len() as i64;
+    let written_at = format_iso(now);
+    let cursor: i64 = sqlx::query_scalar(
+        "UPDATE accounts SET last_seq = last_seq + ?, last_sync_at = ? WHERE id = ?
+         RETURNING last_seq",
+    )
+    .bind(written)
+    .bind(&written_at)
+    .bind(&auth.account_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let mut seq = cursor - written;
+    for chunk in winners.chunks(ROWS_PER_INSERT) {
+        let mut insert = QueryBuilder::new(
+            "INSERT INTO sync_rows
+                 (account_id, tbl, row_id, payload, seq, deleted, server_updated_at) ",
+        );
+        insert.push_values(chunk, |mut values, row| {
+            seq += 1;
+            values
+                .push_bind(&auth.account_id)
+                .push_bind(row.tbl)
+                .push_bind(&row.id)
+                .push_bind(&row.payload)
+                .push_bind(seq)
+                .push_bind(row.deleted)
+                .push_bind(&written_at);
+        });
+        insert.push(
+            " ON CONFLICT(account_id, tbl, row_id) DO UPDATE SET
+                 payload = excluded.payload,
+                 seq = excluded.seq,
+                 deleted = excluded.deleted,
+                 server_updated_at = excluded.server_updated_at",
+        );
+        insert.build().persistent(false).execute(&mut *tx).await?;
     }
-
-    sqlx::query("UPDATE accounts SET last_sync_at = ? WHERE id = ?")
-        .bind(&now)
-        .bind(&auth.account_id)
-        .execute(&mut *tx)
-        .await?;
-
     tx.commit().await?;
 
     // Παρατηρησιμότητα του write path (uuid, όχι PII): πόσα γράφτηκαν όντως vs
@@ -312,6 +282,94 @@ pub async fn push(
         // ζητάμε reset ώστε σύγχρονος client να καθαρίσει το τοπικό ghost.
         reset_required: graveyard_hit,
     }))
+}
+
+/// Ένα row όπως θα γραφτεί, αν κερδίσει το αποθηκευμένο.
+struct Incoming<'a> {
+    tbl: &'a str,
+    id: String,
+    sent_at: String,
+    updated_at: String,
+    /// Το ρολόι της συσκευής πήγαινε μπροστά και η ώρα κόπηκε στο τώρα.
+    clamped: bool,
+    deleted: bool,
+    payload: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct Stored {
+    buried: bool,
+    known: bool,
+    updated_at: Option<String>,
+    bytes: i64,
+    /// Μόνο για όσα έχουν `clamped`.
+    payload: Option<String>,
+}
+
+fn read_row<'a>(
+    tbl: &'a str,
+    raw: &RawValue,
+    account_id: &str,
+    now: OffsetDateTime,
+) -> Result<Incoming<'a>, AppError> {
+    if raw.get().len() > MAX_ROW_BYTES {
+        return Err(AppError::row_too_large(tbl));
+    }
+    let mut row: Value = serde_json::from_str(raw.get())
+        .map_err(|_| AppError::bad_request("invalid_row", "Ένα row δεν διαβάζεται."))?;
+    let text = |field: &str| row.get(field).and_then(Value::as_str);
+    let id = text("id").map(str::to_owned).ok_or_else(|| {
+        AppError::bad_request("invalid_row", "Κάθε row χρειάζεται string πεδίο id.")
+    })?;
+    if text("user_id") != Some(account_id) {
+        return Err(AppError::bad_request(
+            "wrong_user",
+            "Το user_id του row δεν ταιριάζει με τον συνδεδεμένο λογαριασμό.",
+        ));
+    }
+    let sent_at = text("updated_at").unwrap_or_default().to_owned();
+    let deleted = row.get("deleted_at").is_some_and(|at| !at.is_null());
+    let (updated_at, clamped) = clamp_timestamp(&sent_at, now);
+    row["updated_at"] = Value::String(updated_at.clone());
+    Ok(Incoming {
+        tbl,
+        id,
+        sent_at,
+        updated_at,
+        clamped,
+        deleted,
+        payload: row.to_string(),
+    })
+}
+
+/// Αν το ίδιο row ήρθε δύο φορές, μένει το νεότερο, με όποια σειρά κι αν στάλθηκαν.
+fn newest_of_each(rows: Vec<Incoming<'_>>) -> Vec<Incoming<'_>> {
+    let mut place = HashMap::with_capacity(rows.len());
+    let mut newest: Vec<Incoming> = Vec::with_capacity(rows.len());
+    for row in rows {
+        match place.entry((row.tbl, row.id.clone())) {
+            Entry::Vacant(free) => {
+                free.insert(newest.len());
+                newest.push(row);
+            }
+            Entry::Occupied(taken) => {
+                let kept = &mut newest[*taken.get()];
+                if is_newer(&row.sent_at, &kept.sent_at) {
+                    *kept = row;
+                }
+            }
+        }
+    }
+    newest
+}
+
+fn differ_only_in_time(one: &str, other: &str) -> bool {
+    let content = |payload: &str| {
+        let mut row: Value = serde_json::from_str(payload).ok()?;
+        row.as_object_mut()?.remove("updated_at");
+        Some(row)
+    };
+    content(one) == content(other)
 }
 
 /// Tombstone garbage-collection: σβήνει soft-deleted sync_rows (`deleted = 1`)
@@ -395,7 +453,7 @@ pub struct PullRequest {
 #[derive(Serialize)]
 pub struct PullChangeSet {
     tbl: String,
-    rows: Vec<Value>,
+    rows: Vec<Box<RawValue>>,
 }
 
 #[derive(Serialize)]
@@ -445,21 +503,31 @@ pub async fn pull(
             .await?;
     let reset_required = body.cursor > 0 && body.cursor < gc_floor;
 
-    // limit+1 για να ξέρουμε αν υπάρχουν κι άλλα, χωρίς δεύτερο COUNT query.
+    let mut grouped: BTreeMap<String, Vec<Box<RawValue>>> = BTreeMap::new();
+    let mut new_cursor = body.cursor;
+    let mut has_more = false;
+    let mut count = 0;
+    let mut bytes = 0;
     let mut rows = sqlx::query_as::<_, SyncRowRecord>(
-        "SELECT tbl, payload, seq FROM sync_rows WHERE account_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+        "SELECT tbl, payload, seq FROM sync_rows WHERE account_id = ? AND seq > ? ORDER BY seq",
     )
     .bind(&auth.account_id)
     .bind(body.cursor)
-    .bind(limit + 1)
-    .fetch_all(&mut *tx)
-    .await?;
-
-    let has_more = rows.len() as i64 > limit;
-    if has_more {
-        rows.truncate(limit as usize);
+    .fetch(&mut *tx);
+    while let Some(row) = rows.try_next().await? {
+        bytes += row.payload.len();
+        // Ένα row περνά πάντα, αλλιώς ο cursor δεν θα προχωρούσε ποτέ.
+        if count == limit || (count > 0 && bytes > MAX_PULL_BYTES) {
+            has_more = true;
+            break;
+        }
+        count += 1;
+        new_cursor = row.seq;
+        let payload = RawValue::from_string(row.payload)
+            .map_err(|_| AppError::internal("Κατεστραμμένο payload στη βάση."))?;
+        grouped.entry(row.tbl).or_default().push(payload);
     }
-    let new_cursor = rows.last().map(|r| r.seq).unwrap_or(body.cursor);
+    drop(rows);
 
     tx.commit().await?;
 
@@ -477,12 +545,6 @@ pub async fn pull(
             .await?;
     }
 
-    let mut grouped: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for row in rows {
-        let value: Value = serde_json::from_str(&row.payload)
-            .map_err(|_| AppError::internal("Κατεστραμμένο payload στη βάση."))?;
-        grouped.entry(row.tbl).or_default().push(value);
-    }
     let changes: Vec<PullChangeSet> = grouped
         .into_iter()
         .map(|(tbl, rows)| PullChangeSet { tbl, rows })

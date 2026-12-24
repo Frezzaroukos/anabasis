@@ -137,11 +137,20 @@ impl AppError {
         Self::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "payload_too_large",
-            "Πάρα πολλά rows σε ένα request.",
+            "Πάρα πολλά δεδομένα σε ένα request.",
         )
     }
 
-    /// Ο λογαριασμός έφτασε το ανώτατο πλήθος αποθηκευμένων sync_rows —
+    /// Άλλος κωδικός από το `payload_too_large`: δεν περνά ούτε σε μικρότερο request.
+    pub fn row_too_large(tbl: &str) -> Self {
+        Self::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "row_too_large",
+            format!("Ένα row του πίνακα {tbl} ξεπερνά τα 64 KB."),
+        )
+    }
+
+    /// Ο λογαριασμός έφτασε το ανώτατο πλήθος ή μέγεθος αποθηκευμένων sync_rows —
     /// φρένο σε καταχρηστική αύξηση (abusive growth), όχι σε νόμιμη χρήση.
     /// 507 Insufficient Storage: ο client δεν φταίει σε κάτι που διορθώνεται
     /// με retry — χρειάζεται να διαγράψει δεδομένα (ή admin GC).

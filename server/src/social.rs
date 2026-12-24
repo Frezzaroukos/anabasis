@@ -19,6 +19,8 @@ use axum::response::Response;
 use axum::Json;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::access::EntitledUser;
@@ -32,8 +34,16 @@ const NAME_MAX_CHARS: usize = 40;
 const BIO_MAX_CHARS: usize = 160;
 /// Η εφαρμογή στέλνει 256×256 px, που χωρά άνετα εδώ.
 const AVATAR_MAX_CHARS: usize = 120_000;
-const XP_MAX: i64 = 100_000_000;
+const AVATAR_MAX_SIDE: u32 = 512;
+// Δύο προπονήσεις τη μέρα επί είκοσι χρόνια, και η εβδομάδα που κάποιος περνά ό,τι έχει ήδη
+// κατακτήσει. Δεν αποδεικνύουν τίποτα, απλώς κόβουν τα αδύνατα.
+const XP_MAX: i64 = 5_000_000;
+const WEEK_XP_MAX: i64 = 30_000;
 const MAX_LADDERS: usize = 20;
+// Ένα ολόκληρο γυμναστήριο μπορεί να ζητήσει τον ίδιο προπονητή, ή εκείνος να ζητήσει όλους.
+// Οι σύνδεσμοι πρόσκλησης κάνουν φίλους αμέσως και δεν μετρούν εδώ.
+const MAX_SENT_REQUESTS: i64 = 200;
+const MAX_RECEIVED_REQUESTS: i64 = 300;
 const MAX_STEPS: u8 = 30;
 
 /// Ό,τι δεν είναι εδώ πετιέται: κανένα αυθαίρετο κείμενο στα προφίλ των άλλων.
@@ -228,15 +238,100 @@ fn normalize_username(raw: &str) -> Option<String> {
     ((3..=20).contains(&name.len()) && name.bytes().all(plain)).then_some(name)
 }
 
-/// Μία γραμμή κειμένου ως `max` χαρακτήρες, ή `None` αν δεν έμεινε τίποτα.
+/// Ονόματα που θα περνούσαν για εμάς. Οι κάτω παύλες και οι αριθμοί στην άκρη δεν τα
+/// αλλάζουν.
+const RESERVED_NAMES: &[&str] = &[
+    "admin",
+    "administrator",
+    "billing",
+    "help",
+    "moderator",
+    "official",
+    "payments",
+    "security",
+    "staff",
+    "support",
+];
+
+fn is_reserved(username: &str) -> bool {
+    let name = username.replace('_', "");
+    let name = name.trim_matches(|c: char| c.is_ascii_digit());
+    name.contains("anabasis") || RESERVED_NAMES.contains(&name)
+}
+
+/// Μία γραμμή κειμένου ως `max` χαρακτήρες, ή `None` αν δεν έμεινε τίποτα που φαίνεται.
 fn one_line(raw: &str, max: usize) -> Option<String> {
-    let visible: String = raw
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let visible = visible_text(raw);
     let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     let line: String = line.chars().take(max).collect();
-    (!line.is_empty()).then_some(line)
+    line.chars()
+        .any(|c| c != ' ' && !is_combining_mark(c))
+        .then_some(line)
+}
+
+const JOINER: char = '\u{200D}';
+const EMOJI_STYLE: char = '\u{FE0F}';
+/// Τα ελληνικά και τα λατινικά χρειάζονται έως δύο, άλλες γραφές τρία.
+const MAX_MARKS: usize = 3;
+
+/// Χωρίς αόρατους χαρακτήρες, αλλαγές φοράς και στοίβες από τόνους: με αυτά ένα όνομα
+/// φαίνεται κενό ή ανάποδο, ή απλώνεται στις διπλανές γραμμές. Τα σύνθετα emoji μένουν.
+fn visible_text(raw: &str) -> String {
+    let mut text = String::new();
+    let mut last = ' ';
+    let mut marks = 0;
+    let mut chars = raw.nfc().peekable();
+    while let Some(c) = chars.next() {
+        let c = if c.is_control() { ' ' } else { c };
+        let keep = match c {
+            JOINER => {
+                (is_emoji(last) || last == EMOJI_STYLE)
+                    && chars.peek().is_some_and(|next| is_emoji(*next))
+            }
+            EMOJI_STYLE => true,
+            // Σημαίες όπως της Σκωτίας: μια μαύρη σημαία και αόρατα γράμματα.
+            '\u{E0020}'..='\u{E007F}' => matches!(last, '\u{1F3F4}' | '\u{E0020}'..='\u{E007F}'),
+            _ => !is_invisible(c),
+        };
+        if !keep {
+            continue;
+        }
+        marks = if is_combining_mark(c) { marks + 1 } else { 0 };
+        if marks <= MAX_MARKS {
+            text.push(c);
+            last = c;
+        }
+    }
+    text
+}
+
+fn is_emoji(c: char) -> bool {
+    matches!(c, '\u{2190}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}')
+}
+
+/// Το Default_Ignorable_Code_Point του Unicode, και το κενό σύμβολο Braille.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{34F}'
+            | '\u{61C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
 }
 
 /// Όπως το γράφει κάποιος βιαστικά: πεζά, χωρίς τόνους.
@@ -274,6 +369,12 @@ pub async fn update_profile(
             )
         })?)),
     };
+    let username_taken =
+        || AppError::conflict("username_taken", "Αυτό το username χρησιμοποιείται ήδη.");
+    let reserved = username.iter().flatten().any(|name| is_reserved(name));
+    if reserved && user.role != "admin" {
+        return Err(username_taken());
+    }
     let avatar = match body.avatar_url.as_deref().map(str::trim) {
         None => None,
         Some("") => Some((None, None)),
@@ -283,7 +384,7 @@ pub async fn update_profile(
         Some(_) => {
             return Err(AppError::bad_request(
                 "invalid_avatar",
-                "Η εικόνα προφίλ πρέπει να είναι αρχείο εικόνας έως 120KB.",
+                "Η εικόνα προφίλ πρέπει να είναι PNG, JPEG ή WebP έως 512×512 και 120KB.",
             ))
         }
     };
@@ -296,9 +397,7 @@ pub async fn update_profile(
             .execute(&mut *tx)
             .await
             .map_err(|error| match &error {
-                sqlx::Error::Database(db) if db.is_unique_violation() => {
-                    AppError::conflict("username_taken", "Αυτό το username χρησιμοποιείται ήδη.")
-                }
+                sqlx::Error::Database(db) if db.is_unique_violation() => username_taken(),
                 _ => error.into(),
             })?;
     }
@@ -394,7 +493,7 @@ pub async fn publish_stats(
     )
     .bind(&user.account_id)
     .bind(xp)
-    .bind(body.week_xp.clamp(0, xp))
+    .bind(body.week_xp.clamp(0, xp.min(WEEK_XP_MAX)))
     .bind(sqlx::types::Json(badges))
     .bind(sqlx::types::Json(ladders))
     .bind(streak)
@@ -408,7 +507,8 @@ pub async fn publish_stats(
 
 // ── Φίλοι και αιτήματα ──────────────────────────────────────────────────────────
 
-/// Φίλοι μαζί με τα αιτήματα που εκκρεμούν· τα ξεχωρίζει το `friendship`.
+/// Φίλοι μαζί με τα αιτήματα που εκκρεμούν· τα ξεχωρίζει το `friendship`. Τα αιτήματα πρώτα,
+/// για να μην τα κόψει ποτέ το όριο: πρέπει να μπορεί να τα απορρίψει.
 pub async fn friends(
     State(state): State<AppState>,
     EntitledUser(user): EntitledUser,
@@ -416,7 +516,8 @@ pub async fn friends(
     let people = sqlx::query_as(person!(
         "AND a.id IN (SELECT addressee_id FROM friendships WHERE requester_id = ?1
                       UNION SELECT requester_id FROM friendships WHERE addressee_id = ?1)
-         ORDER BY altitude_m DESC, a.created_at"
+         ORDER BY f.status = 'accepted', altitude_m DESC, a.created_at
+         LIMIT 1000"
     ))
     .bind(&user.account_id)
     .bind(week_start())
@@ -498,6 +599,9 @@ async fn connect(
         _ if consent == Consent::Both => "accepted",
         _ => "pending",
     };
+    if existing.is_none() && status == "pending" {
+        room_for_request(&mut tx, from, to).await?;
+    }
     if existing.is_some() {
         sqlx::query(
             "UPDATE friendships SET status = ?3, updated_at = ?4
@@ -521,6 +625,38 @@ async fn connect(
     Ok(Json(serde_json::json!({ "status": status })))
 }
 
+/// Μετρούν μόνο όσα φαίνονται στις λίστες, αλλιώς κάποιος θα έμενε γεμάτος από αιτήματα
+/// κλειστών λογαριασμών που δεν μπορεί να σβήσει.
+async fn room_for_request(
+    db: &mut sqlx::SqliteConnection,
+    from: &str,
+    to: &str,
+) -> Result<(), AppError> {
+    let (sent, received): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM friendships f JOIN accounts a ON a.id = f.addressee_id
+                 WHERE f.requester_id = ?1 AND f.status = 'pending' AND a.disabled = 0),
+                (SELECT COUNT(*) FROM friendships f JOIN accounts a ON a.id = f.requester_id
+                 WHERE f.addressee_id = ?2 AND f.status = 'pending' AND a.disabled = 0)",
+    )
+    .bind(from)
+    .bind(to)
+    .fetch_one(db)
+    .await?;
+    if sent >= MAX_SENT_REQUESTS {
+        return Err(AppError::conflict(
+            "too_many_sent",
+            "Έχεις πολλά αιτήματα που περιμένουν. Ακύρωσε κάποια ή στείλε τον σύνδεσμό σου.",
+        ));
+    }
+    if received >= MAX_RECEIVED_REQUESTS {
+        return Err(AppError::conflict(
+            "too_many_received",
+            "Αυτό το άτομο έχει πολλά αιτήματα που περιμένουν. Ζήτησε τον σύνδεσμό του.",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn accept_request(
     State(state): State<AppState>,
     EntitledUser(user): EntitledUser,
@@ -542,28 +678,46 @@ pub async fn accept_request(
 }
 
 /// Απόρριψη, ακύρωση και διαγραφή φίλου: και τα τρία σβήνουν ό,τι υπάρχει μεταξύ τους.
+/// Ο πρώην φίλος ίσως έχει ακόμα τον σύνδεσμό μου, που θα τον έκανε πάλι φίλο χωρίς να
+/// ρωτηθώ και θα έδειχνε το κλειστό μου προφίλ: παύει να ισχύει.
 pub async fn remove_friend(
     State(state): State<AppState>,
     user: AuthUser,
     Path(other): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    forget_edge(&state.pool, &user.account_id, &other).await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let status = forget_edge(&mut *tx, &user.account_id, &other).await?;
+    if status.as_deref() == Some("accepted") {
+        forget_invite(&mut *tx, &user.account_id).await?;
+    }
+    tx.commit().await?;
     Ok(Json(serde_json::json!({})))
 }
 
+/// Γυρίζει το `status` που είχαν, αν υπήρχε κάτι.
 async fn forget_edge(
     db: impl sqlx::SqliteExecutor<'_>,
     one: &str,
     other: &str,
-) -> Result<(), AppError> {
-    sqlx::query(
+) -> Result<Option<String>, AppError> {
+    let status = sqlx::query_scalar(
         "DELETE FROM friendships
-         WHERE (requester_id = ?1 AND addressee_id = ?2) OR (requester_id = ?2 AND addressee_id = ?1)",
+         WHERE (requester_id = ?1 AND addressee_id = ?2) OR (requester_id = ?2 AND addressee_id = ?1)
+         RETURNING status",
     )
     .bind(one)
     .bind(other)
-    .execute(db)
+    .fetch_optional(db)
     .await?;
+    Ok(status)
+}
+
+/// Ο επόμενος φτιάχνεται όταν ξαναζητηθεί.
+async fn forget_invite(db: impl sqlx::SqliteExecutor<'_>, account: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE accounts SET invite_token = NULL WHERE id = ?")
+        .bind(account)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -655,12 +809,13 @@ pub async fn accept_invite(
 
 // ── Αποκλεισμός ─────────────────────────────────────────────────────────────────
 
+/// Με το όνομα που έβλεπε όταν τον απέκλεισε, ποτέ το τωρινό: ο άλλος ίσως το άλλαξε για να
+/// μην τον βρίσκει.
 #[derive(Serialize, sqlx::FromRow)]
 pub struct BlockedPerson {
     account_id: String,
     username: Option<String>,
-    /// Μόνο όταν δεν υπάρχει username: αλλιώς ένας αποκλεισμός θα έδειχνε το όνομα που
-    /// κρύβει ένα κλειστό προφίλ.
+    /// Μόνο όταν δεν υπήρχε username.
     display_name: Option<String>,
 }
 
@@ -669,10 +824,8 @@ pub async fn blocked(
     user: AuthUser,
 ) -> Result<Json<Vec<BlockedPerson>>, AppError> {
     let people = sqlx::query_as(
-        "SELECT a.id AS account_id, a.username,
-                CASE WHEN a.username IS NULL THEN a.display_name END AS display_name
-         FROM blocks b JOIN accounts a ON a.id = b.blocked_id
-         WHERE b.blocker_id = ? ORDER BY b.created_at DESC",
+        "SELECT blocked_id AS account_id, username, display_name
+         FROM blocks WHERE blocker_id = ? ORDER BY created_at DESC LIMIT 1000",
     )
     .bind(&user.account_id)
     .fetch_all(&state.pool)
@@ -688,24 +841,37 @@ pub async fn block(
     Path(other): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // Όποιος έχει μόνο το id, π.χ. από παλιά φιλία, δεν μαθαίνει όνομα αποκλείοντας.
+    let seen: Option<Person> = sqlx::query_as(person!(
+        "AND a.id = ?3 AND (p.id IS NOT NULL OR f.status IS NOT NULL)"
+    ))
+    .bind(&user.account_id)
+    .bind(week_start())
+    .bind(&other)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (username, display_name) = match seen {
+        Some(person) if person.username.is_some() => (person.username, None),
+        Some(person) => (None, person.display_name),
+        None => (None, None),
+    };
     let blocked = sqlx::query(
-        "INSERT INTO blocks (blocker_id, blocked_id, created_at)
-         SELECT ?1, id, ?3 FROM accounts WHERE id = ?2 AND id != ?1
+        "INSERT INTO blocks (blocker_id, blocked_id, created_at, username, display_name)
+         SELECT ?1, id, ?3, ?4, ?5 FROM accounts WHERE id = ?2 AND id != ?1
          ON CONFLICT DO UPDATE SET created_at = created_at",
     )
     .bind(&user.account_id)
     .bind(&other)
     .bind(now_iso())
+    .bind(username)
+    .bind(display_name)
     .execute(&mut *tx)
     .await?;
     if blocked.rows_affected() == 0 {
         return Err(AppError::not_found());
     }
     forget_edge(&mut *tx, &user.account_id, &other).await?;
-    sqlx::query("UPDATE accounts SET invite_token = NULL WHERE id = ?")
-        .bind(&user.account_id)
-        .execute(&mut *tx)
-        .await?;
+    forget_invite(&mut *tx, &user.account_id).await?;
     tx.commit().await?;
     Ok(Json(serde_json::json!({})))
 }
@@ -798,7 +964,9 @@ pub struct SearchQuery {
     q: String,
 }
 
-/// Μόνο όσοι έχουν ανοίξει το προφίλ τους σε όλους. Από δύο γράμματα και πάνω.
+/// Μόνο όσοι έχουν ανοίξει το προφίλ τους σε όλους. Από δύο γράμματα και πάνω. Πρώτος ο
+/// παλιότερος λογαριασμός και όχι το υψόμετρο, που το δηλώνει ο καθένας μόνος του: αλλιώς
+/// λίγοι ψεύτικοι με το ίδιο όνομα θα έκρυβαν τον αληθινό.
 pub async fn search(
     State(state): State<AppState>,
     EntitledUser(user): EntitledUser,
@@ -812,7 +980,9 @@ pub async fn search(
     let people = sqlx::query_as(person!(
         "AND a.share_profile = 1 AND a.username IS NOT NULL AND a.id != ?1
          AND (instr(a.username, ?3) > 0 OR instr(COALESCE(a.search_name, ''), ?3) > 0)
-         ORDER BY a.username != ?3, altitude_m DESC, a.username
+         ORDER BY a.username != ?3,
+                  instr(a.username, ?3) != 1 AND instr(COALESCE(a.search_name, ''), ?3) != 1,
+                  a.created_at, a.id
          LIMIT 8"
     ))
     .bind(&user.account_id)
@@ -911,5 +1081,76 @@ fn decode_avatar(raw: &str) -> Option<(&'static str, Vec<u8>)> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(payload)
         .ok()?;
-    Some((normalized, bytes))
+    let (width, height) = image_size(normalized, &bytes)?;
+    let fits = |side| (1..=AVATAR_MAX_SIDE).contains(&side);
+    (fits(width) && fits(height)).then_some((normalized, bytes))
+}
+
+/// Πλάτος και ύψος από την κεφαλίδα, χωρίς να ανοίξει η εικόνα: λίγα KB γίνονται εύκολα
+/// ένα GB στη μνήμη όποιου τη δει. Ό,τι δεν έχει τη συνηθισμένη μορφή απορρίπτεται, γιατί
+/// ένας browser ίσως διάβαζε εκεί άλλο μέγεθος από εμάς.
+fn image_size(mime: &str, bytes: &[u8]) -> Option<(u32, u32)> {
+    match mime {
+        "image/png" => png_size(bytes),
+        "image/jpeg" => jpeg_size(bytes),
+        _ => webp_size(bytes),
+    }
+}
+
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let header = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")?;
+    Some((big_endian(header.get(..4)?), big_endian(header.get(4..8)?)))
+}
+
+/// Προχωρά από τμήμα σε τμήμα ως εκείνο που γράφει το μέγεθος.
+fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut rest = bytes.strip_prefix(b"\xff\xd8")?;
+    loop {
+        let (marker, segment) = rest.split_first_chunk::<2>()?;
+        let length = big_endian(segment.get(..2)?) as usize;
+        let data = segment.get(2..length)?;
+        match marker {
+            [0xff, 0xc0..=0xc2] => {
+                return Some((big_endian(data.get(3..5)?), big_endian(data.get(1..3)?)));
+            }
+            [0xff, 0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe] => rest = &segment[length..],
+            _ => return None,
+        }
+    }
+}
+
+fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let chunk = bytes.strip_prefix(b"RIFF")?.get(4..)?;
+    let (kind, data) = chunk.strip_prefix(b"WEBP")?.split_first_chunk::<4>()?;
+    let data = data.get(4..)?;
+    match kind {
+        b"VP8X" => Some((
+            little_endian(data.get(4..7)?) + 1,
+            little_endian(data.get(7..10)?) + 1,
+        )),
+        b"VP8L" => {
+            let sides = little_endian(data.strip_prefix(b"\x2f")?.get(..4)?);
+            Some(((sides & 0x3fff) + 1, (sides >> 14 & 0x3fff) + 1))
+        }
+        b"VP8 " => {
+            let sides = data.get(3..)?.strip_prefix(b"\x9d\x01\x2a")?;
+            Some((
+                little_endian(sides.get(..2)?) & 0x3fff,
+                little_endian(sides.get(2..4)?) & 0x3fff,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Έως τέσσερα bytes.
+fn big_endian(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0, |n, byte| n << 8 | u32::from(*byte))
+}
+
+fn little_endian(bytes: &[u8]) -> u32 {
+    bytes
+        .iter()
+        .rev()
+        .fold(0, |n, byte| n << 8 | u32::from(*byte))
 }

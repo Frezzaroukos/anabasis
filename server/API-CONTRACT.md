@@ -17,7 +17,7 @@ last-write-wins. Ο `sync_seq` είναι server-assigned ΜΟΝΟ για το c
 - Auth: `Authorization: Bearer <token>` — opaque 256-bit random token (base64url).
   Στη βάση αποθηκεύεται ΜΟΝΟ το SHA-256 hash του.
 - Όλα τα σώματα JSON. Σφάλματα: `{ "error": "<code>", "message": "<ανθρώπινο>" }`
-  με σωστό HTTP status (400/401/402/403/409/423/429/500/502). Τα `code` είναι σταθερά:
+  με σωστό HTTP status (400/401/402/403/409/413/423/429/500/502/507). Τα `code` είναι σταθερά:
   ο client τα μεταφράζει, το `message` είναι για logs και για άγνωστους κωδικούς.
 - `402 plan_required`: ο λογαριασμός δεν έχει πρόσβαση (δες «Πρόσβαση»).
 - Timestamps: ISO-8601 UTC strings (όπως ήδη στο IndexedDB schema).
@@ -99,7 +99,7 @@ email_codes(                 -- migration 0018· εξαψήφιοι κωδικο
   account_id TEXT            -- (0019) μόνο στην αλλαγή email· τέτοιος κωδικός δεν συνδέει
 )
 friendships(requester_id, addressee_id, status 'pending'|'accepted', …)  -- migration 0004
-blocks(blocker_id, blocked_id, created_at)                               -- migration 0019
+blocks(blocker_id, blocked_id, created_at, username, display_name)      -- migrations 0019, 0022
 oauth_exchanges(             -- migration 0018· από το Google στο session, μία χρήση
   code_hash TEXT PK, account_id TEXT, is_new INTEGER, expires_at TEXT
 )
@@ -297,24 +297,30 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
   friends_count, incoming_count, outgoing_count, moderation: { at, reason } | null }`.
 - `POST /api/social/profile` body `{ username?, display_name?, avatar_url?, bio?,
   share_profile?, moderation_seen? }` — ό,τι λείπει μένει, το `""` σβήνει. Όλα ή τίποτα.
-  Όνομα έως 40 χαρακτήρες, βιογραφικό έως 160, μία γραμμή. 409 `username_taken`· 400
-  `invalid_username` (3–20, `a-z 0-9 _`), `invalid_avatar` (data URL webp/jpeg/png έως 120KB).
+  Όνομα έως 40 χαρακτήρες, βιογραφικό έως 160, μία γραμμή, χωρίς αόρατους
+  χαρακτήρες. 409 `username_taken` (και για όσα μοιάζουν δικά μας: `anabasis`, `support`…)· 400
+  `invalid_username` (3–20, `a-z 0-9 _`), `invalid_avatar` (data URL έως 120KB με αληθινό
+  webp/jpeg/png, όπως δηλώνεται, έως 512×512).
 - `GET /api/social/avatar/<token>` (χωρίς auth, 300/min) → η εικόνα. Το token αλλάζει με
   κάθε νέα εικόνα.
 - `POST /api/social/stats` body `{ xp, week_xp, streak_days, longest_streak_days, badges,
-  ladders }` → `{ altitude_m }`. 10 xp = 1 m. Άγνωστα σήματα και αδύνατα σκαλιά πετιούνται.
-- `GET /api/social/friends` → `[Person]`: φίλοι και εκκρεμή αιτήματα μαζί.
+  ladders }` → `{ altitude_m }`. 10 xp = 1 m, έως 500.000 m και 3.000 m την εβδομάδα.
+  Άγνωστα σήματα και αδύνατα σκαλιά πετιούνται.
+- `GET /api/social/friends` → `[Person]`: πρώτα τα εκκρεμή αιτήματα, μετά οι φίλοι, έως 1000.
 - `POST /api/social/requests` body `{ username }` → `{ status: "pending"|"accepted" }`·
-  409 `already_friends`. `POST /requests/{id}/accept`. `POST /friends/{id}/remove`
-  (απόρριψη, ακύρωση, διαγραφή).
+  409 `already_friends`, `too_many_sent` (200 δικά μου περιμένουν απάντηση),
+  `too_many_received` (300 περιμένουν τον άλλο). `POST /requests/{id}/accept`.
+  `POST /friends/{id}/remove` (απόρριψη, ακύρωση, διαγραφή)· η διαγραφή φίλου αλλάζει και τον σύνδεσμο πρόσκλησής μου.
 - `GET /api/social/invite` → `{ token }`, ο σύνδεσμός μου (`/i/<token>`).
   `POST /invite/reset` → νέος, ο παλιός σβήνει. `GET /public/invite/{token}` (χωρίς auth) →
   `{ username, display_name, avatar_url, altitude_m }`. `POST /invite/{token}/accept` →
   φίλοι αμέσως: ο ένας έδωσε τον σύνδεσμο, ο άλλος τον άνοιξε. 409 `own_invite` στον δικό μου.
-- `GET /api/social/blocks` → `[{ account_id, username, display_name }]` (`display_name` μόνο
-  χωρίς username)· `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται,
+- `GET /api/social/blocks` → `[{ account_id, username, display_name }]`, έως 1000, με το όνομα
+  που έβλεπα όταν απέκλεισα (`display_name` μόνο χωρίς username, και τα δύο `null` αν δεν
+  έβλεπα κανένα)· `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται,
   και ο σύνδεσμος πρόσκλησής μου αλλάζει.
-- `GET /api/social/search?q=` — από 2 γράμματα, μόνο ανοιχτά προφίλ, έως 8.
+- `GET /api/social/search?q=` — από 2 γράμματα, μόνο ανοιχτά προφίλ, έως 8. Πρώτα το ακριβές
+  username, μετά όσα ονόματα αρχίζουν έτσι, μετά οι παλιότεροι λογαριασμοί.
 - `GET /api/social/user/{username}` · `GET /api/social/public/user/{username}` (χωρίς
   auth, `account_id` και `friendship` πάντα `null`).
 - `POST /api/social/report` body `{ account_id, reason, note? }` — `reason` ∈
@@ -331,8 +337,20 @@ last-push/σειρά άφιξης**: νεότερο `updated_at` κερδίζε�
 `updated_at` μπροστά από το server-now κόβεται (bounded forward-skew clamp) ΚΑΙ
 στη σύγκριση ΚΑΙ στο αποθηκευμένο payload, ώστε ένα μελλοντικό-dated row να μη
 «κλειδώνει» τη νίκη για πάντα. Ο νικητής: bump `accounts.last_seq`, upsert στο
-sync_rows με νέο seq, `deleted` από το `payload.deleted_at`. Όριο: 5000
-rows/request (413). 200: `{ cursor: <νέο max seq>, reset_required: bool }`.
+sync_rows με νέο seq, `deleted` από το `payload.deleted_at`. Row που κόπηκε στο
+server-now και κατά τα άλλα είναι ίδιο με το αποθηκευμένο δεν αλλάζει τίποτα.
+200: `{ cursor: <νέο max seq>, reset_required: bool }`.
+
+Όλα ή τίποτα: με οποιοδήποτε σφάλμα δεν έχει γραφτεί κανένα row. Τα όρια:
+
+| Κωδικός | Πότε | Τι κάνει ο client |
+|---|---|---|
+| 413 `payload_too_large` | πάνω από 5000 rows ή 4 MB στο request | στέλνει μικρότερα |
+| 413 `row_too_large` | ένα row πάνω από 64 KB | αφήνει έξω αυτό το row |
+| 507 `quota_exceeded` | νέα rows πάνω από 100.000 ή 50 MB στον λογαριασμό | σταματά ώσπου να διαγραφούν δεδομένα |
+
+Αλλαγές και διαγραφές όσων υπάρχουν περνούν και από γεμάτο λογαριασμό, αρκεί να μη
+στέλνονται μαζί με νέα rows. Όσες μεγαλώνουν τα rows περνούν ως τα 55 MB.
 
 **gc_floor guard στο push** (αντιστοιχεί στο pull guard): το `cursor` είναι ο
 pull cursor της συσκευής. Αν `cursor > 0 && cursor < gc_floor`, ο server
@@ -350,7 +368,9 @@ floor. **Συμβατότητα:** `cursor` απόν (παλιός client) ⇒ �
 ### POST /api/sync/pull  (auth)
 Body: `{ cursor: <i64, 0 για φρέσκια συσκευή>, limit?: <=2000 default 1000 }`
 200: `{ changes: [ { tbl, rows: [...] } ], cursor: <max seq returned>, has_more: bool }`
-Rows με `seq > cursor` ORDER BY seq, LIMIT· μέσα σε μία read transaction.
+Rows με `seq > cursor` ORDER BY seq, LIMIT· μέσα σε μία read transaction. Η σελίδα
+κλείνει και στα 2 MB, άρα μπορεί να έχει λιγότερα rows από το `limit` (πάντα τουλάχιστον
+ένα, αν υπάρχει): τι μένει το λέει μόνο το `has_more`.
 Tombstones (deleted=1) επιστρέφονται κανονικά — ο client κάνει bulkPut το
 payload (που ήδη κουβαλά deleted_at).
 

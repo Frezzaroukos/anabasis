@@ -6,6 +6,7 @@ use anabasis_api::app::AppState;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
+use base64::Engine;
 use common::*;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -40,6 +41,11 @@ impl Climber {
     async fn accept(&self, app: &Router, other: &Climber) -> StatusCode {
         let uri = format!("/api/social/requests/{}/accept", other.id);
         self.post(app, &uri, json!({})).await.0
+    }
+
+    async fn remove(&self, app: &Router, other: &Climber) {
+        let uri = format!("/api/social/friends/{}/remove", other.id);
+        assert_eq!(self.post(app, &uri, json!({})).await.0, StatusCode::OK);
     }
 
     /// `(username, σχέση)` για κάθε γραμμή της λίστας του.
@@ -134,6 +140,81 @@ async fn a_username_belongs_to_one_person() {
 }
 
 #[tokio::test]
+async fn nobody_can_pass_for_the_app() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    for name in [
+        "admin",
+        "Support",
+        "help",
+        "moderator",
+        "billing",
+        "_admin_1",
+        "sup_port",
+        "anabasis",
+        "anabasis_team",
+        "the_ana_basis",
+    ] {
+        let uri = "/api/social/profile";
+        let (status, body) = me.post(&app, uri, json!({ "username": name })).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{name}");
+        assert_eq!(body["error"], "username_taken", "{name}");
+    }
+    for name in ["administer", "helpful_nikos", "maria_k", "2027"] {
+        let profile = me.profile(&app, json!({ "username": name })).await;
+        assert_eq!(profile["username"], name);
+    }
+    let owner = admin(&app, &state).await;
+    let profile = owner.profile(&app, json!({ "username": "anabasis" })).await;
+    assert_eq!(profile["username"], "anabasis");
+}
+
+#[tokio::test]
+async fn a_name_is_what_it_looks_like() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    for name in [
+        "Νίκη Παπαϊωάννου-Αΐδα",
+        "ᾯδὴ Ἀθηνᾶ",
+        "O'Neil",
+        "Seán O’Brien",
+        "Nguyễn Thị Ánh",
+        "محمد",
+        "李小龍",
+        "ကြောင်း",
+        "Άννα 👩‍👩‍👧‍👦 ❤️‍🔥 🧗🏽‍♀️",
+        "🏴󠁧󠁢󠁳󠁣󠁴󠁿 🇬🇷 1️⃣",
+        "🏔️",
+        ":)",
+    ] {
+        let profile = me
+            .profile(&app, json!({ "display_name": name, "bio": name }))
+            .await;
+        assert_eq!(profile["display_name"], name);
+        assert_eq!(profile["bio"], name);
+    }
+
+    let stacked = format!("A{}", "\u{301}\u{200B}".repeat(39));
+    for (raw, clean) in [
+        ("\u{200B}", Value::Null),
+        ("\u{3164}", Value::Null),
+        ("\u{2800} \u{200D}\u{FE0F}", Value::Null),
+        ("\u{301}\u{301}", Value::Null),
+        ("\u{E0041}\u{E0042}", Value::Null),
+        ("\u{202E}ecilA", json!("ecilA")),
+        ("Al\u{200D}ice\u{2067}\u{AD}", json!("Alice")),
+        ("Νι\u{301}κη", json!("Νίκη")),
+        (&stacked, json!("Á\u{301}\u{301}\u{301}")),
+    ] {
+        let profile = me
+            .profile(&app, json!({ "display_name": raw, "bio": raw }))
+            .await;
+        assert_eq!(profile["display_name"], clean, "{raw:?}");
+        assert_eq!(profile["bio"], clean, "{raw:?}");
+    }
+}
+
+#[tokio::test]
 async fn the_profile_saves_everything_or_nothing() {
     let (app, _state, _dir) = test_app(None).await;
     climber(&app, "taken").await;
@@ -185,6 +266,119 @@ async fn the_picture_has_a_secret_address_that_changes() {
     assert_eq!(fetch(first).await.status(), StatusCode::NOT_FOUND);
     let none = me.profile(&app, json!({ "avatar_url": "" })).await;
     assert_eq!(none["avatar_url"], Value::Null);
+}
+
+fn data_url(mime: &str, image: &[u8]) -> String {
+    let image = base64::engine::general_purpose::STANDARD.encode(image);
+    format!("data:{mime};base64,{image}")
+}
+
+/// Αντίγραφο της εικόνας με άλλα bytes στη θέση `at`.
+fn patched(image: &[u8], at: usize, bytes: &[u8]) -> Vec<u8> {
+    let mut image = image.to_vec();
+    image[at..at + bytes.len()].copy_from_slice(bytes);
+    image
+}
+
+const AVATAR_PNG: &[u8] = include_bytes!("images/avatar.png");
+const AVATAR_JPG: &[u8] = include_bytes!("images/avatar.jpg");
+const AVATAR_WEBP: &[u8] = include_bytes!("images/avatar.webp");
+const ALPHA_WEBP: &[u8] = include_bytes!("images/alpha.webp");
+const LOSSLESS_WEBP: &[u8] = include_bytes!("images/lossless.webp");
+
+#[tokio::test]
+async fn a_picture_is_a_real_image_of_a_size_everyone_can_open() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let mut url = Value::Null;
+    for (mime, image) in [
+        ("image/png", AVATAR_PNG),
+        ("image/jpeg", AVATAR_JPG),
+        ("image/jpg", AVATAR_JPG),
+        ("image/webp", ALPHA_WEBP),
+        ("image/webp", LOSSLESS_WEBP),
+        ("image/webp", AVATAR_WEBP),
+    ] {
+        let patch = json!({ "avatar_url": data_url(mime, image) });
+        url = me.profile(&app, patch).await["avatar_url"].clone();
+    }
+
+    let sof = AVATAR_JPG
+        .windows(2)
+        .position(|marker| marker == b"\xff\xc0")
+        .unwrap();
+    // Ένα περιττό 0xff πριν από το αληθινό μέγεθος, και ένα ψεύτικο εκεί όπου θα κατέληγε
+    // όποιος το διάβαζε ως τμήμα. Οι browsers βλέπουν 9000×9000.
+    let mut padded = patched(AVATAR_JPG, sof + 5, &[0x23, 0x28, 0x23, 0x28]);
+    padded.insert(sof, 0xff);
+    padded.resize(sof + 2 + 0xc000, 0);
+    padded.extend(b"\xff\xc0\x00\x0b\x08\x01\x00\x01\x00\x01\x01\x11\x00");
+
+    for (what, mime, image) in [
+        (
+            "11500 px",
+            "image/png",
+            &patched(AVATAR_PNG, 16, &[0, 0, 0x2c, 0xec])[..],
+        ),
+        (
+            "513 px",
+            "image/png",
+            &patched(AVATAR_PNG, 20, &[0, 0, 2, 1]),
+        ),
+        ("0 px", "image/png", &patched(AVATAR_PNG, 16, &[0; 4])),
+        (
+            "9000 px",
+            "image/jpeg",
+            &patched(AVATAR_JPG, sof + 5, &[0x23, 0x28]),
+        ),
+        ("κρυμμένα 9000 px", "image/jpeg", &padded),
+        (
+            "16383 px",
+            "image/webp",
+            &patched(AVATAR_WEBP, 26, &[0xff, 0x3f]),
+        ),
+        (
+            "16383 px",
+            "image/webp",
+            &patched(LOSSLESS_WEBP, 21, &[0xff, 0xff]),
+        ),
+        (
+            "65536 px",
+            "image/webp",
+            &patched(ALPHA_WEBP, 24, &[0xff, 0xff]),
+        ),
+        ("JPEG ως PNG", "image/png", AVATAR_JPG),
+        ("PNG ως WebP", "image/webp", AVATAR_PNG),
+        ("κείμενο", "image/png", b"<script>alert(1)</script>"),
+        ("μισή κεφαλίδα", "image/jpeg", &AVATAR_JPG[..sof + 4]),
+        ("τίποτα", "image/webp", b""),
+    ] {
+        let patch = json!({ "avatar_url": data_url(mime, image) });
+        let (status, body) = me.post(&app, "/api/social/profile", patch).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{what}");
+        assert_eq!(body["error"], "invalid_avatar", "{what}");
+    }
+    let (_, profile) = me.get(&app, "/api/social/me").await;
+    assert_eq!(profile["avatar_url"], url, "η παλιά εικόνα μένει");
+
+    // Ό,τι είχε περάσει πριν από τον έλεγχο δεν σερβίρεται πια.
+    let request = || {
+        Request::get(url.as_str().unwrap())
+            .body(Body::empty())
+            .unwrap()
+    };
+    let served = app.clone().oneshot(request()).await.unwrap();
+    assert_eq!(served.headers()["content-type"], "image/webp");
+    sqlx::query("UPDATE accounts SET avatar_url = ?")
+        .bind(data_url(
+            "image/png",
+            &patched(AVATAR_PNG, 16, &[0, 0, 0x2c, 0xec]),
+        ))
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let served = app.clone().oneshot(request()).await.unwrap();
+    assert_eq!(served.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -286,8 +480,7 @@ async fn a_request_becomes_a_friendship_only_when_the_other_accepts() {
     assert_eq!(seen["friendship"], "friend");
     assert_eq!(a.ask(&app, "bbb").await.1["error"], "already_friends");
 
-    let uri = format!("/api/social/friends/{}/remove", b.id);
-    assert_eq!(a.post(&app, &uri, json!({})).await.0, StatusCode::OK);
+    a.remove(&app, &b).await;
     assert!(a.people(&app).await.is_empty() && b.people(&app).await.is_empty());
 }
 
@@ -410,6 +603,105 @@ async fn a_closed_account_leaves_every_list_and_count() {
     assert_eq!(common::me(&app, &me.token).await["friend_requests"], 0);
 }
 
+/// `count` λογαριασμοί χωρίς κωδικό, με ids και ονόματα `crowd_1`, `crowd_2`…
+async fn crowd(state: &AppState, count: i64) {
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+         INSERT INTO accounts (id, email, password_hash, created_at, username)
+         SELECT 'crowd_' || i, 'crowd_' || i || '@example.com', '', '2026-01-01T00:00:00Z',
+                'crowd_' || i
+         FROM n",
+    )
+    .bind(count)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+}
+
+/// Σχέση ανάμεσα στον `id` και σε όλο το πλήθος: `received`, `sent` ή `accepted`.
+async fn join_crowd(state: &AppState, id: &str, kind: &str) {
+    sqlx::query(
+        "INSERT INTO friendships
+         SELECT CASE WHEN ?2 = 'sent' THEN ?1 ELSE id END,
+                CASE WHEN ?2 = 'sent' THEN id ELSE ?1 END,
+                CASE WHEN ?2 = 'accepted' THEN 'accepted' ELSE 'pending' END,
+                created_at, created_at
+         FROM accounts WHERE id LIKE 'crowd_%'",
+    )
+    .bind(id)
+    .bind(kind)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn nobody_is_buried_under_requests() {
+    let (app, state, _dir) = test_app(None).await;
+    let coach = climber(&app, "coach").await;
+    let late = climber(&app, "late").await;
+    crowd(&state, 299).await;
+    join_crowd(&state, &coach.id, "received").await;
+    let last = climber(&app, "last").await;
+    assert_eq!(last.ask(&app, "coach").await.1["status"], "pending");
+
+    let (status, body) = late.ask(&app, "coach").await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::CONFLICT, &json!("too_many_received"))
+    );
+    assert_eq!(last.ask(&app, "coach").await.1["status"], "pending");
+    assert_eq!(coach.people(&app).await.len(), 300, "τα βλέπει όλα");
+
+    // Γεμάτος, δέχεται, ζητά και καλεί κανονικά.
+    assert_eq!(coach.ask(&app, "crowd_1").await.1["status"], "accepted");
+    assert_eq!(coach.ask(&app, "late").await.1["status"], "pending");
+    friends(&app, &coach, &climber(&app, "guest").await).await;
+
+    // Όσα έστειλαν λογαριασμοί που έκλεισαν δεν πιάνουν θέση.
+    sqlx::query("DELETE FROM friendships WHERE requester_id = ?")
+        .bind(&coach.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let other = climber(&app, "other").await;
+    assert_eq!(other.ask(&app, "coach").await.1["status"], "pending");
+    assert_eq!(
+        late.ask(&app, "coach").await.1["error"],
+        "too_many_received"
+    );
+    sqlx::query("UPDATE accounts SET disabled = 1 WHERE id LIKE 'crowd_%'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(late.ask(&app, "coach").await.1["status"], "pending");
+}
+
+#[tokio::test]
+async fn nobody_sends_requests_without_end() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    crowd(&state, 199).await;
+    join_crowd(&state, &me.id, "sent").await;
+    let class: Vec<_> = [climber(&app, "one").await, climber(&app, "two").await].into();
+    assert_eq!(me.ask(&app, "one").await.1["status"], "pending");
+    assert_eq!(me.ask(&app, "two").await.1["error"], "too_many_sent");
+    me.remove(&app, &class[0]).await;
+    assert_eq!(me.ask(&app, "two").await.1["status"], "pending");
+}
+
+#[tokio::test]
+async fn a_very_long_list_still_shows_every_request() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    crowd(&state, 1200).await;
+    join_crowd(&state, &me.id, "accepted").await;
+    climber(&app, "newcomer").await.ask(&app, "me_").await;
+    let people = me.people(&app).await;
+    assert_eq!(people.len(), 1000);
+    assert_eq!(people[0], ("newcomer".into(), "in".into()));
+}
+
 // ── Αναζήτηση ───────────────────────────────────────────────────────────────────
 
 #[tokio::test]
@@ -453,6 +745,45 @@ async fn search_finds_only_open_profiles() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn invented_numbers_do_not_hide_anyone_from_search() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let public = |name: &str| json!({ "share_profile": true, "display_name": name });
+    let real = climber(&app, "niki_real").await;
+    real.profile(&app, public("Νίκη Π.")).await;
+    let loose = climber(&app, "old_friend").await;
+    loose.profile(&app, public("Η Νίκη")).await;
+    sqlx::query("UPDATE accounts SET created_at = '2026-01-01T00:00:00Z' WHERE id = ?")
+        .bind(&loose.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let stats = json!({ "xp": 100_000_000_000_i64, "week_xp": 100_000_000_000_i64,
+        "streak_days": 0, "longest_streak_days": 0 });
+    for i in 0..8 {
+        let fake = climber(&app, &format!("aa_{i}")).await;
+        fake.profile(&app, public("Νίκη Π.")).await;
+        let (_, body) = fake.post(&app, "/api/social/stats", stats.clone()).await;
+        assert_eq!(body["altitude_m"], 500_000);
+    }
+
+    let (_, found) = me
+        .get(&app, "/api/social/search?q=%CE%BD%CE%B9%CE%BA%CE%B7")
+        .await;
+    assert_eq!(found.as_array().unwrap().len(), 8);
+    assert_eq!(
+        found[0]["username"], "niki_real",
+        "αρχίζει έτσι και ήρθε πρώτος"
+    );
+    assert_eq!(
+        (&found[1]["altitude_m"], &found[1]["week_m"]),
+        (&json!(500_000), &json!(3000))
+    );
+    let (_, found) = me.get(&app, "/api/social/search?q=aa_7").await;
+    assert_eq!(found[0]["username"], "aa_7", "το ακριβές username πρώτο");
+}
+
 // ── Πρόσκληση ───────────────────────────────────────────────────────────────────
 
 #[tokio::test]
@@ -488,6 +819,44 @@ async fn an_invite_link_makes_friends_without_a_username() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(is_not_found(guest.open_invite(&app, &link).await));
     assert_eq!(host.people(&app).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_removed_friend_cannot_return_with_the_old_link() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let former = climber(&app, "former").await;
+    let stays = climber(&app, "stays").await;
+    let link = me.invite_token(&app).await;
+    let theirs = former.invite_token(&app).await;
+    for friend in [&former, &stays] {
+        assert_eq!(friend.open_invite(&app, &link).await.0, StatusCode::OK);
+    }
+
+    me.remove(&app, &former).await;
+    assert!(is_not_found(former.open_invite(&app, &link).await));
+    let preview = format!("/api/social/public/invite/{link}");
+    assert!(is_not_found(call(&app, "GET", &preview, None, None).await));
+    assert_eq!(me.people(&app).await, [("stays".into(), "friend".into())]);
+    assert_eq!(former.invite_token(&app).await, theirs, "του άλλου μένει");
+
+    let fresh = me.invite_token(&app).await;
+    assert_eq!(former.open_invite(&app, &fresh).await.0, StatusCode::OK);
+}
+
+/// Ο σύνδεσμος που έχει μοιράσει δεν χαλά κάθε φορά που απορρίπτει ή ακυρώνει κάτι.
+#[tokio::test]
+async fn declining_or_cancelling_keeps_the_invite_link() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let other = climber(&app, "other").await;
+    let link = me.invite_token(&app).await;
+    other.ask(&app, "me_").await;
+    me.remove(&app, &other).await;
+    me.ask(&app, "other").await;
+    me.remove(&app, &other).await;
+    assert!(me.people(&app).await.is_empty());
+    assert_eq!(me.invite_token(&app).await, link);
 }
 
 #[tokio::test]
@@ -570,6 +939,60 @@ async fn a_block_hides_both_from_each_other_without_telling() {
 }
 
 #[tokio::test]
+async fn the_block_list_keeps_the_name_that_was_visible_then() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let seen = async |who: &Climber| {
+        let uri = format!("/api/social/blocks/{}", who.id);
+        assert_eq!(me.post(&app, &uri, json!({})).await.0, StatusCode::OK);
+        let (_, list) = me.get(&app, "/api/social/blocks").await;
+        let rows = list.as_array().unwrap();
+        let row = rows.iter().find(|r| r["account_id"] == who.id.as_str());
+        let row = row.unwrap().clone();
+        (row["username"].clone(), row["display_name"].clone())
+    };
+    let none = (Value::Null, Value::Null);
+
+    let friend = climber(&app, "friend").await;
+    friends(&app, &me, &friend).await;
+    let asked = climber(&app, "asked").await;
+    me.ask(&app, "asked").await;
+    let open = climber(&app, "open").await;
+    let public = json!({ "share_profile": true, "display_name": "Ανοιχτό" });
+    open.profile(&app, public).await;
+    for (who, name) in [(&friend, "friend"), (&asked, "asked"), (&open, "open")] {
+        assert_eq!(seen(who).await, (json!(name), Value::Null));
+        let renamed = json!({ "username": format!("{name}_new"), "display_name": "Νέο" });
+        who.profile(&app, renamed).await;
+        assert_eq!(seen(who).await, (json!(name), Value::Null));
+        who.profile(&app, json!({ "username": "" })).await;
+        assert_eq!(seen(who).await, (json!(name), Value::Null));
+    }
+
+    // Φίλος χωρίς username: φαινόταν το όνομά του.
+    let named = climber(&app, "named").await;
+    friends(&app, &me, &named).await;
+    let patch = json!({ "username": "", "display_name": "Νίκη" });
+    named.profile(&app, patch).await;
+    assert_eq!(seen(&named).await, (Value::Null, json!("Νίκη")));
+
+    // Κλειστό προφίλ, και κάποιος που με απέκλεισε πρώτος: ούτε με block, unblock, block.
+    let former = climber(&app, "former").await;
+    friends(&app, &me, &former).await;
+    former.remove(&app, &me).await;
+    let hidden = climber(&app, "hidden").await;
+    hidden.profile(&app, json!({ "share_profile": true })).await;
+    let block = format!("/api/social/blocks/{}", me.id);
+    hidden.post(&app, &block, json!({})).await;
+    for who in [&former, &hidden] {
+        assert_eq!(seen(who).await, none);
+        let unblock = format!("/api/social/blocks/{}/remove", who.id);
+        assert_eq!(me.post(&app, &unblock, json!({})).await.0, StatusCode::OK);
+        assert_eq!(seen(who).await, none);
+    }
+}
+
+#[tokio::test]
 async fn deleting_an_account_takes_its_friends_and_blocks_along() {
     let (app, state, _dir) = test_app(None).await;
     let me = climber(&app, "me_").await;
@@ -627,7 +1050,7 @@ async fn control_over_your_own_data_outlives_the_plan() {
 // ── Αναφορές ────────────────────────────────────────────────────────────────────
 
 async fn admin(app: &Router, state: &AppState) -> Climber {
-    let admin = climber(app, "admin_").await;
+    let admin = climber(app, "boss").await;
     sqlx::query("UPDATE accounts SET role = 'admin' WHERE id = ?")
         .bind(&admin.id)
         .execute(&state.pool)

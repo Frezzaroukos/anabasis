@@ -39,28 +39,19 @@ pub fn format_iso_millis(t: OffsetDateTime) -> String {
     )
 }
 
-/// Last-write-wins on instants. `Some(canonical)` when the incoming write
-/// should be stored; `None` when the existing row is newer or the same instant.
-/// A timestamp ahead of `now` is clamped to `now` before the comparison.
-pub fn lww_store_timestamp(incoming: &str, existing: Option<&str>, now: &str) -> Option<String> {
-    let now_i = parse_iso(now).unwrap_or(OffsetDateTime::UNIX_EPOCH);
-    let Some(incoming_i) = parse_iso(incoming) else {
-        // Legacy/malformed `updated_at`: never overwrite an existing row, and
-        // never invent a 1970 timestamp for a new one — keep it as sent.
-        return existing.is_none().then(|| incoming.to_string());
-    };
-    let clamped = if incoming_i > now_i {
-        now_i
-    } else {
-        incoming_i
-    };
-    if let Some(existing) = existing {
-        let existing_i = parse_iso(existing).unwrap_or(OffsetDateTime::UNIX_EPOCH);
-        if clamped <= existing_i {
-            return None;
-        }
+/// Το `updated_at` όπως αποθηκεύεται, και αν κόπηκε στο `now` επειδή ήταν μπροστά του. Ό,τι
+/// δεν διαβάζεται ως ώρα μένει όπως ήρθε, αντί να γίνει 1970.
+pub fn clamp_timestamp(raw: &str, now: OffsetDateTime) -> (String, bool) {
+    match parse_iso(raw) {
+        Some(at) => (format_iso_millis(at.min(now)), at > now),
+        None => (raw.to_string(), false),
     }
-    Some(format_iso_millis(clamped))
+}
+
+/// Σύγκριση στιγμών και όχι κειμένου. Ώρα που δεν διαβάζεται χάνει από όλες.
+pub fn is_newer(incoming: &str, existing: &str) -> bool {
+    parse_iso(incoming)
+        .is_some_and(|at| at > parse_iso(existing).unwrap_or(OffsetDateTime::UNIX_EPOCH))
 }
 
 pub fn iso_in(duration: Duration) -> String {
