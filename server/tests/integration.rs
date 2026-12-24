@@ -1,10 +1,12 @@
 mod common;
 
 use anabasis_api::app::{build_state, router, AppState};
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
 use axum::Router;
 use common::*;
 use serde_json::{json, Value};
+use tower::ServiceExt;
 
 #[tokio::test]
 async fn signup_login_me_happy_path() {
@@ -379,6 +381,21 @@ async fn signed_in_user(app: &Router) -> (String, String) {
     (token, user_id)
 }
 
+/// Σώμα που δεν περνά από το `serde_json` του test.
+async fn push_text(app: &Router, token: &str, body: String) -> (StatusCode, Value) {
+    let request = Request::post("/api/sync/push")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
 #[tokio::test]
 async fn push_pull_round_trip_returns_higher_cursor() {
     let (app, _state, _dir) = test_app(None).await;
@@ -671,6 +688,32 @@ async fn push_with_wrong_user_id_rejected() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "wrong_user");
+}
+
+/// RUSTSEC-2026-0650: κάθε στρώση είναι κείμενο μέσα σε κείμενο, οπότε το όριο βάθους του
+/// serde_json δεν τη μετρούσε και η στοίβα τελείωνε μαζί με τη διεργασία.
+#[tokio::test]
+async fn a_push_nested_without_end_is_refused_and_the_server_lives() {
+    let (app, _state, _dir) = test_app(None).await;
+    let (token, user_id) = signed_in_user(&app).await;
+    let mut nested = "1".to_string();
+    for _ in 0..400 {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace('\\', "\\u005c")
+            .replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    let row = format!(r#"{{"id":"g1","user_id":"{user_id}","x":{nested}}}"#);
+    for body in [
+        format!(r#"{{"changes":[{{"tbl":"goals","rows":[{row}]}}]}}"#),
+        format!(r#"{{"changes":{nested}}}"#),
+        nested,
+    ] {
+        let (status, _) = push_text(&app, &token, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (status, _) = call(&app, "GET", "/api/health", None, None).await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]
