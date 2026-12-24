@@ -48,22 +48,48 @@ export function isLoggedIn(): boolean {
 const DAY_MS = 86_400_000;
 
 /**
- * Χωρίς δίκτυο δεν μπορούμε να ρωτήσουμε αν ανανεώθηκε η συνδρομή. Τρεις μέρες,
- * όσες δίνει και ο server σε συνδρομή που ανανεώνεται.
+ * Χωρίς δίκτυο δεν ξέρουμε αν ανανεώθηκε η συνδρομή. Όποιος πληρώνει κάθε μήνα δεν μένει
+ * έξω επειδή η χρέωση έπεσε σε διακοπές χωρίς σήμα· οι υπόλοιποι έχουν τις μέρες που δίνει
+ * και ο server.
  */
-const OFFLINE_GRACE_MS = 3 * DAY_MS;
+const RENEWING_GRACE_MS = 30 * DAY_MS;
+const GRACE_MS = 3 * DAY_MS;
+/** Χωρίς ημερομηνία λήξης (`open`), η συσκευή ξαναρωτά τουλάχιστον τόσο συχνά. */
+const MAX_SILENCE_MS = 30 * DAY_MS;
+
+/** `ask`: δεν το ξέρουμε πια, πρέπει να απαντήσει ο server. */
+export type AccessState = 'yes' | 'no' | 'ask';
+
+function renews({ subscription }: Account): boolean {
+  if (!subscription || subscription.cancel_at_period_end) return false;
+  return subscription.status === 'active' || subscription.status === 'trialing';
+}
+
+/** Η ώρα του server: η δική του όταν απάντησε, και όσος χρόνος πέρασε από τότε εδώ. */
+function serverNow({ server_time, checked_at }: Account, now: number): number {
+  const then = Date.parse(server_time ?? '');
+  return Number.isNaN(then) || checked_at === undefined ? now : then + (now - checked_at);
+}
+
+export function accessState(account: Account, now = Date.now()): AccessState {
+  const { access, checked_at } = account;
+  if (access && !access.allowed) return 'no';
+  if (access?.level === 'lifetime' || access?.level === 'admin') return 'yes';
+  // Μόλις απάντησε ναι: το ρολόι του κινητού μπορεί να είναι μέρες λάθος.
+  const silence = checked_at === undefined ? null : now - checked_at;
+  if (silence !== null && silence < DAY_MS) return 'yes';
+  if (!access?.until) return silence === null || silence < MAX_SILENCE_MS ? 'yes' : 'ask';
+  const grace = access.level === 'pro' && renews(account) ? RENEWING_GRACE_MS : GRACE_MS;
+  return serverNow(account, now) < Date.parse(access.until) + grace ? 'yes' : 'ask';
+}
 
 export function hasAccess(account: Account, now = Date.now()): boolean {
-  const access = account.access;
-  // Σύνδεση από παλιότερη έκδοση: θα απαντήσει ο server στο επόμενο /me.
-  if (!access) return true;
-  if (!access.allowed) return false;
-  return access.until == null || now < Date.parse(access.until) + OFFLINE_GRACE_MS;
+  return accessState(account, now) === 'yes';
 }
 
 /** Ολόκληρες μέρες δοκιμής που μένουν (1 = σήμερα)· null όταν δεν είναι σε δοκιμή. */
 export function trialDaysLeft(account: Account, now = Date.now()): number | null {
   const access = account.access;
   if (access?.level !== 'trial' || !access.until) return null;
-  return Math.max(1, Math.ceil((Date.parse(access.until) - now) / DAY_MS));
+  return Math.max(1, Math.ceil((Date.parse(access.until) - serverNow(account, now)) / DAY_MS));
 }

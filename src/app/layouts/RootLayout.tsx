@@ -6,7 +6,7 @@ import { isInstalledApp, isPublicPath, opensWithoutPlan } from '@/app/routeAcces
 import { useSessionServices } from '@/app/useSessionServices';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
 import { landingPath } from '@/i18n';
-import { hasAccess, useAccount } from '@/lib/api/session';
+import { accessState, useAccount } from '@/lib/api/session';
 import type { Workout } from '@/lib/db/types';
 import { isStillTraining } from '@/lib/domain/workoutSession';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -17,6 +17,9 @@ import { PublicShell } from './PublicShell';
 const PlansPage = lazy(() =>
   import('@/features/account/PlansPage').then((m) => ({ default: m.PlansPage })),
 );
+const ContactPage = lazy(() =>
+  import('./ContactPage').then((m) => ({ default: m.ContactPage })),
+);
 const ActiveWorkoutView = lazy(() =>
   import('@/features/workout/components/ActiveWorkoutView').then((m) => ({
     default: m.ActiveWorkoutView,
@@ -24,8 +27,8 @@ const ActiveWorkoutView = lazy(() =>
 );
 
 /**
- * Τρεις καταστάσεις, ένα σημείο που αποφασίζει: επισκέπτης, συνδεδεμένος χωρίς
- * πρόσβαση, συνδεδεμένος με πρόσβαση. Τον πραγματικό έλεγχο τον κάνει ο server·
+ * Ένα σημείο που αποφασίζει: επισκέπτης, συνδεδεμένος με πρόσβαση, χωρίς πρόσβαση, ή
+ * τόσο καιρό χωρίς δίκτυο που πρέπει να ξαναρωτήσουμε. Τον πραγματικό έλεγχο τον κάνει ο server·
  * εδώ διαλέγουμε μόνο τι θα δει ο χρήστης.
  */
 export function RootLayout() {
@@ -54,8 +57,13 @@ export function RootLayout() {
     const next = pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + search)}`;
     return <Navigate to={`/login${next}`} replace />;
   }
-  if (hasAccess(account)) return <AppShell />;
-  return <NoAccess open={opensWithoutPlan(pathname)} ready={ready} />;
+  const access = accessState(account);
+  if (access === 'yes') return <AppShell />;
+  return (
+    <NoAccess open={opensWithoutPlan(pathname)} ready={ready}>
+      {access === 'ask' ? <ContactPage /> : <PlansPage />}
+    </NoAccess>
+  );
 }
 
 /** Το landing δεν αποθηκεύεται στη συσκευή: αν δεν απαντά, ανοίγει η σύνδεση αντί για σελίδα λάθους. */
@@ -71,7 +79,14 @@ function ToLanding() {
   return unreachable ? <Navigate to="/login" replace /> : <PageFallback />;
 }
 
-function NoAccess({ open, ready }: { open: boolean; ready: boolean }) {
+interface NoAccessProps {
+  open: boolean;
+  ready: boolean;
+  /** Τι μπαίνει στη θέση της εφαρμογής. */
+  children: React.ReactNode;
+}
+
+function NoAccess({ open, ready, children }: NoAccessProps) {
   const active = useActiveWorkout();
   if (!ready || active === undefined) return <PageFallback />;
   if (open) {
@@ -83,11 +98,7 @@ function NoAccess({ open, ready }: { open: boolean; ready: boolean }) {
   }
   // Όποιος έχει μπάρα στα χέρια του τελειώνει την προπόνηση και πληρώνει μετά.
   if (active && isStillTraining(active)) return <LastWorkout workout={active} />;
-  return (
-    <PublicShell>
-      <PlansPage />
-    </PublicShell>
-  );
+  return <PublicShell>{children}</PublicShell>;
 }
 
 /** Μόνο η καταγραφή, χωρίς την υπόλοιπη εφαρμογή γύρω της. */

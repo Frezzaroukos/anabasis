@@ -1853,6 +1853,10 @@
     "loadError": "Couldn't load the plans.",
     "unavailable": "There are no plans on sale right now.",
     "paid": "Payment received. You have full access.",
+    "contact": {
+      "title": "Connect for a moment",
+      "body": "We need to check your plan, and this device has not reached our server for a while. Connect to the internet and try again. Everything you logged is still on this device."
+    },
     "dataTitle": "Take your data with you",
     "dataBody": "Every workout, set and record in one file, with or without a plan.",
     "download": "Download my data",
