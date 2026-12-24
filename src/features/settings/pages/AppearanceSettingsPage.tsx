@@ -6,11 +6,14 @@ import { getCurrentUserId } from '@/lib/db/session';
 import { updateSettings } from '@/lib/db/queries';
 import { Card, SectionTitle } from '@/components/ui/Section';
 import { Segmented } from '@/components/ui/segmented';
+import { APP } from '@/lib/brandIcon';
 import {
   ACCENTS,
   getStoredAccent,
   getStoredCustomAccent,
   getStoredTheme,
+  iconUrl,
+  lookOf,
   setAccent,
   setCustomAccent,
   setTheme,
@@ -117,6 +120,11 @@ export function AppearanceSettingsPage() {
             )}
           </label>
         </div>
+
+        <p className="mt-5 flex items-center gap-3 text-sm text-muted-foreground">
+          <img src={iconUrl(APP, lookOf(theme, accent))} alt="" className="h-14 w-14 shrink-0" />
+          {t('settings.iconFollows')}
+        </p>
       </Card>
 
       <Card>

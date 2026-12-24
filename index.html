@@ -2,11 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=4" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=4" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=4" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=5" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=5" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=5" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=5" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
     <!-- user-scalable=no αφαιρέθηκε: μπλοκάρει το pinch-zoom, WCAG 1.4.4/1.4.10
          παραβίαση — χαμηλής όρασης χρήστες πρέπει να μπορούν να μεγεθύνουν. -->
     <meta
@@ -48,16 +48,16 @@
       }
       html.dark { background: #100d1f; }
       html.dark #app-skeleton { background: linear-gradient(#0b0920, #1b1540 30%, #43295f 52%, #100d1f 82%); color: #f3f0fb; }
-      #app-skeleton svg { width: 64px; height: 64px; }
+      #app-skeleton svg { width: 72px; height: 72px; }
       #app-skeleton .wm {
         font-size: 1.35rem; font-weight: 700;
       }
       #app-skeleton .spin {
         width: 22px; height: 22px; border-radius: 9999px;
-        border: 2px solid rgb(25 21 48 / .18); border-top-color: #6a3df0;
+        border: 2px solid rgb(25 21 48 / .18); border-top-color: hsl(var(--route, 255 86% 59%));
         animation: app-skel-spin 0.8s linear infinite;
       }
-      html.dark #app-skeleton .spin { border-color: rgb(255 255 255 / .2); border-top-color: #a78bff; }
+      html.dark #app-skeleton .spin { border-color: rgb(255 255 255 / .2); border-top-color: hsl(var(--route, 255 100% 70%)); }
       @keyframes app-skel-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { #app-skeleton .spin { animation: none; } }
     </style>
@@ -65,11 +65,8 @@
   <body>
     <div id="root">
       <div id="app-skeleton" aria-hidden="true">
-        <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
-          <rect width="64" height="64" rx="14.5" fill="#FCFCFD" />
-          <path fill="#1C1C21" d="M5 59 L29 5 H35 L59 59 H47 L32 27 L17 59 Z" />
-          <path fill="#8239EF" d="M10 59 C 17 47 24 37 31 27 C 34 22 37 17 39 12 L 43 15 C 39 24 35 32 30 41 C 26 48 22 54 19 59 Z" />
-        </svg>
+        <!-- Το σήμα το βάζει το vite.config.ts από το branding/logo-v2/mark.svg. -->
+        %MARK%
         <div class="wm">Anabasis</div>
         <div class="spin"></div>
       </div>

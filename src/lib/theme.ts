@@ -1,4 +1,5 @@
 import markSvg from '../../branding/logo-v2/mark.svg?raw';
+import { iconSvg, IPHONE, isGrey, readMark, TAB, type IconLook } from './brandIcon';
 import { contrast, mix, toRgb, type Hsl, type Rgb } from './contrast';
 
 /**
@@ -10,6 +11,8 @@ export type Theme = 'dark' | 'light' | 'auto';
 
 const STORAGE_KEY = 'anabasis.theme';
 const ACCENT_KEY = 'anabasis.accent';
+/** Τα χρώματα του σήματος για την οθόνη φόρτωσης (public/theme-init.js). */
+const BOOT_KEY = 'anabasis.boot';
 
 /**
  * Το accent (κύριο χρώμα) είναι επιλογή του χρήστη. Κάθε preset δίνει το χρώμα του
@@ -151,51 +154,79 @@ function chosenAccent(accentKey: string, theme: 'dark' | 'light'): Hsl {
   return (ACCENTS.find((a) => a.key === accentKey) ?? ACCENTS[0]!)[theme];
 }
 
+type Look = Pick<IconLook, 'accent' | 'theme'>;
+
+/** Με τι ντύνεται το εικονίδιο για ένα θέμα και ένα χρώμα των ρυθμίσεων. */
+export function lookOf(theme: Theme, accentKey: string): Look {
+  const shown = resolveTheme(theme);
+  return { theme: shown, accent: chosenAccent(accentKey, shown) };
+}
+
 export function applyAccent(accentKey: string): void {
   const root = document.documentElement;
   const theme = root.classList.contains('dark') ? 'dark' : 'light';
-  const { fill, text, onFill } = accentTokens(chosenAccent(accentKey, theme), theme);
+  const accent = chosenAccent(accentKey, theme);
+  const { fill, text, onFill } = accentTokens(accent, theme);
+  // Με το γκρίζο, η διαδρομή του σήματος έπαιρνε το χρώμα του γράμματος και χανόταν.
+  const route = isGrey(accent) ? ([accent[0], accent[1], 56] as const) : fill;
   root.style.setProperty('--primary', css(fill));
   root.style.setProperty('--primary-text', css(text));
   root.style.setProperty('--primary-foreground', css(onFill));
   root.style.setProperty('--ring', css(fill));
-  updateFavicon(...fill);
+  root.style.setProperty('--route', css(route));
+  try {
+    globalThis.localStorage?.setItem(BOOT_KEY, css(route));
+  } catch {
+    /* ιδιωτική περιήγηση */
+  }
+  if (isSafari()) dressHomeScreenIcon({ accent, theme });
+  else dressTab({ accent, theme });
 }
 
+const MARK = readMark(markSvg);
+
+export function iconUrl(shape: Pick<IconLook, 'scale' | 'radius'>, look: Look): string {
+  return `data:image/svg+xml,${encodeURIComponent(iconSvg(MARK, { ...look, ...shape }))}`;
+}
+
+/** Το Safari δεν αλλάζει εικονίδιο καρτέλας όσο είναι ανοιχτή η σελίδα. */
+const isSafari = () => navigator.vendor.startsWith('Apple');
+
+/** Η καρτέλα φορά το χρώμα και το θέμα που διάλεξε ο χρήστης. */
+function dressTab(look: Look): void {
+  const [icon, ...rest] = document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]');
+  if (!icon) return;
+  icon.href = iconUrl(TAB, look);
+  // Ανάμεσα σε SVG και PNG ο browser διάλεγε το σταθερό PNG.
+  rest.forEach((link) => link.remove());
+}
+
+let dressing: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * Δυναμικό favicon: το πλήρες «Ascent A» (σταθερό dark A + διαδρομή στο
- * accent του χρήστη) πάνω σε φωτεινό πλακίδιο. Η γεωμετρία έρχεται από το
- * `branding/logo-v2/mark.svg` — ίδια πηγή με app icon, landing και `<Logo>`.
- * Η διαδρομή κλαμπάρεται σε φωτεινότητα 42–64% ώστε να διαβάζεται πάνω στο
- * λευκό πλακίδιο. Καθαρό SVG data URI — μηδέν assets.
+ * Το iPhone κρατά το εικονίδιο που βρίσκει τη στιγμή που μπαίνει στην αρχική οθόνη, και
+ * θέλει PNG. Γίνεται αφού ηρεμήσει η σελίδα, γιατί κανείς δεν το βλέπει ακόμα.
  */
-const FAVICON_PATHS = [...markSvg.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => m[1]);
+function dressHomeScreenIcon(look: Look): void {
+  clearTimeout(dressing);
+  dressing = setTimeout(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    const picture = new Image();
+    picture.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 180;
+      canvas.getContext('2d')?.drawImage(picture, 0, 0, 180, 180);
+      if (link) link.href = canvas.toDataURL('image/png');
+    };
+    picture.src = iconUrl(IPHONE, look);
+  }, 1200);
+}
 
-export function updateFavicon(h: number, s: number, l: number): void {
-  if (typeof document === 'undefined') return;
-  const [darkPath, routePath] = FAVICON_PATHS;
-  if (!darkPath || !routePath) return;
-  const hue = Number.isFinite(h) ? h : 240;
-  const sat = Number.isFinite(s) ? s : 8;
-  const light = Math.min(64, Math.max(42, Number.isFinite(l) ? l : 58));
-  const route = `hsl(${hue},${sat}%,${light}%)`;
-  const svg =
-    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>` +
-    `<rect width='64' height='64' rx='14.5' fill='#FCFCFD'/>` +
-    `<g transform='translate(0,64) scale(0.00962406,-0.00962406)'>` +
-    `<path fill='#1C1C21' d='${darkPath}'/>` +
-    `<path fill='${route}' d='${routePath}'/>` +
-    `</g></svg>`;
-  const href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
-
-  let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = 'icon';
-    document.head.appendChild(link);
-  }
-  link.type = 'image/svg+xml';
-  link.href = href;
+/** Μια αλλαγή που ζήτησε ο χρήστης: ο ουρανός περνά μαλακά από τη μία ώρα στην άλλη. */
+function fade(change: () => void): void {
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (still || !document.startViewTransition) change();
+  else document.startViewTransition(change);
 }
 
 export function setAccent(accentKey: string): void {
@@ -204,7 +235,7 @@ export function setAccent(accentKey: string): void {
   } catch {
     /* noop */
   }
-  applyAccent(accentKey);
+  fade(() => applyAccent(accentKey));
 }
 
 export function getStoredTheme(): Theme {
@@ -214,7 +245,22 @@ export function getStoredTheme(): Theme {
   } catch {
     /* private mode */
   }
-  return 'light';
+  return 'auto';
+}
+
+/**
+ * Όποιος έρχεται πρώτη φορά βλέπει το θέμα της συσκευής του. Όσοι χρησιμοποιούσαν ήδη την
+ * εφαρμογή χωρίς να έχουν διαλέξει την ήξεραν φωτεινή, και έτσι τους μένει.
+ */
+export function settleTheme(): void {
+  try {
+    const storage = globalThis.localStorage;
+    if (storage.getItem(STORAGE_KEY)) return;
+    const known = storage.getItem('anabasis.auth') ?? storage.getItem('anabasis.onboarded');
+    storage.setItem(STORAGE_KEY, known ? 'light' : 'auto');
+  } catch {
+    /* ιδιωτική περιήγηση */
+  }
 }
 
 /** «auto» = ακολούθησε το σύστημα (matchMedia). */
@@ -243,20 +289,12 @@ export function setTheme(theme: Theme): void {
   } catch {
     /* noop */
   }
-  applyTheme(theme);
+  fade(() => applyTheme(theme));
 }
 
-/**
- * Παρακολούθηση αλλαγών συστήματος όταν το θέμα είναι «auto». Επιστρέφει
- * cleanup. Χωρίς αυτό, το «auto» δεν θα άλλαζε live όταν ο χρήστης αλλάζει
- * dark/light στο λειτουργικό.
- */
-export function watchSystemTheme(getTheme: () => Theme): () => void {
-  const mq = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
-  if (!mq) return () => {};
-  const handler = () => {
-    if (getTheme() === 'auto') applyTheme('auto');
-  };
-  mq.addEventListener('change', handler);
-  return () => mq.removeEventListener('change', handler);
+/** Με το «Αυτόματο», το κινητό που γυρίζει σε σκούρο το βράδυ παίρνει μαζί και την εφαρμογή. */
+export function followDevice(): void {
+  globalThis.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (getStoredTheme() === 'auto') fade(() => applyTheme('auto'));
+  });
 }

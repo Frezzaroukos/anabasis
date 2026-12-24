@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import '@/styles/globals.css';
 import { detectLanguage, initI18n } from '@/i18n';
-import { applyTheme, getStoredTheme } from '@/lib/theme';
+import { applyTheme, followDevice, getStoredTheme, settleTheme } from '@/lib/theme';
 import { IS_DESKTOP_APP } from '@/lib/api/client';
 import { keepUpdated } from '@/lib/pwa';
 import { isStillTraining } from '@/lib/domain/workoutSession';
@@ -13,7 +13,9 @@ const root = document.getElementById('root');
 if (!root) throw new Error('Root element #root not found');
 
 // Εφάρμοσε το αποθηκευμένο θέμα ΠΡΙΝ το πρώτο render, ώστε να μην αναβοσβήσει.
+settleTheme();
 applyTheme(getStoredTheme());
+followDevice();
 initSession();
 
 if (import.meta.env.PROD && !IS_DESKTOP_APP && 'serviceWorker' in navigator) {

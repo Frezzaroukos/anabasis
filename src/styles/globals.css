@@ -57,6 +57,8 @@
     --shadow: 250 45% 25%;
 
     --primary: 255 86% 59%;
+    /* Η διαδρομή του σήματος. Διαφέρει από το --primary μόνο όταν το χρώμα είναι γκρίζο. */
+    --route: var(--primary);
     --primary-text: 255 86% 59%;
     --primary-foreground: 0 0% 100%;
 
