@@ -54,6 +54,7 @@ import {
 import { StepFormSheet } from './components/StepFormSheet';
 import { StepSuggestions } from './components/StepSuggestions';
 import { moveSkillStep } from './skillSteps';
+import { videoLink } from './videoLink';
 import { SectionTitle } from '@/components/ui/Section';
 import { cn } from '@/lib/utils';
 import { LoadingState, MissingState } from '@/components/ui/loading-state';
@@ -411,9 +412,9 @@ export function SkillDetailPage() {
                   </button>
                 )}
 
-                {step.benchmark_video_url && (
+                {videoLink(step.benchmark_video_url) && (
                   <a
-                    href={step.benchmark_video_url}
+                    href={videoLink(step.benchmark_video_url)!}
                     target="_blank"
                     rel="noreferrer"
                     className="mt-2 inline-block text-xs text-primary underline-offset-2 hover:underline"
