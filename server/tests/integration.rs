@@ -969,8 +969,12 @@ async fn claim_admin_without_configured_code_is_403() {
 #[tokio::test]
 async fn migrations_roll_back_one_by_one_and_forward_again() {
     let (app, state, dir) = test_app(None).await;
-    new_account(&app, "rollback@example.com").await;
+    let (token, _) = new_account(&app, "rollback@example.com").await;
+    let (_, other) = new_account(&app, "blocked@example.com").await;
+    let block = format!("/api/social/blocks/{other}");
+    call(&app, "POST", &block, Some(&token), Some(json!({}))).await;
     let steps = [
+        (20, include_str!("../rollback/0022_block_names.sql")),
         (19, include_str!("../rollback/0020_codes.sql")),
         (18, include_str!("../rollback/0019_profiles.sql")),
         (17, include_str!("../rollback/0018_access.sql")),
@@ -985,6 +989,13 @@ async fn migrations_roll_back_one_by_one_and_forward_again() {
             .await
             .unwrap();
         assert_eq!(latest, left);
+        if left >= 19 {
+            let blocks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM blocks")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+            assert_eq!(blocks, 1, "οι αποκλεισμοί μένουν");
+        }
     }
 
     let db_path = dir.path().join("anabasis-test.db");
@@ -993,6 +1004,39 @@ async fn migrations_roll_back_one_by_one_and_forward_again() {
         .expect("ξανά μπροστά");
     let (status, _) = login(&router(again), "rollback@example.com", PASSWORD).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// Όσοι αποκλεισμοί υπήρχαν κρατούν το όνομα που έδειχνε η λίστα.
+#[tokio::test]
+async fn older_blocks_keep_the_name_they_showed() {
+    let (_app, state, dir) = test_app(None).await;
+    for script in [
+        include_str!("../rollback/0022_block_names.sql"),
+        "INSERT INTO accounts (id, email, password_hash, created_at, username, display_name)
+         VALUES ('a', 'a', '', '', 'anna', 'Άννα'), ('b', 'b', '', '', NULL, 'Βασίλης'),
+                ('c', 'c', '', '', 'chris', NULL);
+         INSERT INTO blocks VALUES ('a', 'b', ''), ('c', 'a', ''), ('b', 'c', ''), ('c', 'b', '');",
+    ] {
+        sqlx::raw_sql(script).execute(&state.pool).await.unwrap();
+    }
+    let db_path = dir.path().join("anabasis-test.db");
+    let again = build_state(db_path, None, None, None, None).await.unwrap();
+    let names: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT blocker_id || blocked_id, username, display_name FROM blocks ORDER BY 1",
+    )
+    .fetch_all(&again.pool)
+    .await
+    .unwrap();
+    let row = |pair: &str, username: Option<&str>, name: Option<&str>| {
+        (pair.into(), username.map(Into::into), name.map(Into::into))
+    };
+    let expected = [
+        row("ab", None, Some("Βασίλης")),
+        row("bc", None, None),
+        row("ca", Some("anna"), None),
+        row("cb", None, None),
+    ];
+    assert_eq!(names, expected);
 }
 
 /* ─────────── epoch (προστασία από restore-desync) ─────────── */

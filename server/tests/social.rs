@@ -825,6 +825,60 @@ async fn a_block_hides_both_from_each_other_without_telling() {
 }
 
 #[tokio::test]
+async fn the_block_list_keeps_the_name_that_was_visible_then() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    let seen = async |who: &Climber| {
+        let uri = format!("/api/social/blocks/{}", who.id);
+        assert_eq!(me.post(&app, &uri, json!({})).await.0, StatusCode::OK);
+        let (_, list) = me.get(&app, "/api/social/blocks").await;
+        let rows = list.as_array().unwrap();
+        let row = rows.iter().find(|r| r["account_id"] == who.id.as_str());
+        let row = row.unwrap().clone();
+        (row["username"].clone(), row["display_name"].clone())
+    };
+    let none = (Value::Null, Value::Null);
+
+    let friend = climber(&app, "friend").await;
+    friends(&app, &me, &friend).await;
+    let asked = climber(&app, "asked").await;
+    me.ask(&app, "asked").await;
+    let open = climber(&app, "open").await;
+    let public = json!({ "share_profile": true, "display_name": "Ανοιχτό" });
+    open.profile(&app, public).await;
+    for (who, name) in [(&friend, "friend"), (&asked, "asked"), (&open, "open")] {
+        assert_eq!(seen(who).await, (json!(name), Value::Null));
+        let renamed = json!({ "username": format!("{name}_new"), "display_name": "Νέο" });
+        who.profile(&app, renamed).await;
+        assert_eq!(seen(who).await, (json!(name), Value::Null));
+        who.profile(&app, json!({ "username": "" })).await;
+        assert_eq!(seen(who).await, (json!(name), Value::Null));
+    }
+
+    // Φίλος χωρίς username: φαινόταν το όνομά του.
+    let named = climber(&app, "named").await;
+    friends(&app, &me, &named).await;
+    let patch = json!({ "username": "", "display_name": "Νίκη" });
+    named.profile(&app, patch).await;
+    assert_eq!(seen(&named).await, (Value::Null, json!("Νίκη")));
+
+    // Κλειστό προφίλ, και κάποιος που με απέκλεισε πρώτος: ούτε με block, unblock, block.
+    let former = climber(&app, "former").await;
+    friends(&app, &me, &former).await;
+    former.remove(&app, &me).await;
+    let hidden = climber(&app, "hidden").await;
+    hidden.profile(&app, json!({ "share_profile": true })).await;
+    let block = format!("/api/social/blocks/{}", me.id);
+    hidden.post(&app, &block, json!({})).await;
+    for who in [&former, &hidden] {
+        assert_eq!(seen(who).await, none);
+        let unblock = format!("/api/social/blocks/{}/remove", who.id);
+        assert_eq!(me.post(&app, &unblock, json!({})).await.0, StatusCode::OK);
+        assert_eq!(seen(who).await, none);
+    }
+}
+
+#[tokio::test]
 async fn deleting_an_account_takes_its_friends_and_blocks_along() {
     let (app, state, _dir) = test_app(None).await;
     let me = climber(&app, "me_").await;

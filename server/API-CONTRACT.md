@@ -99,7 +99,7 @@ email_codes(                 -- migration 0018· εξαψήφιοι κωδικο
   account_id TEXT            -- (0019) μόνο στην αλλαγή email· τέτοιος κωδικός δεν συνδέει
 )
 friendships(requester_id, addressee_id, status 'pending'|'accepted', …)  -- migration 0004
-blocks(blocker_id, blocked_id, created_at)                               -- migration 0019
+blocks(blocker_id, blocked_id, created_at, username, display_name)      -- migrations 0019, 0022
 oauth_exchanges(             -- migration 0018· από το Google στο session, μία χρήση
   code_hash TEXT PK, account_id TEXT, is_new INTEGER, expires_at TEXT
 )
@@ -313,8 +313,9 @@ friendship: "self"|"friend"|"in"|"out"|null }`. Ποτέ email, προπονήσ
   `POST /invite/reset` → νέος, ο παλιός σβήνει. `GET /public/invite/{token}` (χωρίς auth) →
   `{ username, display_name, avatar_url, altitude_m }`. `POST /invite/{token}/accept` →
   φίλοι αμέσως: ο ένας έδωσε τον σύνδεσμο, ο άλλος τον άνοιξε. 409 `own_invite` στον δικό μου.
-- `GET /api/social/blocks` → `[{ account_id, username, display_name }]` (`display_name` μόνο
-  χωρίς username)· `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται,
+- `GET /api/social/blocks` → `[{ account_id, username, display_name }]`, έως 1000, με το όνομα
+  που έβλεπα όταν απέκλεισα (`display_name` μόνο χωρίς username, και τα δύο `null` αν δεν
+  έβλεπα κανένα)· `POST /blocks/{id}`, `POST /blocks/{id}/remove`. Ο άλλος δεν ειδοποιείται,
   και ο σύνδεσμος πρόσκλησής μου αλλάζει.
 - `GET /api/social/search?q=` — από 2 γράμματα, μόνο ανοιχτά προφίλ, έως 8.
 - `GET /api/social/user/{username}` · `GET /api/social/public/user/{username}` (χωρίς

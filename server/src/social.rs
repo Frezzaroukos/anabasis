@@ -715,12 +715,13 @@ pub async fn accept_invite(
 
 // ── Αποκλεισμός ─────────────────────────────────────────────────────────────────
 
+/// Με το όνομα που έβλεπε όταν τον απέκλεισε, ποτέ το τωρινό: ο άλλος ίσως το άλλαξε για να
+/// μην τον βρίσκει.
 #[derive(Serialize, sqlx::FromRow)]
 pub struct BlockedPerson {
     account_id: String,
     username: Option<String>,
-    /// Μόνο όταν δεν υπάρχει username: αλλιώς ένας αποκλεισμός θα έδειχνε το όνομα που
-    /// κρύβει ένα κλειστό προφίλ.
+    /// Μόνο όταν δεν υπήρχε username.
     display_name: Option<String>,
 }
 
@@ -729,10 +730,8 @@ pub async fn blocked(
     user: AuthUser,
 ) -> Result<Json<Vec<BlockedPerson>>, AppError> {
     let people = sqlx::query_as(
-        "SELECT a.id AS account_id, a.username,
-                CASE WHEN a.username IS NULL THEN a.display_name END AS display_name
-         FROM blocks b JOIN accounts a ON a.id = b.blocked_id
-         WHERE b.blocker_id = ? ORDER BY b.created_at DESC LIMIT 1000",
+        "SELECT blocked_id AS account_id, username, display_name
+         FROM blocks WHERE blocker_id = ? ORDER BY created_at DESC LIMIT 1000",
     )
     .bind(&user.account_id)
     .fetch_all(&state.pool)
@@ -748,14 +747,30 @@ pub async fn block(
     Path(other): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // Όποιος έχει μόνο το id, π.χ. από παλιά φιλία, δεν μαθαίνει όνομα αποκλείοντας.
+    let seen: Option<Person> = sqlx::query_as(person!(
+        "AND a.id = ?3 AND (p.id IS NOT NULL OR f.status IS NOT NULL)"
+    ))
+    .bind(&user.account_id)
+    .bind(week_start())
+    .bind(&other)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (username, display_name) = match seen {
+        Some(person) if person.username.is_some() => (person.username, None),
+        Some(person) => (None, person.display_name),
+        None => (None, None),
+    };
     let blocked = sqlx::query(
-        "INSERT INTO blocks (blocker_id, blocked_id, created_at)
-         SELECT ?1, id, ?3 FROM accounts WHERE id = ?2 AND id != ?1
+        "INSERT INTO blocks (blocker_id, blocked_id, created_at, username, display_name)
+         SELECT ?1, id, ?3, ?4, ?5 FROM accounts WHERE id = ?2 AND id != ?1
          ON CONFLICT DO UPDATE SET created_at = created_at",
     )
     .bind(&user.account_id)
     .bind(&other)
     .bind(now_iso())
+    .bind(username)
+    .bind(display_name)
     .execute(&mut *tx)
     .await?;
     if blocked.rows_affected() == 0 {
