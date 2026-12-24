@@ -140,6 +140,81 @@ async fn a_username_belongs_to_one_person() {
 }
 
 #[tokio::test]
+async fn nobody_can_pass_for_the_app() {
+    let (app, state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    for name in [
+        "admin",
+        "Support",
+        "help",
+        "moderator",
+        "billing",
+        "_admin_1",
+        "sup_port",
+        "anabasis",
+        "anabasis_team",
+        "the_ana_basis",
+    ] {
+        let uri = "/api/social/profile";
+        let (status, body) = me.post(&app, uri, json!({ "username": name })).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{name}");
+        assert_eq!(body["error"], "username_taken", "{name}");
+    }
+    for name in ["administer", "helpful_nikos", "maria_k", "2027"] {
+        let profile = me.profile(&app, json!({ "username": name })).await;
+        assert_eq!(profile["username"], name);
+    }
+    let owner = admin(&app, &state).await;
+    let profile = owner.profile(&app, json!({ "username": "anabasis" })).await;
+    assert_eq!(profile["username"], "anabasis");
+}
+
+#[tokio::test]
+async fn a_name_is_what_it_looks_like() {
+    let (app, _state, _dir) = test_app(None).await;
+    let me = climber(&app, "me_").await;
+    for name in [
+        "Νίκη Παπαϊωάννου-Αΐδα",
+        "ᾯδὴ Ἀθηνᾶ",
+        "O'Neil",
+        "Seán O’Brien",
+        "Nguyễn Thị Ánh",
+        "محمد",
+        "李小龍",
+        "ကြောင်း",
+        "Άννα 👩‍👩‍👧‍👦 ❤️‍🔥 🧗🏽‍♀️",
+        "🏴󠁧󠁢󠁳󠁣󠁴󠁿 🇬🇷 1️⃣",
+        "🏔️",
+        ":)",
+    ] {
+        let profile = me
+            .profile(&app, json!({ "display_name": name, "bio": name }))
+            .await;
+        assert_eq!(profile["display_name"], name);
+        assert_eq!(profile["bio"], name);
+    }
+
+    let stacked = format!("A{}", "\u{301}\u{200B}".repeat(39));
+    for (raw, clean) in [
+        ("\u{200B}", Value::Null),
+        ("\u{3164}", Value::Null),
+        ("\u{2800} \u{200D}\u{FE0F}", Value::Null),
+        ("\u{301}\u{301}", Value::Null),
+        ("\u{E0041}\u{E0042}", Value::Null),
+        ("\u{202E}ecilA", json!("ecilA")),
+        ("Al\u{200D}ice\u{2067}\u{AD}", json!("Alice")),
+        ("Νι\u{301}κη", json!("Νίκη")),
+        (&stacked, json!("Á\u{301}\u{301}\u{301}")),
+    ] {
+        let profile = me
+            .profile(&app, json!({ "display_name": raw, "bio": raw }))
+            .await;
+        assert_eq!(profile["display_name"], clean, "{raw:?}");
+        assert_eq!(profile["bio"], clean, "{raw:?}");
+    }
+}
+
+#[tokio::test]
 async fn the_profile_saves_everything_or_nothing() {
     let (app, _state, _dir) = test_app(None).await;
     climber(&app, "taken").await;
@@ -975,7 +1050,7 @@ async fn control_over_your_own_data_outlives_the_plan() {
 // ── Αναφορές ────────────────────────────────────────────────────────────────────
 
 async fn admin(app: &Router, state: &AppState) -> Climber {
-    let admin = climber(app, "admin_").await;
+    let admin = climber(app, "boss").await;
     sqlx::query("UPDATE accounts SET role = 'admin' WHERE id = ?")
         .bind(&admin.id)
         .execute(&state.pool)

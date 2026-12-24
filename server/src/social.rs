@@ -19,6 +19,8 @@ use axum::response::Response;
 use axum::Json;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::access::EntitledUser;
@@ -236,15 +238,100 @@ fn normalize_username(raw: &str) -> Option<String> {
     ((3..=20).contains(&name.len()) && name.bytes().all(plain)).then_some(name)
 }
 
-/// Μία γραμμή κειμένου ως `max` χαρακτήρες, ή `None` αν δεν έμεινε τίποτα.
+/// Ονόματα που θα περνούσαν για εμάς. Οι κάτω παύλες και οι αριθμοί στην άκρη δεν τα
+/// αλλάζουν.
+const RESERVED_NAMES: &[&str] = &[
+    "admin",
+    "administrator",
+    "billing",
+    "help",
+    "moderator",
+    "official",
+    "payments",
+    "security",
+    "staff",
+    "support",
+];
+
+fn is_reserved(username: &str) -> bool {
+    let name = username.replace('_', "");
+    let name = name.trim_matches(|c: char| c.is_ascii_digit());
+    name.contains("anabasis") || RESERVED_NAMES.contains(&name)
+}
+
+/// Μία γραμμή κειμένου ως `max` χαρακτήρες, ή `None` αν δεν έμεινε τίποτα που φαίνεται.
 fn one_line(raw: &str, max: usize) -> Option<String> {
-    let visible: String = raw
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let visible = visible_text(raw);
     let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     let line: String = line.chars().take(max).collect();
-    (!line.is_empty()).then_some(line)
+    line.chars()
+        .any(|c| c != ' ' && !is_combining_mark(c))
+        .then_some(line)
+}
+
+const JOINER: char = '\u{200D}';
+const EMOJI_STYLE: char = '\u{FE0F}';
+/// Τα ελληνικά και τα λατινικά χρειάζονται έως δύο, άλλες γραφές τρία.
+const MAX_MARKS: usize = 3;
+
+/// Χωρίς αόρατους χαρακτήρες, αλλαγές φοράς και στοίβες από τόνους: με αυτά ένα όνομα
+/// φαίνεται κενό ή ανάποδο, ή απλώνεται στις διπλανές γραμμές. Τα σύνθετα emoji μένουν.
+fn visible_text(raw: &str) -> String {
+    let mut text = String::new();
+    let mut last = ' ';
+    let mut marks = 0;
+    let mut chars = raw.nfc().peekable();
+    while let Some(c) = chars.next() {
+        let c = if c.is_control() { ' ' } else { c };
+        let keep = match c {
+            JOINER => {
+                (is_emoji(last) || last == EMOJI_STYLE)
+                    && chars.peek().is_some_and(|next| is_emoji(*next))
+            }
+            EMOJI_STYLE => true,
+            // Σημαίες όπως της Σκωτίας: μια μαύρη σημαία και αόρατα γράμματα.
+            '\u{E0020}'..='\u{E007F}' => matches!(last, '\u{1F3F4}' | '\u{E0020}'..='\u{E007F}'),
+            _ => !is_invisible(c),
+        };
+        if !keep {
+            continue;
+        }
+        marks = if is_combining_mark(c) { marks + 1 } else { 0 };
+        if marks <= MAX_MARKS {
+            text.push(c);
+            last = c;
+        }
+    }
+    text
+}
+
+fn is_emoji(c: char) -> bool {
+    matches!(c, '\u{2190}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}')
+}
+
+/// Το Default_Ignorable_Code_Point του Unicode, και το κενό σύμβολο Braille.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{34F}'
+            | '\u{61C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
 }
 
 /// Όπως το γράφει κάποιος βιαστικά: πεζά, χωρίς τόνους.
@@ -282,6 +369,12 @@ pub async fn update_profile(
             )
         })?)),
     };
+    let username_taken =
+        || AppError::conflict("username_taken", "Αυτό το username χρησιμοποιείται ήδη.");
+    let reserved = username.iter().flatten().any(|name| is_reserved(name));
+    if reserved && user.role != "admin" {
+        return Err(username_taken());
+    }
     let avatar = match body.avatar_url.as_deref().map(str::trim) {
         None => None,
         Some("") => Some((None, None)),
@@ -304,9 +397,7 @@ pub async fn update_profile(
             .execute(&mut *tx)
             .await
             .map_err(|error| match &error {
-                sqlx::Error::Database(db) if db.is_unique_violation() => {
-                    AppError::conflict("username_taken", "Αυτό το username χρησιμοποιείται ήδη.")
-                }
+                sqlx::Error::Database(db) if db.is_unique_violation() => username_taken(),
                 _ => error.into(),
             })?;
     }
