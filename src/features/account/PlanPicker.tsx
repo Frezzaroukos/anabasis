@@ -7,6 +7,8 @@ import type { Account, BillingConfig, BillingPlan, BillingPlanId } from '@/lib/a
 import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/lib/money';
 import { cn } from '@/lib/utils';
+import { SellerLine } from '@/features/legal/SellerLine';
+import { chargeText } from './chargeText';
 import { errorText } from './errorText';
 import { FormError } from './fields';
 import { discounted, discountText } from './offerText';
@@ -78,7 +80,7 @@ function Choices({
 
   const price = (cents: number) => formatPrice(cents, 'eur', i18n.resolvedLanguage ?? 'en');
   const monthly = config.plans.find((p) => p.id === 'monthly');
-  const standard = config.plans.find((p) => p.id === 'standard');
+  const picked = plans.find((p) => p.id === chosen);
 
   const { discount } = account;
   const now = (plan: BillingPlan) =>
@@ -93,16 +95,15 @@ function Choices({
     }
     if (plan.id === 'yearly') {
       const each = t('plans.yearly.each', { price: price(plan.amount / 12) });
-      if (!monthly) return each;
-      const saves = Math.round((1 - plan.amount / (monthly.amount * 12)) * 100);
-      return saves > 0 ? `${each} ${t('plans.yearly.saves', { percent: saves })}` : each;
+      const saves = monthly ? Math.round((1 - plan.amount / (monthly.amount * 12)) * 100) : 0;
+      const less = saves > 0 ? [t('plans.yearly.saves', { percent: saves })] : [];
+      return [each, ...less, t('plans.yearly.desc')].join(' ');
     }
     if (plan.id !== 'founding') return t(`plans.${plan.id}.desc`);
     if (plan.remaining != null && plan.remaining <= FEW_LEFT) {
       return t('plans.remaining', { count: plan.remaining });
     }
-    const offer = t('plans.founding.desc', { count: config.founding_limit });
-    return standard ? `${offer} ${t('plans.later', { price: price(standard.amount) })}` : offer;
+    return t('plans.founding.desc', { count: config.founding_limit });
   };
 
   const pay = async (e: FormEvent) => {
@@ -170,13 +171,27 @@ function Choices({
           </label>
         ))}
       </fieldset>
-      {config.enabled && (
-        <>
+      {config.enabled && picked && (
+        <div className="space-y-4">
+          <p aria-live="polite" className="text-[15px] leading-relaxed">
+            {chargeText(t, picked, account, price)} {t('plans.charge.final')}
+          </p>
           <FormError>{error}</FormError>
           <Button type="submit" size="lg" className="w-full" loading={busy}>
             {t('plans.continue')}
           </Button>
-        </>
+          <p className="text-sm text-muted-foreground">
+            {t('plans.terms')}{' '}
+            <Link to="/legal/refund" className="underline underline-offset-2 hover:text-foreground">
+              {t('legal.refund.title')}
+            </Link>
+            {' · '}
+            <Link to="/withdraw" className="underline underline-offset-2 hover:text-foreground">
+              {t('withdraw.link')}
+            </Link>
+          </p>
+          <SellerLine seller={config.seller} />
+        </div>
       )}
       <ul className="grid gap-x-6 gap-y-2.5 text-[15px] sm:grid-cols-2">
         {(t('plans.includes', { returnObjects: true }) as string[]).map((line) => (
@@ -186,18 +201,6 @@ function Choices({
           </li>
         ))}
       </ul>
-      {config.enabled && (
-        <p className="text-sm text-muted-foreground">
-          {t('plans.terms')}{' '}
-          <Link to="/legal/refund" className="underline underline-offset-2 hover:text-foreground">
-            {t('legal.refund.title')}
-          </Link>
-          {' · '}
-          <Link to="/withdraw" className="underline underline-offset-2 hover:text-foreground">
-            {t('withdraw.link')}
-          </Link>
-        </p>
-      )}
     </form>
   );
 }

@@ -127,6 +127,17 @@ export interface BillingConfig {
   /** Μέρες δωρεάν δοκιμής για νέο λογαριασμό· 0 = καμία. */
   trial_days: number;
   plans: BillingPlan[];
+  /** `null` = δεν έχουν γραφτεί τα στοιχεία, άρα δεν πουλάμε. */
+  seller?: Seller | null;
+}
+
+/** Ποιος πουλά: μπαίνει στις ρυθμίσεις του server μετά την έναρξη της επιχείρησης. */
+export interface Seller {
+  name: string;
+  address: string;
+  phone: string;
+  vat: string;
+  gemi: string;
 }
 
 /** Κωδικός που στάλθηκε σε email. Το `request_id` τον συνοδεύει: τον δοκιμάζει μόνο όποιος τον ζήτησε. */
@@ -323,6 +334,8 @@ export interface WithdrawalReceipt {
   created_at: string;
   /** false = το email δεν έφυγε· η δήλωση ισχύει ούτως ή άλλως. */
   emailed: boolean;
+  /** Υπήρχε συνδρομή και δεν θα χρεώσει ξανά. */
+  subscription_stopped?: boolean;
 }
 
 export interface AdminWithdrawal {

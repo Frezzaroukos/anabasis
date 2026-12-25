@@ -5,8 +5,8 @@ import { Card } from '@/components/ui/Section';
 import { Chip } from '@/components/ui/chip';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
+import { CONTACT } from '@/lib/report';
 
-const CONTACT = 'contact@axonos.dev';
 const TYPES = ['bug', 'idea', 'question', 'other'] as const;
 type FeedbackType = (typeof TYPES)[number];
 

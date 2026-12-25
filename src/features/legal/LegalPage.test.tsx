@@ -133,3 +133,15 @@ describe('legal contact email and content guards', () => {
     }
   });
 });
+
+describe('όσα ζητά ο νόμος πριν πουλήσουμε', () => {
+  for (const [name, loc] of [['en', en], ['el', el]] as const) {
+    it(`${name}: κανένα «ως έχει», και το επίσημο έντυπο υπαναχώρησης είναι μέσα`, () => {
+      const terms = JSON.stringify(loc.legal.terms);
+      expect(terms).not.toMatch(/ως έχει|καμία εγγύηση|“as is”|"as is"|without warranty/i);
+      const refund = JSON.stringify(loc.legal.refund);
+      expect(refund).toMatch(/Γνωστοποιώ\/ Γνωστοποιούμε \(\*\)|hereby give notice that I\/We/);
+      expect(loc.legal.updated).toContain(name === 'en' ? '25 December 2026' : '25 Δεκεμβρίου 2026');
+    });
+  }
+});

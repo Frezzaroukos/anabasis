@@ -3,7 +3,7 @@ import type { LeverPose } from '@/components/LeverFigure';
 export type Language = 'en' | 'el';
 
 /** Ό,τι ισχύει αν δεν απαντήσει το /api/billing/config· με απάντηση γράφεται η δική του τιμή. */
-export const PRICES = { monthly: 499, yearly: 2999, founding: 4999, standard: 9999, currency: 'eur' };
+export const PRICES = { monthly: 499, yearly: 2999, founding: 4999, currency: 'eur' };
 export const FOUNDING_LIMIT = 250;
 
 /** Τα σκαλιά και οι στόχοι της ενσωματωμένης σκάλας «Front Lever» (lib/db/seeds). */
@@ -115,16 +115,16 @@ const en = {
     trial: (days: number) => `First you try it free for ${days} days.`,
     early: 'Right now it is free for everyone. Subscriptions have not opened yet.',
     earlyUntil: (date: string) => `It is free for everyone until ${date}, when subscriptions open.`,
-    monthly: { name: 'Month', text: 'Cancel whenever you like.' },
-    yearly: { name: 'Year', text: (perMonth: string) => `${perMonth} a month.` },
+    monthly: { name: 'Month', text: 'Renews every month until you cancel.' },
+    yearly: { name: 'Year', text: (perMonth: string) => `${perMonth} a month. Renews every year until you cancel.` },
     lifetime: {
       name: 'Forever',
-      founding: (limit: number, later: string) => `One payment, for the first ${limit} people. Then ${later}.`,
+      founding: (limit: number) => `One payment, no renewals. For the first ${limit} people.`,
       standard: 'One payment, no renewals.',
       left: (count: number) => `${count} left at this price`,
     },
     choose: 'Choose',
-    terms: 'Payment through Stripe. You have 14 days to withdraw from a purchase and get all of it back.',
+    terms: 'Final prices, all taxes included. You pay by card, through Stripe. You have 14 days to change your mind and get all of it back.',
     refund: 'Refund policy',
   },
   questions: {
@@ -281,16 +281,16 @@ const el: Copy = {
     trial: (days) => `Πρώτα το δοκιμάζεις ${days} μέρες δωρεάν.`,
     early: 'Τώρα είναι δωρεάν για όλους. Οι συνδρομές δεν έχουν ανοίξει ακόμα.',
     earlyUntil: (date) => `Είναι δωρεάν για όλους ως τις ${date}, που ανοίγουν οι συνδρομές.`,
-    monthly: { name: 'Μήνας', text: 'Ακυρώνεις όποτε θέλεις.' },
-    yearly: { name: 'Χρόνος', text: (perMonth) => `${perMonth} τον μήνα.` },
+    monthly: { name: 'Μήνας', text: 'Ανανεώνεται κάθε μήνα, μέχρι να ακυρώσεις.' },
+    yearly: { name: 'Χρόνος', text: (perMonth) => `${perMonth} τον μήνα. Ανανεώνεται κάθε χρόνο, μέχρι να ακυρώσεις.` },
     lifetime: {
       name: 'Για πάντα',
-      founding: (limit, later) => `Μία πληρωμή, για τους πρώτους ${limit}. Μετά ${later}.`,
+      founding: (limit) => `Μία πληρωμή, καμία ανανέωση. Για τους πρώτους ${limit}.`,
       standard: 'Μία πληρωμή, καμία ανανέωση.',
       left: (count) => (count === 1 ? 'Απομένει 1 σε αυτή την τιμή' : `Απομένουν ${count} σε αυτή την τιμή`),
     },
     choose: 'Διάλεξε',
-    terms: 'Πληρωμή μέσω Stripe. Έχεις 14 ημέρες να υπαναχωρήσεις από μια αγορά και να πάρεις πίσω όλο το ποσό.',
+    terms: 'Τελικές τιμές, με κάθε φόρο. Πληρώνεις με κάρτα, μέσω Stripe. Έχεις 14 ημέρες να αλλάξεις γνώμη και να πάρεις πίσω όλο το ποσό.',
     refund: 'Πολιτική επιστροφών',
   },
   questions: {

@@ -237,7 +237,7 @@ function Pricing({ language, copy }: Props) {
       id: 'lifetime',
       amount: PRICES.founding,
       name: pricing.lifetime.name,
-      text: pricing.lifetime.founding(FOUNDING_LIMIT, price(PRICES.standard)),
+      text: pricing.lifetime.founding(FOUNDING_LIMIT),
     },
   ];
   return (

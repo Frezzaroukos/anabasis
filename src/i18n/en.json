@@ -561,7 +561,8 @@
     "close": "Close",
     "deleteNamed": "Delete “{{name}}”?",
     "change": "Change",
-    "remove": "Remove {{name}}"
+    "remove": "Remove {{name}}",
+    "reportError": "Tell us what happened"
   },
   "activity": {
     "strength": "Strength",
@@ -1579,7 +1580,7 @@
     "copied": "Copied"
   },
   "legal": {
-    "updated": "Last updated: 24 December 2026",
+    "updated": "Last updated: 25 December 2026",
     "privacy": {
       "title": "Privacy Policy",
       "intro": "Anabasis keeps your training on your device, so it works without a connection, and a copy in your account, so every device you use shows the same log. There are no ads, no third-party analytics and no trackers. This policy explains what we process, why, and your rights under the GDPR.",
@@ -1675,12 +1676,12 @@
           "p": "Any profile can be reported from its menu. Reports are read by a person, with no automated decisions. If a profile breaks these terms, we remove its name, username, picture and text and make it private, and its owner sees inside the app what happened, why, and how to disagree. For serious or repeated violations we may disable the account. You can stop and delete your account whenever you like."
         },
         {
-          "h": "No warranty and liability",
-          "p": "Anabasis is provided \"as is\", without warranty of any kind. Sync runs on our own server and may be slow, unavailable or interrupted. Keep your own backups. To the extent permitted by law, we are not liable for loss or damage arising from use of the app or service."
+          "h": "What we guarantee",
+          "p": "The law gives you a legal guarantee for every plan you pay for: the service has to be as we describe it for as long as you have it. If it is not, you can ask us to put it right, to lower the price, or you can end the contract and get money back. Sync runs on our own server and may stop for a while. Your workouts also stay on your device, and you can download them whenever you like.\n\nWe are not liable for damage we could not foresee, or that came from use against these terms. Nothing here limits our liability for intent, gross negligence or harm to life and health, or the rights the law gives you as a consumer."
         },
         {
           "h": "Changes to these terms",
-          "p": "We may update these terms as the app develops. The current version is always on this page. We tell you about significant changes by email or inside the app before they take effect."
+          "p": "We may update these terms as the app develops. The current version is always on this page. We tell you about significant changes by email or inside the app before they take effect. The price of a subscription changes only from the next period, and only if we write to you at least 30 days before. If you do not agree, cancel by then and you are not charged the new price."
         },
         {
           "h": "Governing law",
@@ -1728,7 +1729,7 @@
         },
         {
           "h": "What a refund does",
-          "p": "A full refund ends the access your most recent purchase gave you and stops the subscription, if there is one. Everything you logged stays in your account. If you bought at the first-members price, your place becomes available to someone else."
+          "p": "As soon as you send your statement, the subscription stops charging you. A full refund ends the access your most recent purchase gave you and stops the subscription, if there is one. Everything you logged stays in your account. If you bought at the first-members price, your place becomes available to someone else."
         },
         {
           "h": "After 14 days",
@@ -1739,11 +1740,16 @@
           "p": "We send the refund through Stripe to the original payment method within 14 days of your statement. Your bank may need 5 to 10 working days more to show it."
         },
         {
+          "h": "Model withdrawal form",
+          "p": "You do not have to use it: the withdrawal page is faster. This is the official text of the law, if you would rather send it by email or post.\n\n(complete and return this form only if you wish to withdraw from the contract)\n\n– To Anabasis, contact@axonos.dev (and to the address of the seller written above):\n– I/We (*) hereby give notice that I/We (*) withdraw from my/our (*) contract for the provision of the following service: …\n– Ordered on: …\n– Name of consumer(s): …\n– Address of consumer(s): …\n– Signature of consumer(s) (only if this form is notified on paper): …\n– Date: …\n\n(*) Delete as appropriate."
+        },
+        {
           "h": "Contact",
           "p": "Questions about a payment: contact@axonos.dev. Include your account email and the Stripe receipt if you have it. We never ask for card numbers or passwords."
         }
       ]
-    }
+    },
+    "seller": "Seller: {{name}}, {{address}}. Phone {{phone}}, VAT number {{vat}}, GEMI number {{gemi}}, email contact@axonos.dev."
   },
   "login": {
     "title": "Log in or sign up",
@@ -1856,17 +1862,16 @@
     },
     "monthly": {
       "name": "Month",
-      "desc": "Cancel whenever you like."
+      "desc": "Renews every month until you cancel."
     },
     "founding": {
       "name": "Lifetime",
-      "desc": "One payment. Price for the first {{count}}."
+      "desc": "One payment, no renewals. Price for the first {{count}} people."
     },
     "standard": {
       "name": "Lifetime",
       "desc": "One payment, no renewals."
     },
-    "later": "Then it goes to {{price}}.",
     "remaining_one": "{{count}} left at this price",
     "remaining_other": "{{count}} left at this price",
     "includes": [
@@ -1875,7 +1880,7 @@
       "Suggestions for your next weight, and when to back off",
       "Works offline and syncs to all your devices"
     ],
-    "terms": "Paid through Stripe. You can withdraw within 14 days and get all of it back:",
+    "terms": "You can change your mind within 14 days and get all of it back:",
     "loadError": "Couldn't load the plans.",
     "unavailable": "There are no plans on sale right now.",
     "paid": "Payment received. You have full access.",
@@ -1892,12 +1897,21 @@
     "yearly": {
       "name": "Year",
       "each": "{{price}} a month.",
-      "saves": "{{percent}}% less than monthly."
+      "saves": "{{percent}}% less than monthly.",
+      "desc": "Renews every year until you cancel."
     },
     "continue": "Continue to payment",
     "discount": {
       "first": "On the first payment. Then {{price}}.",
       "every": "On every payment, instead of {{price}}."
+    },
+    "charge": {
+      "trial": "The first charge, {{price}}, is on {{date}}, when your free days end.",
+      "now": "You pay {{price}} today.",
+      "monthly": "Then {{price}} every month until you cancel.",
+      "yearly": "Then {{price}} every year until you cancel.",
+      "once": "You pay {{price}} once. Nothing renews.",
+      "final": "Final price, all taxes included. You pay by card, through Stripe."
     }
   },
   "gift": {
@@ -2069,7 +2083,8 @@
     "reference": "Reference",
     "submitted": "Submitted",
     "download": "Download receipt",
-    "yearly": "Yearly plan"
+    "yearly": "Yearly plan",
+    "stopped": "Your subscription will not charge you again."
   },
   "today": {
     "morning": "Good morning",

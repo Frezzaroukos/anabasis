@@ -32,18 +32,19 @@ const choices = () =>
 const pay = () => screen.getByRole<HTMLButtonElement>('button', { name: en.plans.continue });
 
 describe('ποια πακέτα προσφέρονται', () => {
-  it('όσο υπάρχουν θέσεις, το «για πάντα» έχει μόνο τη χαμηλή τιμή και λέει την επόμενη', async () => {
+  it('όσο υπάρχουν θέσεις, το «για πάντα» έχει μόνο τη χαμηλή τιμή και δεν ανακοινώνει άλλη', async () => {
     await open();
     expect(choices()).toEqual(['monthly', 'yearly', 'founding']);
     expect(screen.getByText('€40')).toBeTruthy();
-    expect(screen.getByText(/Then it goes to €80/)).toBeTruthy();
+    expect(screen.queryByText(/€80/)).toBeNull();
     // 250 στις 250 δεν είναι είδηση.
     expect(screen.queryByText(/left at this price/)).toBeNull();
   });
 
   it('το ετήσιο λέει πόσο βγαίνει ο μήνας και πόσα γλιτώνεις', async () => {
     await open();
-    expect(screen.getByText('€2.50 a month. 50% less than monthly.')).toBeTruthy();
+    const text = '€2.50 a month. 50% less than monthly. Renews every year until you cancel.';
+    expect(screen.getByText(text)).toBeTruthy();
   });
 
   it('λέει πόσες θέσεις μένουν μόνο όταν τελειώνουν', async () => {
@@ -75,6 +76,46 @@ describe('ποια πακέτα προσφέρονται', () => {
     expect(screen.getByText('€40')).toBeTruthy();
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('τι θα χρεωθεί, γραμμένο πάνω από το κουμπί', () => {
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const trial = (days: number): Access => ({ allowed: true, level: 'trial', until: inDays(days) });
+  const summary = () => screen.getByText(/Final price, all taxes included/).textContent;
+
+  it('μέσα στη δοκιμή λέει πότε γίνεται η πρώτη χρέωση και ότι ανανεώνεται', async () => {
+    await open(billingConfig(), trial(10));
+    expect(summary()).toMatch(/^The first charge, €30, is on .+, when your free days end\. Then €30 every year/);
+    fireEvent.click(screen.getByRole('radio', { name: /^Month/ }));
+    expect(summary()).toMatch(/The first charge, €5, .+ Then €5 every month until you cancel/);
+  });
+
+  it('με μία μέρα δοκιμής ή χωρίς δοκιμή χρεώνεται σήμερα, όπως κάνει και ο server', async () => {
+    await open(billingConfig(), trial(1));
+    expect(summary()).toMatch(/^You pay €30 today\. Then €30 every year/);
+  });
+
+  it('το «για πάντα» λέει ότι δεν ανανεώνεται τίποτα', async () => {
+    await open(billingConfig(), trial(10));
+    fireEvent.click(screen.getByRole('radio', { name: /^Forever|^Lifetime/ }));
+    expect(summary()).toMatch(/^You pay €40 once\. Nothing renews\./);
+  });
+
+  it('η έκπτωση της πρώτης πληρωμής δεν φαίνεται να ισχύει και στις επόμενες', async () => {
+    await open(billingConfig(), trial(1), { percent: 50, every_payment: false });
+    expect(summary()).toMatch(/^You pay €15 today\. Then €30 every year/);
+  });
+
+  it('η έκπτωση σε κάθε πληρωμή ισχύει και στις επόμενες', async () => {
+    await open(billingConfig(), trial(1), { percent: 50, every_payment: true });
+    expect(summary()).toMatch(/^You pay €15 today\. Then €15 every year/);
+  });
+
+  it('γράφει ποιος πουλά, και τίποτα όσο δεν το ξέρει', async () => {
+    const seller = { name: 'Δοκιμή', address: 'Οδός 1', phone: '2831', vat: '123456783', gemi: '7' };
+    await open({ ...billingConfig(), seller });
+    expect(screen.getByText(/^Seller: Δοκιμή, Οδός 1\. Phone 2831, VAT number 123456783/)).toBeTruthy();
   });
 });
 

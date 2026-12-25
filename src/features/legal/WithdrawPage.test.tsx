@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { api, ApiError } from '@/lib/api/client';
 import type { WithdrawalReceipt } from '@/lib/api/types';
 import { renderAt } from '@/test/render';
@@ -37,6 +37,18 @@ describe('υπαναχώρηση', () => {
       plan: 'lifetime',
       lang: 'en',
     });
+  });
+
+  it('λέει ότι η συνδρομή σταμάτησε μόνο όταν υπήρχε', async () => {
+    const withdraw = vi.spyOn(api, 'withdraw');
+    withdraw.mockResolvedValueOnce({ ...RECEIPT, plan: 'monthly', subscription_stopped: true });
+    send();
+    expect(await screen.findByText(/subscription will not charge you again/)).toBeTruthy();
+    cleanup();
+    withdraw.mockResolvedValueOnce({ ...RECEIPT, subscription_stopped: false });
+    send();
+    await screen.findByText('W-1234ABCD');
+    expect(screen.queryByText(/will not charge you again/)).toBeNull();
   });
 
   it('λέει καθαρά όταν το email δεν έφυγε', async () => {

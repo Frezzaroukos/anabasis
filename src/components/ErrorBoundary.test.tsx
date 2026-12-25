@@ -33,6 +33,10 @@ describe('σφάλμα σε μία σελίδα', () => {
     expect(screen.getByText('Something went wrong on this page')).toBeTruthy();
     // Χρήσιμο σε όποιον μας στείλει φωτογραφία της οθόνης.
     expect(screen.getByText('x is undefined')).toBeTruthy();
+    const report = decodeURIComponent(screen.getByRole<HTMLAnchorElement>('link').href);
+    expect(report).toMatch(/^mailto:contact@axonos\.dev/);
+    expect(report).toContain('x is undefined');
+    expect(report).toContain('Browser:');
 
     failure = null;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -54,6 +58,8 @@ describe('σφάλμα σε μία σελίδα', () => {
     );
     expect(screen.getByText("This page didn't load")).toBeTruthy();
     expect(screen.queryByText(message)).toBeNull();
+    // Χάθηκε το δίκτυο ή βγήκε νέα έκδοση: δεν είναι σφάλμα για να μας το στείλει.
+    expect(screen.queryByRole('link')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(reload).toHaveBeenCalledOnce();
   });

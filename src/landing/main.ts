@@ -46,8 +46,8 @@ function showBilling({ enabled, opens_at, plans, trial_days, founding_limit }: B
     lifetime,
     left != null && left <= FEW_LEFT
       ? pricing.lifetime.left(left)
-      : lifetime === founding && standard
-        ? pricing.lifetime.founding(founding_limit, price(standard.amount))
+      : lifetime === founding
+        ? pricing.lifetime.founding(founding_limit)
         : pricing.lifetime.standard,
   );
 }

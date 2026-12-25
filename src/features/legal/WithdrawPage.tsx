@@ -133,9 +133,11 @@ function Receipt({ receipt }: { receipt: WithdrawalReceipt }) {
     ],
   ] as const;
 
+  const outcome = [t('withdraw.doneBody'), ...(receipt.subscription_stopped ? [t('withdraw.stopped')] : [])];
+
   const save = () => {
     const lines = details.map(([label, value]) => `${label}: ${value}`);
-    const text = ['Anabasis', t('withdraw.doneTitle'), '', ...lines, '', t('withdraw.doneBody')];
+    const text = ['Anabasis', t('withdraw.doneTitle'), '', ...lines, '', ...outcome];
     const name = `anabasis-${receipt.id}.txt`;
     void downloadText(`${text.join('\n')}\n`, name, 'text/plain;charset=utf-8');
   };
@@ -146,7 +148,7 @@ function Receipt({ receipt }: { receipt: WithdrawalReceipt }) {
         <h1 className="font-display text-3xl font-semibold tracking-tight">
           {t('withdraw.doneTitle')}
         </h1>
-        <p className="text-muted-foreground">{t('withdraw.doneBody')}</p>
+        <p className="text-muted-foreground">{outcome.join(' ')}</p>
       </header>
       <dl className="divide-y divide-border rounded-xl bg-card px-5 text-sm shadow-elevated">
         {details.map(([label, value]) => (

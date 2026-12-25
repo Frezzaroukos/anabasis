@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRouteError } from 'react-router-dom';
+import { reportLink } from '@/lib/report';
 import { Button } from './ui/button';
 
 /** Ένα σφάλμα σε μία σελίδα δεν ρίχνει όλη την εφαρμογή. */
@@ -49,6 +50,14 @@ export function ErrorNotice({
       <Button className="mt-2" onClick={kind === 'pageNotLoaded' ? reload : onRetry}>
         {t('common.retry')}
       </Button>
+      {kind !== 'pageNotLoaded' && (
+        <a
+          href={reportLink(error)}
+          className="flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          {t('common.reportError')}
+        </a>
+      )}
     </div>
   );
 }
