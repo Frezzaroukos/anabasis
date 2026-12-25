@@ -454,7 +454,7 @@ pub fn purchase(
     };
     let lines = match (lang, renews) {
         (Lang::En, true) => vec![
-            format!("The subscription renews until you cancel it. To cancel, open {base}/settings/account and choose “Manage payment”. It stays on until the end of the period you paid for."),
+            format!("The subscription renews until you cancel it. To cancel, open {base}/settings/account and choose “Card, receipts, cancel”. It stays on until the end of the period you paid for."),
             format!("You can change your mind within 14 days, without giving a reason, and get everything back: {base}/withdraw"),
         ],
         (Lang::En, false) => vec![
@@ -462,7 +462,7 @@ pub fn purchase(
             format!("You can change your mind within 14 days, without giving a reason, and get everything back: {base}/withdraw"),
         ],
         (Lang::El, true) => vec![
-            format!("Η συνδρομή ανανεώνεται μέχρι να την ακυρώσεις. Για να την ακυρώσεις, άνοιξε {base}/settings/account και διάλεξε «Διαχείριση πληρωμής». Μένει ενεργή ως το τέλος της περιόδου που πλήρωσες."),
+            format!("Η συνδρομή ανανεώνεται μέχρι να την ακυρώσεις. Για να την ακυρώσεις, άνοιξε {base}/settings/account και διάλεξε «Κάρτα, αποδείξεις, ακύρωση». Μένει ενεργή ως το τέλος της περιόδου που πλήρωσες."),
             format!("Μπορείς να αλλάξεις γνώμη μέσα σε 14 ημέρες, χωρίς να εξηγήσεις γιατί, και να πάρεις πίσω όλο το ποσό: {base}/withdraw"),
         ],
         (Lang::El, false) => vec![
@@ -471,8 +471,8 @@ pub fn purchase(
         ],
     };
     let footer = match lang {
-        Lang::En => format!("The law gives you a legal guarantee that the service matches what we promised, for as long as you have it. The form for changing your mind and the full terms: {base}/refund and {base}/terms. Keep this email."),
-        Lang::El => format!("Ο νόμος σου δίνει εγγύηση ότι η υπηρεσία είναι όπως την υποσχεθήκαμε, για όσο την έχεις. Το έντυπο υπαναχώρησης και όλοι οι όροι: {base}/refund και {base}/terms. Κράτησε αυτό το μήνυμα."),
+        Lang::En => format!("The law gives you a legal guarantee that the service matches what we promised, for as long as you have it. The form for changing your mind and the full terms: {base}/legal/refund and {base}/legal/terms. Keep this email."),
+        Lang::El => format!("Ο νόμος σου δίνει εγγύηση ότι η υπηρεσία είναι όπως την υποσχεθήκαμε, για όσο την έχεις. Το έντυπο υπαναχώρησης και όλοι οι όροι: {base}/legal/refund και {base}/legal/terms. Κράτησε αυτό το μήνυμα."),
     };
     let paragraphs: String = lines
         .iter()
