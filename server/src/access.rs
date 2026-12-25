@@ -67,18 +67,20 @@ pub struct AccessPolicy {
 }
 
 impl AccessPolicy {
-    /// Χωρίς ρητή ρύθμιση, συνδρομή απαιτείται όπου υπάρχει τρόπος να αγοραστεί. Τότε όμως η
-    /// μέρα που ανοίγουν γράφεται πάντα: με ένα τυπογραφικό η εφαρμογή έμενε για πάντα
+    /// Χωρίς ρητή ρύθμιση, συνδρομή απαιτείται όπου υπάρχει τρόπος να αγοραστεί, ή όπου έχει
+    /// γραφτεί μέρα που ανοίγουν: αν χαθεί το κλειδί του Stripe, η εφαρμογή δεν ανοίγει σε όλους.
+    /// Όπου απαιτείται, η μέρα γράφεται πάντα: με ένα τυπογραφικό η εφαρμογή έμενε για πάντα
     /// δωρεάν, και χωρίς τη ρύθμιση κλείδωναν μονομιάς όλοι οι παλιοί λογαριασμοί.
     pub fn resolve(
         get: impl Fn(&str) -> Option<String>,
         billing_enabled: bool,
     ) -> Result<Self, String> {
         let pick = |key: &str| get(key).map(|v| v.trim().to_ascii_lowercase());
+        let opens = get("ANABASIS_PLANS_FROM").and_then(|raw| PlansFrom::parse(&raw));
         let require_plan = match pick("ANABASIS_REQUIRE_PLAN").as_deref() {
             Some("1" | "true" | "yes") => true,
             Some("0" | "false" | "no") => false,
-            _ => billing_enabled,
+            _ => billing_enabled || matches!(opens, Some(PlansFrom::Date(_))),
         };
         let trial_days = pick("ANABASIS_TRIAL_DAYS")
             .and_then(|v| v.parse::<i64>().ok())
@@ -477,6 +479,9 @@ mod tests {
         let opened = |key: &str| (key == "ANABASIS_PLANS_FROM").then(|| "always".to_string());
         assert!(AccessPolicy::resolve(opened, true).unwrap().require_plan);
         assert!(!AccessPolicy::resolve(opened, false).unwrap().require_plan);
+        // Χάθηκε το κλειδί του Stripe αφού άνοιξαν οι συνδρομές: δεν μπαίνουν όλοι δωρεάν.
+        let dated = |key: &str| (key == "ANABASIS_PLANS_FROM").then(|| "2027-02-01".to_string());
+        assert!(AccessPolicy::resolve(dated, false).unwrap().require_plan);
         let env = |key: &str| match key {
             "ANABASIS_REQUIRE_PLAN" => Some("0".to_string()),
             "ANABASIS_TRIAL_DAYS" => Some("30".to_string()),

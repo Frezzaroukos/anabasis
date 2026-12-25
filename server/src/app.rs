@@ -20,6 +20,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::access::AccessPolicy;
 use crate::error::AppError;
+use crate::seller::Seller;
 use crate::{
     admin, auth, billing, codes, email_code, mail, network, oauth, social, sync, withdrawal,
 };
@@ -145,6 +146,8 @@ pub struct AppState {
     pub max_rows_per_account: i64,
     /// Stripe checkout· None ⇒ πληρωμές δορμάν (503 στο checkout).
     pub billing: Option<billing::BillingConfig>,
+    /// Ποιος πουλά. Χωρίς αυτά τα στοιχεία δεν ανοίγει καμία αγορά.
+    pub seller: Option<Seller>,
     /// Εγγραφή με σκέτο κωδικό, για τοπική ανάπτυξη. Μόνο με ρητό `ANABASIS_PASSWORD_SIGNUP=1`:
     /// όσο άνοιγε μόνη της όταν έλειπαν οι ρυθμίσεις του email, ένα λάθος στις ρυθμίσεις
     /// άφηνε τον καθένα να γραφτεί με ξένη διεύθυνση, και με του διαχειριστή.
@@ -182,8 +185,9 @@ pub async fn build_state(
         .map_err(|e| sqlx::Error::Configuration(e.into()))?;
     let env = |key: &str| std::env::var(key).ok();
     let billing = billing::BillingConfig::resolve(env);
-    let access = AccessPolicy::resolve(env, billing.is_some())
-        .map_err(|problem| sqlx::Error::Configuration(problem.into()))?;
+    let bad_setting = |problem: String| sqlx::Error::Configuration(problem.into());
+    let access = AccessPolicy::resolve(env, billing.is_some()).map_err(bad_setting)?;
+    let seller = Seller::resolve(env).map_err(bad_setting)?;
 
     let state = AppState {
         pool,
@@ -205,6 +209,7 @@ pub async fn build_state(
             .filter(|n| *n > 0)
             .unwrap_or(DEFAULT_MAX_ROWS_PER_ACCOUNT),
         billing,
+        seller,
         password_signup: env("ANABASIS_PASSWORD_SIGNUP").as_deref() == Some("1"),
     };
     crate::trial::remember_existing(&state).await?;

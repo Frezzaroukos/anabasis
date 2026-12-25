@@ -1,5 +1,6 @@
 //! Υπαναχώρηση από αγορά (Ν. 2251/1994, άρθρο 3ζα): δήλωση χωρίς σύνδεση και άμεση
-//! βεβαίωση παραλαβής με email. Τα χρήματα τα επιστρέφει ο διαχειριστής στο Stripe.
+//! βεβαίωση παραλαβής με email. Η συνδρομή σταματά μόνη της· τα χρήματα τα επιστρέφει ο
+//! διαχειριστής στο Stripe.
 
 use axum::extract::{Path, State};
 use axum::Json;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::auth::{AdminUser, AuthUser};
+use crate::billing;
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::mail::{self, Lang};
@@ -56,6 +58,8 @@ pub struct Receipt {
     pub created_at: String,
     /// `false` = το email δεν έφυγε· η εφαρμογή δίνει τη βεβαίωση ως αρχείο.
     pub emailed: bool,
+    /// Υπήρχε συνδρομή και δεν θα χρεώσει ξανά.
+    pub subscription_stopped: bool,
 }
 
 pub async fn submit(
@@ -80,8 +84,8 @@ pub async fn submit(
     };
 
     // Διπλό πάτημα ή νέα προσπάθεια μετά από σφάλμα δικτύου: ίδια δήλωση, όχι δεύτερη.
-    let existing: Option<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, created_at, emailed_at FROM withdrawals
+    let existing: Option<(String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT id, created_at, emailed_at, stopped_subscription FROM withdrawals
          WHERE email = ? AND plan = ? AND name = ? AND done_at IS NULL
          ORDER BY created_at DESC LIMIT 1",
     )
@@ -92,23 +96,25 @@ pub async fn submit(
     .await?;
 
     let mut receipt = match existing {
-        Some((id, created_at, emailed_at)) => Receipt {
+        Some((id, created_at, emailed_at, subscription_stopped)) => Receipt {
             id,
             name,
             email,
             plan,
             created_at,
             emailed: emailed_at.is_some(),
+            subscription_stopped,
         },
         None => {
             let random = Uuid::new_v4().simple().to_string().to_uppercase();
-            let receipt = Receipt {
+            let mut receipt = Receipt {
                 id: format!("W-{}", &random[..8]),
                 name,
                 email,
                 plan,
                 created_at: now_iso(),
                 emailed: false,
+                subscription_stopped: false,
             };
             sqlx::query(
                 "INSERT INTO withdrawals (id, name, email, plan, created_at, confirmed)
@@ -123,6 +129,8 @@ pub async fn submit(
             .execute(&state.pool)
             .await?;
             tracing::info!(id = %receipt.id, plan, "withdrawal statement received");
+            receipt.subscription_stopped =
+                stop_charges(&state, &receipt.id, &receipt.email, confirmed).await?;
             receipt
         }
     };
@@ -131,6 +139,44 @@ pub async fn submit(
         receipt.emailed = send_receipt(&state, &receipt, confirmed, body.lang).await?;
     }
     Ok(Json(receipt))
+}
+
+/// Η δήλωση ισχύει ό,τι κι αν απαντήσει το Stripe: αν αποτύχει, ξαναδοκιμάζουμε κάθε ώρα.
+async fn stop_charges(
+    state: &AppState,
+    id: &str,
+    email: &str,
+    confirmed: bool,
+) -> Result<bool, AppError> {
+    let stopped = match billing::stop_charges(state, email, confirmed).await {
+        Ok(stopped) => stopped,
+        Err(err) => {
+            tracing::warn!(?err, id, "subscription not stopped yet, will retry");
+            return Ok(false);
+        }
+    };
+    sqlx::query(
+        "UPDATE withdrawals SET charges_stopped_at = ?, stopped_subscription = ? WHERE id = ?",
+    )
+    .bind(now_iso())
+    .bind(stopped)
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+    Ok(stopped)
+}
+
+/// Κάθε ώρα, από το `main`: δηλώσεις που ήρθαν όσο το Stripe δεν απαντούσε.
+pub async fn retry_stopping(state: &AppState) -> Result<(), AppError> {
+    let waiting: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT id, email, confirmed FROM withdrawals WHERE charges_stopped_at IS NULL",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    for (id, email, confirmed) in waiting {
+        stop_charges(state, &id, &email, confirmed).await?;
+    }
+    Ok(())
 }
 
 fn parse_name(raw: &str) -> Result<String, AppError> {
@@ -165,9 +211,13 @@ async fn send_receipt(
         return Ok(false);
     }
 
-    if mail::send(state, cfg, mail::withdrawal_receipt(receipt, lang))
-        .await
-        .is_err()
+    if mail::send(
+        state,
+        cfg,
+        mail::withdrawal_receipt(receipt, confirmed, lang),
+    )
+    .await
+    .is_err()
     {
         return Ok(false);
     }

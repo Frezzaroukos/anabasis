@@ -4,8 +4,8 @@ mod common;
 
 use anabasis_api::access::PlansFrom;
 use anabasis_api::app::router;
-use anabasis_api::trial_notice;
 use anabasis_api::util::{format_iso, now, parse_iso};
+use anabasis_api::{purchase_notice, trial_notice, withdrawal};
 use axum::http::StatusCode;
 use axum::Router;
 use common::*;
@@ -1019,4 +1019,258 @@ async fn the_portal_needs_a_payment_first() {
     let (status, body) = call(&app, "POST", "/api/billing/portal", Some(&token), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"], "no_billing_account");
+}
+
+/* ─────────── Υπαναχώρηση και επιβεβαίωση αγοράς ─────────── */
+
+struct Shop {
+    /// Με email που μαζεύονται στο `outbox`.
+    app: Router,
+    /// Ίδια βάση χωρίς email: μόνο εκεί γίνεται εγγραφή με σκέτο κωδικό.
+    door: Router,
+    state: anabasis_api::app::AppState,
+    stripe: FakeStripe,
+    _dir: tempfile::TempDir,
+}
+
+async fn shop() -> Shop {
+    let (door, mut state, stripe, _dir) = test_app_with_billing().await;
+    state.email = Some(email_config());
+    state.outbox = Some(Default::default());
+    let app = router(state.clone());
+    Shop {
+        app,
+        door,
+        state,
+        stripe,
+        _dir,
+    }
+}
+
+/// Γράφτηκε μέσα στη δοκιμή: η κάρτα δεν έχει χρεωθεί ακόμα.
+async fn trial_subscriber(door: &Router, app: &Router, stripe: &FakeStripe) -> (String, String) {
+    let (token, id) = new_account(door, "early@example.com").await;
+    let trialing = subscription(&id, "trialing", "paid", in_days(14));
+    stripe.set_subscription("sub_1", trialing);
+    let mut session = subscription_checkout(&id);
+    session["payment_status"] = json!("no_payment_required");
+    session["amount_total"] = json!(0);
+    let status = stripe_event(app, "evt_1", "checkout.session.completed", session).await;
+    assert_eq!(status, StatusCode::OK);
+    (token, id)
+}
+
+fn statement(email: &str) -> Value {
+    json!({ "name": "Άννα Παπά", "email": email, "plan": "monthly", "lang": "el" })
+}
+
+#[tokio::test]
+async fn withdrawing_in_the_trial_means_no_charge_at_its_end() {
+    let shop = shop().await;
+    let (app, state, stripe) = (&shop.app, &shop.state, &shop.stripe);
+    let (token, _) = trial_subscriber(&shop.door, app, stripe).await;
+
+    let body = Some(statement("early@example.com"));
+    let (status, receipt) = call(
+        app,
+        "POST",
+        "/api/billing/withdrawal",
+        Some(&token),
+        body.clone(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{receipt}");
+    assert_eq!(receipt["subscription_stopped"], true);
+    assert_eq!(stripe.calls("DELETE", "subscriptions/sub_1").len(), 1);
+    let account = me(app, &token).await;
+    assert_eq!(account["subscription"]["status"], "canceled");
+    assert_eq!(account["access"]["allowed"], true, "οι δωρεάν μέρες μένουν");
+    let mail = sent_mail(state);
+    let to_customer = mail
+        .iter()
+        .find(|m| m.subject.contains("υπαναχώρησή"))
+        .unwrap();
+    assert!(to_customer.text.contains("δεν θα σε χρεώσει ξανά"));
+    assert!(!to_customer.text.contains("κάποιος άλλος"));
+
+    let (_, again) = call(app, "POST", "/api/billing/withdrawal", Some(&token), body).await;
+    assert_eq!(again["id"], receipt["id"]);
+    assert_eq!(again["subscription_stopped"], true);
+    assert_eq!(stripe.calls("DELETE", "subscriptions/sub_1").len(), 1);
+}
+
+/// Χωρίς σύνδεση δεν ξέρουμε ποιος το έστειλε: κόβεται μόνο ό,τι μπορεί να γυρίσει πίσω.
+#[tokio::test]
+async fn a_statement_without_signing_in_only_stops_the_renewal() {
+    let shop = shop().await;
+    let (app, state, stripe) = (&shop.app, &shop.state, &shop.stripe);
+    let (token, _) = subscriber(&shop.door, state, stripe).await;
+
+    let (status, receipt) = post(
+        app,
+        "/api/billing/withdrawal",
+        statement("subscriber@example.com"),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{receipt}");
+    assert_eq!(receipt["subscription_stopped"], true);
+    assert!(stripe.calls("DELETE", "subscriptions/sub_1").is_empty());
+    let call = &stripe.calls("POST", "subscriptions/sub_1")[0];
+    assert_eq!(call.params["cancel_at_period_end"], "true");
+    let account = me(app, &token).await;
+    assert_eq!(account["subscription"]["cancel_at_period_end"], true);
+    assert_eq!(account["access"]["allowed"], true);
+    let mail = sent_mail(state);
+    assert!(mail.iter().any(|m| m.text.contains("κάποιος άλλος")));
+}
+
+#[tokio::test]
+async fn a_statement_for_an_address_without_a_subscription_says_nothing_about_one() {
+    let shop = shop().await;
+    let (app, stripe) = (&shop.app, &shop.stripe);
+    let (_, receipt) = post(
+        app,
+        "/api/billing/withdrawal",
+        statement("nobody@example.com"),
+    )
+    .await;
+    assert_eq!(receipt["subscription_stopped"], false);
+    assert_eq!(receipt["emailed"], true);
+    assert!(stripe.calls("GET", "events").is_empty());
+}
+
+#[tokio::test]
+async fn when_stripe_does_not_answer_the_statement_counts_and_the_charge_stops_later() {
+    let shop = shop().await;
+    let (app, state, stripe) = (&shop.app, &shop.state, &shop.stripe);
+    let (token, _) = trial_subscriber(&shop.door, app, stripe).await;
+    stripe.set_down(true);
+    let body = Some(statement("early@example.com"));
+    let (status, receipt) = call(app, "POST", "/api/billing/withdrawal", Some(&token), body).await;
+    assert_eq!(status, StatusCode::OK, "{receipt}");
+    assert_eq!(receipt["subscription_stopped"], false);
+
+    withdrawal::retry_stopping(state).await.unwrap();
+    assert_eq!(me(app, &token).await["subscription"]["status"], "trialing");
+    stripe.set_down(false);
+    withdrawal::retry_stopping(state).await.unwrap();
+    assert_eq!(me(app, &token).await["subscription"]["status"], "canceled");
+    withdrawal::retry_stopping(state).await.unwrap();
+    assert_eq!(stripe.calls("DELETE", "subscriptions/sub_1").len(), 1);
+}
+
+#[tokio::test]
+async fn every_purchase_is_confirmed_once_with_all_it_needs() {
+    let shop = shop().await;
+    let (app, state, stripe) = (&shop.app, &shop.state, &shop.stripe);
+    // Όποιος αγοράζει έχει ήδη διαλέξει γλώσσα στην εφαρμογή.
+    sqlx::query("CREATE TRIGGER greek AFTER INSERT ON accounts BEGIN UPDATE accounts SET lang = 'el' WHERE id = NEW.id; END")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    trial_subscriber(&shop.door, app, stripe).await;
+    let confirmations = || -> Vec<_> {
+        let all = sent_mail(state);
+        all.into_iter()
+            .filter(|m| m.subject == "Η αγορά σου στο Anabasis" || m.subject.contains("purchase"))
+            .collect()
+    };
+    let mail = confirmations();
+    assert_eq!(mail.len(), 1);
+    let first =
+        anabasis_api::util::parse_iso(&format_iso(now() + time::Duration::days(14))).unwrap();
+    let day = format!(
+        "{}/{}/{}",
+        first.day(),
+        u8::from(first.month()),
+        first.year()
+    );
+    for needed in [
+        "2,99 € τον μήνα, τελική, με κάθε φόρο",
+        "Πλήρωσες τώρα: 0,00 €",
+        &format!("Πρώτη χρέωση: {day}"),
+        "ανανεώνεται μέχρι να την ακυρώσεις",
+        "https://anabasis.axonos.dev/withdraw",
+        "Δοκιμή Πωλητής, Οδός Δοκιμής 1, 74100 Ρέθυμνο",
+        "ΑΦΜ 123456783",
+        "αρ. ΓΕΜΗ 000000000000",
+        "εγγύηση",
+    ] {
+        assert!(
+            mail[0].text.contains(needed),
+            "λείπει: {needed}\n{}",
+            mail[0].text
+        );
+        assert!(
+            mail[0].html.contains(needed.rsplit(": ").next().unwrap()),
+            "λείπει από το html: {needed}"
+        );
+    }
+
+    // Το ίδιο checkout ξανάρχεται με άλλο event, και ο ωριαίος έλεγχος ξανατρέχει.
+    let id = account_id(state, "early@example.com").await;
+    let mut session = subscription_checkout(&id);
+    session["amount_total"] = json!(0);
+    stripe_event(app, "evt_again", "checkout.session.completed", session).await;
+    purchase_notice::send_due(state).await.unwrap();
+    assert_eq!(confirmations().len(), 1);
+
+    let mut forever = lifetime_checkout(&id, "founding", 1499);
+    forever["created"] = json!(now().unix_timestamp());
+    stripe_event(app, "evt_forever", "checkout.session.completed", forever).await;
+    let mail = confirmations();
+    assert_eq!(mail.len(), 2);
+    assert!(mail[1].text.contains("Πλήρωσες τώρα: 14,99 €"));
+    assert!(mail[1].text.contains("Δεν ανανεώνεται τίποτα"));
+    assert!(!mail[1].text.contains("Επόμενη χρέωση"));
+}
+
+async fn account_id(state: &anabasis_api::app::AppState, email: &str) -> String {
+    sqlx::query_scalar("SELECT id FROM accounts WHERE email = ?")
+        .bind(email)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_confirmation_that_could_not_leave_waits_and_an_old_purchase_stays_quiet() {
+    let (_, mut state, stripe, _dir) = test_app_with_billing().await;
+    let app = router(state.clone());
+    let (_, id) = trial_subscriber(&app, &app, &stripe).await;
+    let mut old = lifetime_checkout(&id, "founding", 1499);
+    old["created"] = json!(in_days(-10));
+    stripe_event(&app, "evt_old", "checkout.session.completed", old).await;
+
+    state.email = Some(email_config());
+    state.outbox = Some(Default::default());
+    assert_eq!(purchase_notice::send_due(&state).await.unwrap(), 1);
+    assert_eq!(purchase_notice::send_due(&state).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn nothing_is_sold_without_saying_who_sells() {
+    let (_, mut state, stripe, _dir) = test_app_with_billing().await;
+    let (_, config) = call(
+        &router(state.clone()),
+        "GET",
+        "/api/billing/config",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(config["enabled"], true);
+    assert_eq!(config["seller"]["vat"], "123456783");
+
+    state.seller = None;
+    let app = router(state);
+    let (_, config) = call(&app, "GET", "/api/billing/config", None, None).await;
+    assert_eq!(config["enabled"], false);
+    assert_eq!(config["seller"], Value::Null);
+    let (token, _) = new_account(&app, "buyer@example.com").await;
+    let (status, body) = checkout(&app, &token, "monthly").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(stripe.calls("POST", "checkout/sessions").is_empty());
 }

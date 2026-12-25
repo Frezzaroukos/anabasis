@@ -10,6 +10,7 @@ use anabasis_api::access::{AccessPolicy, PlansFrom};
 use anabasis_api::app::{build_state, router, AppState, EmailConfig, GoogleOAuthConfig};
 use anabasis_api::billing::{BillingConfig, PlanConfig, PlanKind};
 use anabasis_api::mail::Mail;
+use anabasis_api::seller::Seller;
 use axum::body::Body;
 use axum::extract::{Request as AxumRequest, State};
 use axum::http::{HeaderMap, Request, StatusCode};
@@ -335,6 +336,16 @@ async fn stripe_api(
             Some(subscription) => Json(subscription.clone()).into_response(),
             None => missing(),
         },
+        ("POST", "subscriptions") => {
+            let ends = world.calls.last().unwrap().params["cancel_at_period_end"] == "true";
+            match world.subscriptions.get_mut(id) {
+                Some(subscription) => {
+                    subscription["cancel_at_period_end"] = json!(ends);
+                    Json(subscription.clone()).into_response()
+                }
+                None => missing(),
+            }
+        }
         ("DELETE", "subscriptions") => match world.subscriptions.get_mut(id) {
             Some(subscription) => {
                 subscription["status"] = json!("canceled");
@@ -379,6 +390,13 @@ pub async fn test_app_with_billing() -> (Router, AppState, FakeStripe, tempfile:
         trial_days: 14,
         plans_from: PlansFrom::Always,
     };
+    state.seller = Some(Seller {
+        name: "Δοκιμή Πωλητής".into(),
+        address: "Οδός Δοκιμής 1, 74100 Ρέθυμνο".into(),
+        phone: "2831000000".into(),
+        vat: "123456783".into(),
+        gemi: "000000000000".into(),
+    });
     (router(state.clone()), state, stripe, dir)
 }
 

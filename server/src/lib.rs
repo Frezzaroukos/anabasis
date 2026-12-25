@@ -12,6 +12,8 @@ pub mod json;
 pub mod mail;
 pub mod network;
 pub mod oauth;
+pub mod purchase_notice;
+pub mod seller;
 pub mod social;
 pub mod stripe;
 pub mod sync;

@@ -27,6 +27,8 @@ use crate::codes::{self, Discount};
 use crate::error::AppError;
 use crate::json::AppJson;
 use crate::mail;
+use crate::purchase_notice;
+use crate::seller::Seller;
 use crate::stripe::{self, id_of, Subscription};
 use crate::util::{constant_time_eq, format_iso, now, now_iso, parse_iso};
 
@@ -236,6 +238,8 @@ pub struct BillingConfigResponse {
     founding_limit: i64,
     /// Μέρες δωρεάν δοκιμής για νέο λογαριασμό· 0 = καμία.
     trial_days: i64,
+    /// Ποιος πουλά, για τη σελίδα των πακέτων και τους όρους.
+    seller: Option<Seller>,
 }
 
 pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse> {
@@ -246,6 +250,7 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
             plans: Vec::new(),
             founding_limit: 0,
             trial_days: state.access.trial_days,
+            seller: state.seller.clone(),
         });
     };
 
@@ -278,11 +283,12 @@ pub async fn config(State(state): State<AppState>) -> Json<BillingConfigResponse
         .collect();
 
     Json(BillingConfigResponse {
-        enabled: open && !cfg.plans.is_empty(),
+        enabled: open && !cfg.plans.is_empty() && state.seller.is_some(),
         opens_at: plans_from.upcoming(now()).map(format_iso),
         plans,
         founding_limit: cfg.founding_limit,
         trial_days: state.access.trial_days,
+        seller: state.seller.clone(),
     })
 }
 
@@ -329,7 +335,7 @@ pub async fn checkout(
     AppJson(body): AppJson<CheckoutRequest>,
 ) -> Result<Json<HostedPage>, AppError> {
     let cfg = require_config(&state)?;
-    if !state.access.plans_from.has_come(now()) {
+    if !state.access.plans_from.has_come(now()) || state.seller.is_none() {
         return Err(AppError::conflict(
             "payments_closed",
             "Οι συνδρομές δεν έχουν ανοίξει ακόμα.",
@@ -754,9 +760,8 @@ async fn checkout_completed(
     }
 
     if let Some(subscription_id) = id_of(&session["subscription"]) {
-        return sync_subscription(state, cfg, subscription_id, Some(account_id))
-            .await
-            .map(|_| ());
+        sync_subscription(state, cfg, subscription_id, Some(account_id)).await?;
+        return confirm_purchase(state, cfg, account_id, session).await;
     }
 
     // Καθυστερημένοι τρόποι πληρωμής: το «completed» έρχεται πριν από τα χρήματα.
@@ -792,7 +797,23 @@ async fn checkout_completed(
 
     // Όποιος αγόρασε για πάντα δεν ξαναχρεώνεται. Αν αποτύχει, το Stripe ξαναστέλνει
     // το event και συνεχίζει από εδώ.
-    cancel_all_subscriptions(state, account_id).await
+    cancel_all_subscriptions(state, account_id).await?;
+    confirm_purchase(state, cfg, account_id, session).await
+}
+
+/// Το email δεν κρατά πίσω το webhook: αν δεν φύγει τώρα, φεύγει με τον ωριαίο έλεγχο.
+async fn confirm_purchase(
+    state: &AppState,
+    cfg: &BillingConfig,
+    account_id: &str,
+    session: &Value,
+) -> Result<(), AppError> {
+    let prices = |id: &str| cfg.plan(id).map(|plan| plan.amount);
+    purchase_notice::record(state, account_id, session, prices).await?;
+    if let Err(err) = purchase_notice::send_due(state).await {
+        tracing::warn!(?err, "could not send the purchase confirmation");
+    }
+    Ok(())
 }
 
 async fn invoice_paid(
@@ -1156,6 +1177,61 @@ pub(crate) async fn cancel_all_subscriptions(
     for (id, _) in open_subscriptions(state, account_id).await? {
         cancel_now(state, require_config(state)?, &id).await?;
     }
+    Ok(())
+}
+
+/// Μετά από υπαναχώρηση δεν χρεώνει ξανά· αλλιώς όποιος άλλαζε γνώμη μέσα στη δοκιμή θα
+/// πλήρωνε στο τέλος της. Ο συνδεδεμένος κάτοχος τη σταματά αμέσως. Δήλωση χωρίς σύνδεση
+/// μπορεί να έστειλε και άλλος: τότε κόβεται μόνο η ανανέωση, που ο κάτοχος την ξανανοίγει.
+/// Επιστρέφει αν υπήρχε συνδρομή.
+pub(crate) async fn stop_charges(
+    state: &AppState,
+    email: &str,
+    by_owner: bool,
+) -> Result<bool, AppError> {
+    let Some(cfg) = state.billing.as_ref() else {
+        return Ok(false);
+    };
+    let account: Option<String> = sqlx::query_scalar("SELECT id FROM accounts WHERE email = ?")
+        .bind(email)
+        .fetch_optional(&state.pool)
+        .await?;
+    let Some(account_id) = account else {
+        return Ok(false);
+    };
+    // Μπορεί να πλήρωσε πριν από ένα λεπτό και το webhook να μην έχει φτάσει.
+    catch_up(state).await?;
+    let open = open_subscriptions(state, &account_id).await?;
+    for (id, _) in &open {
+        if by_owner {
+            cancel_now(state, cfg, id).await?;
+        } else {
+            end_renewal(state, cfg, id).await?;
+        }
+    }
+    Ok(!open.is_empty())
+}
+
+async fn end_renewal(
+    state: &AppState,
+    cfg: &BillingConfig,
+    subscription_id: &str,
+) -> Result<(), AppError> {
+    let path = format!("subscriptions/{subscription_id}");
+    let params = [param("cancel_at_period_end", "true")];
+    match stripe::request(state, cfg, Method::POST, &path, &params).await {
+        Ok(_) => {}
+        Err(err) if err.is_missing() => {}
+        Err(err) => return Err(err.into()),
+    }
+    sqlx::query(
+        "UPDATE billing_subscriptions SET cancel_at_period_end = 1, updated_at = ?
+         WHERE subscription_id = ?",
+    )
+    .bind(now_iso())
+    .bind(subscription_id)
+    .execute(&state.pool)
+    .await?;
     Ok(())
 }
 

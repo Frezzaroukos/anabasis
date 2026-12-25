@@ -7,7 +7,7 @@ use tokio::signal::unix::{signal, SignalKind};
 use anabasis_api::app::{build_state, default_db_path, router, EmailConfig, GoogleOAuthConfig};
 use anabasis_api::db::forget_expired;
 use anabasis_api::util::now;
-use anabasis_api::{billing, trial_notice};
+use anabasis_api::{billing, purchase_notice, trial_notice, withdrawal};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -87,6 +87,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             billing::tell_owner(&state, "Οι τιμές δεν ταιριάζουν", &problem).await;
         }
     }
+    if state.access.require_plan && state.access.plans_from.has_come(now()) {
+        let missing = match (&state.billing, &state.seller) {
+            (None, _) => Some("Λείπουν οι ρυθμίσεις του Stripe"),
+            (_, None) => Some("Λείπουν τα στοιχεία του πωλητή (ANABASIS_SELLER_…)"),
+            _ => None,
+        };
+        if let Some(problem) = missing {
+            let text = format!(
+                "{problem}. Οι συνδρομές έχουν ανοίξει, αλλά κανείς δεν μπορεί να αγοράσει."
+            );
+            billing::tell_owner(&state, "Δεν γίνεται καμία αγορά", &text).await;
+        }
+    }
     tracing::info!(access = ?state.access, "who can use the app");
     let hourly_state = state.clone();
     tokio::spawn(async move {
@@ -99,6 +112,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             for result in [
                 billing::catch_up(&hourly_state).await,
                 billing::refresh_overdue(&hourly_state).await,
+                withdrawal::retry_stopping(&hourly_state).await,
+                purchase_notice::send_due(&hourly_state).await.map(|_| ()),
             ] {
                 if let Err(err) = result {
                     tracing::warn!(?err, "could not catch up with stripe");

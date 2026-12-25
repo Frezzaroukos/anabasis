@@ -12,6 +12,8 @@ use time::OffsetDateTime;
 
 use crate::app::{AppState, EmailConfig};
 use crate::error::AppError;
+use crate::purchase_notice::Purchase;
+use crate::seller::Seller;
 use crate::util::{iso_in, now_iso, parse_iso};
 use crate::withdrawal::Receipt;
 
@@ -392,13 +394,15 @@ pub fn trial_ending(cfg: &EmailConfig, to: &str, ends: OffsetDateTime, lang: Lan
 }
 
 /// Βεβαίωση παραλαβής: το περιεχόμενο της δήλωσης, η ημερομηνία και η ώρα της.
-pub fn withdrawal_receipt(receipt: &Receipt, lang: Lang) -> Mail {
-    let (subject, title, intro, footer) = match lang {
+pub fn withdrawal_receipt(receipt: &Receipt, confirmed: bool, lang: Lang) -> Mail {
+    let (subject, title, intro, stopped, not_you, footer) = match lang {
         Lang::En => (
             "Withdrawal received",
             "We received your withdrawal",
             "You have withdrawn from your Anabasis purchase. We will refund the full amount to \
              the original payment method within 14 days.",
+            "Your subscription will not charge you again.",
+            "Sent by someone else? Turn renewal back on under Settings → Account, and write to us.",
             "Keep this email as proof. Questions: contact@axonos.dev",
         ),
         Lang::El => (
@@ -406,21 +410,163 @@ pub fn withdrawal_receipt(receipt: &Receipt, lang: Lang) -> Mail {
             "Λάβαμε την υπαναχώρησή σου",
             "Υπαναχώρησες από την αγορά σου στο Anabasis. Θα επιστρέψουμε ολόκληρο το ποσό στον \
              αρχικό τρόπο πληρωμής μέσα σε 14 ημέρες.",
+            "Η συνδρομή σου δεν θα σε χρεώσει ξανά.",
+            "Το έστειλε κάποιος άλλος; Άνοιξε ξανά την ανανέωση από Ρυθμίσεις → Λογαριασμός και \
+             γράψε μας.",
             "Κράτησε αυτό το μήνυμα ως απόδειξη. Ερωτήσεις: contact@axonos.dev",
         ),
     };
+    let mut lines = vec![intro];
+    if receipt.subscription_stopped {
+        lines.push(stopped);
+        lines.extend((!confirmed).then_some(not_you));
+    }
     let details = statement(receipt, lang);
+    let paragraphs: String = lines.iter().map(|line| paragraph(line)).collect();
     Mail {
         kind: Kind::Notice,
         to: receipt.email.clone(),
         subject: format!("{subject} ({})", receipt.id),
-        text: format!("{title}\n\n{intro}\n\n{}\n\n{footer}\n", as_text(&details)),
+        text: format!(
+            "{title}\n\n{}\n\n{}\n\n{footer}\n",
+            lines.join("\n\n"),
+            as_text(&details)
+        ),
+        html: layout(title, &format!("{paragraphs}{}", as_html(&details)), footer),
+    }
+}
+
+/// Τι αγόρασε, πόσο κάνει, πότε ξαναχρεώνεται, πώς σταματά και από ποιον. Τα ζητά ο νόμος σε
+/// μορφή που μένει στα χέρια του πελάτη.
+pub fn purchase(
+    cfg: &EmailConfig,
+    to: &str,
+    purchase: &Purchase,
+    seller: &Seller,
+    lang: Lang,
+) -> Mail {
+    let base = cfg.public_url.trim_end_matches('/');
+    let renews = matches!(purchase.plan.as_str(), "monthly" | "yearly");
+    let details = purchase_details(purchase, seller, lang);
+    let title = match lang {
+        Lang::En => "Your Anabasis purchase",
+        Lang::El => "Η αγορά σου στο Anabasis",
+    };
+    let lines = match (lang, renews) {
+        (Lang::En, true) => vec![
+            format!("The subscription renews until you cancel it. To cancel, open {base}/settings/account and choose “Manage payment”. It stays on until the end of the period you paid for."),
+            format!("You can change your mind within 14 days, without giving a reason, and get everything back: {base}/withdraw"),
+        ],
+        (Lang::En, false) => vec![
+            "You pay once. Nothing renews.".to_string(),
+            format!("You can change your mind within 14 days, without giving a reason, and get everything back: {base}/withdraw"),
+        ],
+        (Lang::El, true) => vec![
+            format!("Η συνδρομή ανανεώνεται μέχρι να την ακυρώσεις. Για να την ακυρώσεις, άνοιξε {base}/settings/account και διάλεξε «Διαχείριση πληρωμής». Μένει ενεργή ως το τέλος της περιόδου που πλήρωσες."),
+            format!("Μπορείς να αλλάξεις γνώμη μέσα σε 14 ημέρες, χωρίς να εξηγήσεις γιατί, και να πάρεις πίσω όλο το ποσό: {base}/withdraw"),
+        ],
+        (Lang::El, false) => vec![
+            "Πλήρωσες μία φορά. Δεν ανανεώνεται τίποτα.".to_string(),
+            format!("Μπορείς να αλλάξεις γνώμη μέσα σε 14 ημέρες, χωρίς να εξηγήσεις γιατί, και να πάρεις πίσω όλο το ποσό: {base}/withdraw"),
+        ],
+    };
+    let footer = match lang {
+        Lang::En => format!("The law gives you a legal guarantee that the service matches what we promised, for as long as you have it. The form for changing your mind and the full terms: {base}/refund and {base}/terms. Keep this email."),
+        Lang::El => format!("Ο νόμος σου δίνει εγγύηση ότι η υπηρεσία είναι όπως την υποσχεθήκαμε, για όσο την έχεις. Το έντυπο υπαναχώρησης και όλοι οι όροι: {base}/refund και {base}/terms. Κράτησε αυτό το μήνυμα."),
+    };
+    let paragraphs: String = lines
+        .iter()
+        .map(|line| paragraph(&escape_html(line)))
+        .collect();
+    Mail {
+        kind: Kind::Notice,
+        to: to.to_string(),
+        subject: title.to_string(),
+        text: format!(
+            "{title}\n\n{}\n\n{}\n\n{footer}\n",
+            as_text(&details),
+            lines.join("\n\n")
+        ),
         html: layout(
             title,
-            &format!("{}{}", paragraph(intro), as_html(&details)),
-            footer,
+            &format!("{}{paragraphs}", as_html(&details)),
+            &escape_html(&footer),
         ),
     }
+}
+
+fn purchase_details(
+    purchase: &Purchase,
+    seller: &Seller,
+    lang: Lang,
+) -> Vec<(&'static str, String)> {
+    let greek = lang == Lang::El;
+    let pick = |el: &'static str, en: &'static str| if greek { el } else { en };
+    let euro = |cents: i64| {
+        let amount = format!("{}.{:02}", cents / 100, cents % 100);
+        if greek {
+            format!("{} €", amount.replace('.', ","))
+        } else {
+            format!("€{amount}")
+        }
+    };
+    let (plan, per) = match purchase.plan.as_str() {
+        "monthly" => (
+            pick("Μηνιαία συνδρομή", "Monthly subscription"),
+            pick(" τον μήνα", " a month"),
+        ),
+        "yearly" => (
+            pick("Ετήσια συνδρομή", "Yearly subscription"),
+            pick(" τον χρόνο", " a year"),
+        ),
+        _ => (pick("Για πάντα", "Lifetime"), ""),
+    };
+    let mut rows = vec![
+        (pick("Πακέτο", "Plan"), plan.to_string()),
+        (
+            pick("Τιμή", "Price"),
+            format!(
+                "{}{per}, {}",
+                euro(purchase.price),
+                pick("τελική, με κάθε φόρο", "final, all taxes included")
+            ),
+        ),
+    ];
+    if let Some(percent) = purchase.percent_off {
+        let when = if purchase.every_payment {
+            pick("σε κάθε πληρωμή", "on every payment")
+        } else {
+            pick("στην πρώτη πληρωμή", "on the first payment")
+        };
+        rows.push((pick("Έκπτωση", "Discount"), format!("{percent}% {when}")));
+    }
+    rows.push((pick("Πλήρωσες τώρα", "Paid now"), euro(purchase.paid_now)));
+    if let Some(day) = purchase.next_charge_at.as_deref().and_then(parse_iso) {
+        let label = if purchase.paid_now == 0 {
+            pick("Πρώτη χρέωση", "First charge")
+        } else {
+            pick("Επόμενη χρέωση", "Next charge")
+        };
+        rows.push((
+            label,
+            format!("{}/{}/{}", day.day(), u8::from(day.month()), day.year()),
+        ));
+    }
+    rows.push((
+        pick("Πωλητής", "Seller"),
+        format!(
+            "{}, {}, {} {}, {} {}, {} {}, contact@axonos.dev",
+            seller.name,
+            seller.address,
+            pick("τηλ.", "tel."),
+            seller.phone,
+            pick("ΑΦΜ", "VAT no."),
+            seller.vat,
+            pick("αρ. ΓΕΜΗ", "GEMI no."),
+            seller.gemi
+        ),
+    ));
+    rows
 }
 
 /// Η ίδια δήλωση προς τον διαχειριστή, που έχει 14 ημέρες για την επιστροφή.
@@ -434,13 +580,19 @@ pub fn withdrawal_notice(admin: &str, receipt: &Receipt, confirmed: bool) -> Mai
          επιβεβαιώσεις, και μετά κάνε επιστροφή ολόκληρου του ποσού από το Stripe. Έχεις 14 \
          ημέρες."
     };
+    let charges = match (receipt.subscription_stopped, confirmed) {
+        (true, true) => " Η συνδρομή του σταμάτησε μόνη της.",
+        (true, false) => " Η συνδρομή του δεν θα ανανεωθεί.",
+        (false, _) => "",
+    };
+    let intro = format!("{intro}{charges}");
     let details = statement(receipt, Lang::El);
     Mail {
         kind: Kind::Notice,
         to: admin.to_string(),
         subject: format!("{title} {}", receipt.id),
         text: format!("{title}\n\n{intro}\n\n{}\n", as_text(&details)),
-        html: layout(title, &as_html(&details), intro),
+        html: layout(title, &as_html(&details), &intro),
     }
 }
 
@@ -620,8 +772,9 @@ mod tests {
             plan: "lifetime",
             created_at: "2026-12-23T09:05:07.123Z".into(),
             emailed: false,
+            subscription_stopped: false,
         };
-        let el = withdrawal_receipt(&receipt, Lang::El);
+        let el = withdrawal_receipt(&receipt, true, Lang::El);
         assert_eq!(el.to, "anna@example.com");
         for part in [
             "W-1234ABCD",
@@ -633,7 +786,7 @@ mod tests {
             assert!(el.text.contains(part), "{part}");
         }
         assert!(el.html.contains("Άννα &quot;Παπά&quot; &amp; Σία"));
-        assert!(withdrawal_receipt(&receipt, Lang::En)
+        assert!(withdrawal_receipt(&receipt, true, Lang::En)
             .text
             .contains("Purchase: Lifetime"));
     }
