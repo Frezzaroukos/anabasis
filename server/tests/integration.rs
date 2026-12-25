@@ -2385,3 +2385,52 @@ async fn admin_gives_and_ends_free_access() {
     let (status, _) = set(json!({ "plan": "enterprise" })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// Μένει ο κόσμος; Μετράει μόνο όσους έκλεισαν δύο εβδομάδες, και μόνο προπονήσεις που έγιναν
+/// τότε: ούτε παλιές από εισαγωγή, ούτε σβησμένες, ούτε του διαχειριστή.
+#[tokio::test]
+async fn admin_sees_how_many_came_back_in_their_second_week() {
+    let (app, state, _dir) = test_app(Some("admin@example.com")).await;
+    let (_, admin) = signup(&app, "admin@example.com", "correcthorsebattery").await;
+    let admin_token = admin["token"].as_str().unwrap().to_string();
+    let admin_id = admin["account"]["id"].as_str().unwrap().to_string();
+
+    let joined = |days: i64| anabasis_api::util::iso_in(time::Duration::days(-days));
+    let mut people = vec![(admin_id, 30, 20, false)];
+    for (email, joined_days_ago, workout_days_ago, deleted) in [
+        ("stayed@example.com", 20, 11, false),
+        ("left@example.com", 20, 18, false),
+        ("imported@example.com", 20, 400, false),
+        ("deleted@example.com", 20, 11, true),
+        ("new@example.com", 9, 1, false),
+    ] {
+        let (_, body) = signup(&app, email, "correcthorsebattery").await;
+        let id = body["account"]["id"].as_str().unwrap().to_string();
+        people.push((id, joined_days_ago, workout_days_ago, deleted));
+    }
+    for (n, (id, since, workout, deleted)) in people.iter().enumerate() {
+        sqlx::query("UPDATE accounts SET created_at = ? WHERE id = ?")
+            .bind(joined(*since))
+            .bind(id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO sync_rows (account_id, tbl, row_id, payload, seq, deleted, server_updated_at)
+             VALUES (?, 'workouts', ?, ?, 1, ?, ?)",
+        )
+        .bind(id)
+        .bind(format!("w{n}"))
+        .bind(json!({ "id": format!("w{n}"), "started_at": joined(*workout) }).to_string())
+        .bind(deleted)
+        .bind(joined(0))
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    }
+
+    let (status, body) = call(&app, "GET", "/api/admin/stats", Some(&admin_token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["two_weeks_old"], 4);
+    assert_eq!(body["second_week"], 1);
+}

@@ -1092,7 +1092,8 @@
   },
   "admin": {
     "title": "Διαχείριση",
-    "statRows": "Εγγραφές",
+    "statSecondWeek": "Έγραψαν και τη 2η εβδομάδα",
+    "statSecondWeekHint": "Από όσους έκλεισαν δύο εβδομάδες",
     "statDbSize": "Μέγεθος βάσης",
     "statUptime": "Uptime",
     "loadError": "Αποτυχία φόρτωσης δεδομένων διαχείρισης.",

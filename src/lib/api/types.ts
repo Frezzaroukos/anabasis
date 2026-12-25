@@ -227,6 +227,9 @@ export interface AdminStats {
   pro_accounts: number;
   sessions: number;
   rows: number;
+  /** Λογαριασμοί που έκλεισαν δύο εβδομάδες, και πόσοι έγραψαν προπόνηση και τη δεύτερη. */
+  two_weeks_old: number;
+  second_week: number;
   /** `null` όταν ο server δεν μπορεί να διαβάσει το αρχείο — ΟΧΙ ψεύτικο 0. */
   db_size_bytes: number | null;
   uptime_seconds: number;

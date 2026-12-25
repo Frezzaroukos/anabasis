@@ -1092,7 +1092,8 @@
   },
   "admin": {
     "title": "Admin",
-    "statRows": "Rows",
+    "statSecondWeek": "Logged in week two as well",
+    "statSecondWeekHint": "Of those who joined two weeks ago",
     "statDbSize": "Database size",
     "statUptime": "Uptime",
     "loadError": "Couldn't load admin data.",

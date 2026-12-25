@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
@@ -35,6 +35,8 @@ const STATS: AdminStats = {
   pro_accounts: 0,
   sessions: 3,
   rows: 1200,
+  two_weeks_old: 12,
+  second_week: 5,
   db_size_bytes: 5 * 1024 * 1024,
   uptime_seconds: 3600,
 };
@@ -152,6 +154,17 @@ describe('AdminPage — καταστάσεις φόρτωσης', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('friend@proton.me')).toBeTruthy();
+  });
+
+  it('λέει πόσοι έμειναν και τη δεύτερη εβδομάδα, και τίποτα όσο δεν έχει κλείσει κανείς δύο', async () => {
+    const tile = async () => (await screen.findByText('Logged in week two as well')).parentElement!.textContent;
+    stub([], STATS);
+    renderPage();
+    expect(await tile()).toContain('5 / 12');
+    cleanup();
+    stub([], { ...STATS, two_weeks_old: 0, second_week: 0 });
+    renderPage();
+    expect(await tile()).toContain('—');
   });
 
   it('με μηδέν λογαριασμούς το λέει ρητά', async () => {

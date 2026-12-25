@@ -529,7 +529,11 @@ function StatsPanel({
       />
       <StatTile label={t('admin.filter.expired')} value={num(counts.expired)} />
       <StatTile label={t('admin.statSessions')} value={num(stats.sessions)} />
-      <StatTile label={t('admin.statRows')} value={num(stats.rows)} />
+      <StatTile
+        label={t('admin.statSecondWeek')}
+        value={stats.two_weeks_old ? `${num(stats.second_week)} / ${num(stats.two_weeks_old)}` : null}
+        hint={t('admin.statSecondWeekHint')}
+      />
       {/* db_size_bytes είναι nullable: ο server γυρνά null όταν δεν διαβάζεται
           το αρχείο. «—» αντί για «0 B», που θα ήταν ψέμα. */}
       <StatTile

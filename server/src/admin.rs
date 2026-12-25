@@ -334,6 +334,9 @@ pub struct StatsResponse {
     /// Ενεργά sessions συνολικά — «πόσες συσκευές είναι συνδεδεμένες τώρα».
     sessions: i64,
     rows: i64,
+    /// Λογαριασμοί που έχουν κλείσει δύο εβδομάδες, και πόσοι έγραψαν προπόνηση και τη δεύτερη.
+    two_weeks_old: i64,
+    second_week: i64,
     /// `null` όταν το αρχείο δεν διαβάζεται· ΟΧΙ ψεύτικο 0 (no fake data).
     db_size_bytes: Option<i64>,
     uptime_seconds: i64,
@@ -558,9 +561,24 @@ pub async fn stats(
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sync_rows")
         .fetch_one(&state.pool)
         .await?;
+    // Μένει ο κόσμος; Δύο αριθμοί, χωρίς ποιος: όσοι γράφτηκαν πριν από δύο εβδομάδες, και πόσοι
+    // από αυτούς έγραψαν προπόνηση και τη δεύτερη.
+    let (two_weeks_old, second_week): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(EXISTS(
+                    SELECT 1 FROM sync_rows w
+                     WHERE w.account_id = a.id AND w.tbl = 'workouts' AND w.deleted = 0
+                       AND julianday(json_extract(w.payload, '$.started_at')) - julianday(a.created_at)
+                           BETWEEN 7 AND 14)), 0)
+         FROM accounts a WHERE a.role != 'admin' AND a.created_at <= ?",
+    )
+    .bind(crate::util::iso_in(-time::Duration::days(14)))
+    .fetch_one(&state.pool)
+    .await?;
     let uptime_seconds = (now() - state.started_at).whole_seconds().max(0);
 
     Ok(Json(StatsResponse {
+        two_weeks_old,
+        second_week,
         accounts,
         active_accounts: accounts - disabled_accounts,
         disabled_accounts,
