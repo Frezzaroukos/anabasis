@@ -22,6 +22,8 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent / "dist"
 PORT = int(os.environ.get("ANABASIS_PORT", "8120"))
+# Στον νοικιασμένο server τον ακούει μόνο το tunnel· στο σπίτι και τα κινητά του δικτύου.
+BIND = os.environ.get("ANABASIS_BIND", "0.0.0.0")
 
 # Αυτά αλλάζουν με κάθε έκδοση χωρίς να αλλάζει το όνομά τους.
 ALWAYS_FRESH = {".html", ".webmanifest"}
@@ -172,7 +174,7 @@ def main() -> int:
     if not ROOT.is_dir():
         print(f"dist/ λείπει ({ROOT}) — τρέξε: npm run build", file=sys.stderr)
         return 1
-    with Server(("0.0.0.0", PORT), partial(Handler, directory=str(ROOT))) as srv:
+    with Server((BIND, PORT), partial(Handler, directory=str(ROOT))) as srv:
         print(f"Anabasis → http://localhost:{PORT}  (dist: {ROOT})", flush=True)
         srv.serve_forever()
     return 0

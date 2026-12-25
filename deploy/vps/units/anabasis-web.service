@@ -1,0 +1,31 @@
+[Unit]
+Description=Anabasis web
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+DynamicUser=yes
+Environment=ANABASIS_PORT=8120
+Environment=ANABASIS_BIND=127.0.0.1
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/anabasis/site
+ExecStart=/usr/bin/python3 -I /opt/anabasis/site/serve.py
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

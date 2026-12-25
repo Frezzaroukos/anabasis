@@ -1,0 +1,10 @@
+[Unit]
+Description=Anabasis: αντίγραφο της βάσης
+
+[Service]
+Type=oneshot
+ExecStart=/opt/anabasis/bin/anabasis-backup
+Nice=10
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
