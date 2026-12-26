@@ -141,13 +141,17 @@ function drawSummit(
   textEnds: number,
 ): void {
   const { mountain, altitudeM } = picture;
-  const { x, y } = onPicture(pointAt(mountain.key, 1));
+  const summit = onPicture(pointAt(mountain.key, 1));
+  const me = onPicture(pointAt(mountain.key, altitudeM / mountain.heightM));
+  // Λίγο πριν την κορυφή το σημείο θα σκέπαζε το ύψος της, οπότε ανεβαίνει πάνω από αυτό.
+  const near = Math.abs(me.x - summit.x) < 100;
+  const y = Math.min(summit.y - 22, near ? me.y - 46 : Infinity);
   // Στην κορυφή το ύψος της το λέει ήδη το κείμενο, και κάτω από μακρύ κείμενο δεν χωρά.
-  if (altitudeM >= mountain.heightM || y - 64 < textEnds) return;
+  if (altitudeM >= mountain.heightM || y - 42 < textEnds) return;
   ctx.fillStyle = ink;
   ctx.font = `600 36px ${FONT}`;
   ctx.textAlign = 'center';
-  ctx.fillText(`${formatNumber(mountain.heightM)} m`, x, y - 22);
+  ctx.fillText(`${formatNumber(mountain.heightM)} m`, summit.x, y);
 }
 
 function drawCaption(ctx: CanvasRenderingContext2D, caption: Caption, { ink }: Palette): number {
