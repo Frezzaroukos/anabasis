@@ -12,7 +12,7 @@ Phone, tablet and computer · works offline · English and Greek
 ![backend](https://img.shields.io/badge/backend-Rust%2FAxum-orange)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**[Open Anabasis](https://anabasis.axonos.dev)** · free to try, no card · [How it works](https://anabasis.axonos.dev/guide)
+**[Open Anabasis](https://anabasis.axonos.dev)** · free to try, no card · [Look inside without an account](https://anabasis.axonos.dev/demo) · [How it works](https://anabasis.axonos.dev/guide)
 
 <img src="docs/screenshots/hero.png" alt="The mountain you are climbing, a workout, the front lever ladder and weighted pull-up progress on a phone" width="100%">
 
@@ -46,6 +46,7 @@ pistol squats) and skill progressions.
 | **Every device** | What you log on the phone is on the computer. With no network the app opens and logs as usual, and sends the changes later. |
 | **Your data** | Import from Strong, Hevy and Notion. Export to CSV and JSON at any time, also without a plan. |
 | **Friends** | Join by QR code or link. Friends stand on the same mountain and see your altitude, streak and ladder steps, never a workout, a weight or a note. Block and report are one tap away. |
+| **A picture to share** | Any workout becomes a picture of your climb, drawn on the device, in the light of the hour you finished. Weights appear only if you choose your record. |
 | **Your account** | Change your name, picture, email and password from one page, and sign out any device. |
 | **Accessible** | Checked with axe against WCAG 2.2 AA, readable in any accent colour, usable by keyboard, holds at 320 px. |
 
