@@ -2367,7 +2367,7 @@
   },
   "demo": {
     "label": "Example",
-    "notice": "An example with a made-up athlete. Nothing you do is kept.",
+    "notice": "An example. Nothing you do is saved.",
     "start": "Create your account",
     "stopTitle": "This needs an account of your own",
     "stopText": "You are looking at an example. With your own account you log your own workouts."
