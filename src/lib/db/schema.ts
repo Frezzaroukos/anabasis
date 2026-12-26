@@ -33,6 +33,7 @@ import type {
 // Social cache: LOCAL-ONLY (ΠΟΤΕ στο USER_DATA_TABLES/ALLOWED_TABLES) — καθρεφτίζει
 // τα /api/social reads ώστε το leaderboard/friends να δείχνουν last-known offline.
 import type { KnownPerson } from '../api/types';
+import { IS_DEMO } from '../demo';
 
 export const SCHEMA_VERSION = 19;
 
@@ -61,7 +62,7 @@ export class AnabasisDB extends Dexie {
   friends_cache!: Table<KnownPerson, string>;
 
   constructor() {
-    super('anabasis');
+    super(IS_DEMO ? 'anabasis-demo' : 'anabasis');
 
     this.version(1).stores({
       users: 'id, email, updated_at',

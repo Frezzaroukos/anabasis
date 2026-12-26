@@ -9,7 +9,7 @@ import { COPY, FOUNDING_LIMIT, PRICES, type Copy, type Language } from './copy';
 import { Ladder } from './Ladder';
 import { HeroMountain, Mountains } from './Mountain';
 import { NotesDemo } from './NotesDemo';
-import { shot } from './shots';
+import { picture, shot } from './shots';
 
 const SITE = 'https://anabasis.axonos.dev';
 const SOURCE = 'https://github.com/Frezzaroukos/anabasis';
@@ -43,6 +43,7 @@ export function Landing({ language }: { language: Language }) {
           </section>
           <Screens language={language} copy={copy} />
           <Mountains language={language} copy={copy} />
+          <Pictures language={language} copy={copy} />
           <Facts copy={copy} />
           <Pricing language={language} copy={copy} />
           <Questions copy={copy} />
@@ -81,7 +82,7 @@ function Head({ language, copy }: Props) {
       <meta property="og:title" content={copy.title} />
       <meta property="og:description" content={copy.description} />
       <meta property="og:url" content={`${SITE}/${language}/`} />
-      <meta property="og:image" content={`${SITE}/og.png?v=5`} />
+      <meta property="og:image" content={`${SITE}/${language === 'el' ? 'og-el' : 'og'}.png?v=6`} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
       <meta name="twitter:card" content="summary_large_image" />
@@ -153,7 +154,12 @@ function Hero({ language, copy }: Props) {
       <div className="wrap">
         <h1>{hero.title}</h1>
         <p className="lead">{hero.lead}</p>
-        <StartButton copy={copy} />
+        <div className="actions">
+          <StartButton copy={copy} />
+          <a className="button quiet" href="/demo">
+            {hero.demo}
+          </a>
+        </div>
         <p className="note">{hero.note}</p>
       </div>
       <HeroMountain language={language} copy={copy} />
@@ -204,7 +210,28 @@ function Screens({ language, copy }: Props) {
           </li>
         ))}
       </ul>
-      <p className="wrap note">{copy.screens.note}</p>
+      <p className="wrap note">
+        {copy.screens.note} <a href="/demo">{copy.screens.demo}</a>
+      </p>
+    </section>
+  );
+}
+
+function Pictures({ language, copy }: Props) {
+  const { title, lead, alts } = copy.pictures;
+  return (
+    <section className="wrap pictures">
+      <div>
+        <h2>{title}</h2>
+        <p className="lead">{lead}</p>
+      </div>
+      <ul>
+        {(['dawn', 'dusk', 'night'] as const).map((light, i) => (
+          <li key={light}>
+            <img src={picture(light, language)} alt={alts[i]} width="540" height="960" loading="lazy" decoding="async" />
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

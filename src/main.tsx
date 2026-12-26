@@ -6,6 +6,7 @@ import { detectLanguage, initI18n } from '@/i18n';
 import { applyTheme, followDevice, getStoredTheme, settleTheme } from '@/lib/theme';
 import { IS_DESKTOP_APP } from '@/lib/api/client';
 import { keepUpdated } from '@/lib/pwa';
+import { IS_DEMO } from '@/lib/demo';
 import { isStillTraining } from '@/lib/domain/workoutSession';
 import { initSession } from '@/lib/db/session';
 
@@ -18,7 +19,8 @@ applyTheme(getStoredTheme());
 followDevice();
 initSession();
 
-if (import.meta.env.PROD && !IS_DESKTOP_APP && 'serviceWorker' in navigator) {
+// Όποιος ρίχνει μια ματιά στο παράδειγμα δεν κατεβάζει όλη την εφαρμογή για χρήση χωρίς σήμα.
+if (import.meta.env.PROD && !IS_DESKTOP_APP && !IS_DEMO && 'serviceWorker' in navigator) {
   // Μετά το load, για να μη μοιράζεται το δίκτυο με το πρώτο άνοιγμα.
   window.addEventListener('load', () => {
     void keepUpdated(async () => {

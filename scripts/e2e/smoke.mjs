@@ -24,7 +24,7 @@ import {
   signIn,
   visit,
 } from '../lib/app.mjs';
-import { ownExercises } from '../lib/demoData.mjs';
+import { ownExercises } from '../../src/features/demo/rows.ts';
 import {
   addExercise,
   chooseAction,
@@ -369,7 +369,55 @@ const FLOWS = [
   ['10. programs create/edit/duplicate', flow10],
   ['11. exercise delete + blocked', flow11],
   ['12. keyboard skip link', flow12],
+  ['13. picture of a workout', flow13],
+  ['14. the example, next to real data', flow14],
 ];
+
+/** Η εικόνα βγαίνει ολόκληρη και στο μέγεθος του story. */
+async function flow13(page) {
+  await openDetail(page);
+  await page.getByRole('button', { name: 'Make a picture', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.locator('img').waitFor({ state: 'visible' });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    sheet.getByRole('button', { name: 'Save', exact: true }).click(),
+  ]);
+  const png = readFileSync(await download.path());
+  const size = `${png.readUInt32BE(16)}×${png.readUInt32BE(20)}`;
+  if (size !== '1080×1920' || png.length < 40_000) throw new Error(`picture: ${size}, ${png.length} bytes`);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden' });
+  return `${size}, ${Math.round(png.length / 1024)} KB`;
+}
+
+/** Το παράδειγμα ανοίγει και σε συνδεδεμένη συσκευή, και δεν αγγίζει τίποτα δικό της. */
+async function flow14(page) {
+  // Από σελίδα χωρίς κώδικα: στο /demo η μνήμη είναι άλλη, και η εφαρμογή γράφει στη δική της.
+  const memory = async () => {
+    await visit(page, `${baseUrl}/robots.txt`);
+    return page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
+  };
+  const before = await memory();
+  const calls = [];
+  const note = (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) calls.push(request.url());
+  };
+  page.on('request', note);
+  await visit(page, `${baseUrl}/demo`);
+  await expectText(page, '1008 m');
+  await visit(page, `${baseUrl}/demo/friends`);
+  await expectText(page, '1184 m');
+  await visit(page, `${baseUrl}/demo/settings/account`);
+  await expectText(page, 'This needs an account of your own');
+  await checkOverflow(page, 'demo');
+  page.off('request', note);
+  if (calls.length > 0) throw new Error(`the example called the server: ${calls[0]}`);
+  if ((await memory()) !== before) throw new Error('the example changed this device');
+  await visit(page, `${baseUrl}/history`);
+  await expectText(page, 'E2E Smoke');
+  return 'own database, no server calls, device unchanged';
+}
 
 async function runViewport(browser, { width, height, offline }) {
   const context = await browser.newContext(device(width, height));

@@ -30,7 +30,7 @@ function bootMark(): Plugin {
  * Τα scripts έξω από το bundle παίρνουν στο build όνομα με hash, όπως όλα τα άλλα. Με σταθερό όνομα, το Cloudflare έδινε το παλιό για πενήντα μέρες.
  */
 function initScripts(): Plugin {
-  const scripts = ['theme-init', 'landing-init', 'rescue'].map((name) => {
+  const scripts = ['theme-init', 'demo-init', 'landing-init', 'rescue'].map((name) => {
     const source = readFileSync(page(`public/${name}.js`), 'utf8');
     const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
     return { from: `src="/${name}.js"`, fileName: `assets/${name}-${hash}.js`, source };
@@ -112,10 +112,11 @@ export default defineConfig({
             'en/**',
             'el/**',
             'theme-init.js',
+            'demo-init.js',
             'rescue.js',
             '**/landing-init*.js',
             'screenshots/**',
-            'og.png',
+            'og*.png',
             'sw-takeover.js',
           ],
           navigateFallbackDenylist: [/^\/api\//, /^\/(en|el)(\/|$)/, /^\/landing\.html/],

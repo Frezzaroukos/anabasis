@@ -4,11 +4,13 @@ import { router } from '@/app/routes';
 import { bootstrapDB } from '@/lib/db/bootstrap';
 import { getCurrentUserId } from '@/lib/db/session';
 import { readStoredAuth } from '@/lib/api/client';
+import { IS_DEMO } from '@/lib/demo';
 import { AppBootContext } from '@/app/BootContext';
 import { ErrorScreen } from '@/components/ErrorBoundary';
 
 /** Ανοίγει τη βάση, και σε αυτήν το προφίλ του συνδεδεμένου λογαριασμού. */
 async function boot(): Promise<void> {
+  if (IS_DEMO) return (await import('@/features/demo/plant')).plantDemo();
   await bootstrapDB();
   const account = readStoredAuth()?.account;
   if (account && account.id !== getCurrentUserId()) {

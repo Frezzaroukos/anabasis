@@ -316,10 +316,16 @@ h1 {
 .hero .note {
   margin-top: 0.9rem;
 }
+.hero .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
 .mountain {
   position: relative;
   height: clamp(300px, 76vw, 420px);
-  margin-top: 8px;
+  /* Κάτω ένα pixel παραπάνω, αλλιώς σε μερικές οθόνες φαίνεται γραμμή ουρανού πριν τον βράχο. */
+  margin: 8px 0 -1px;
 }
 .mountain svg,
 .peak svg {
@@ -663,6 +669,48 @@ h1 {
   }
   .screens li {
     scroll-snap-align: start;
+  }
+}
+
+/* ── Οι εικόνες για κοινοποίηση, απλωμένες σαν φωτογραφίες ── */
+.pictures {
+  display: grid;
+  gap: 2.5rem;
+  align-items: center;
+  padding-bottom: var(--gap);
+}
+.pictures .lead {
+  margin-top: 1.1rem;
+}
+.pictures ul {
+  display: flex;
+  justify-content: center;
+  padding-block: 1rem;
+}
+.pictures li {
+  flex: 0 1 230px;
+  rotate: -5deg;
+}
+.pictures li:nth-child(2) {
+  z-index: 1;
+  margin-inline: -3.5%;
+  rotate: none;
+  translate: 0 -1rem;
+}
+.pictures li:nth-child(3) {
+  rotate: 5deg;
+}
+.pictures img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 18px;
+  box-shadow: 0 24px 50px -22px rgb(23 16 43 / 0.6);
+}
+@media (min-width: 860px) {
+  .pictures {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: clamp(28px, 5vw, 72px);
   }
 }
 

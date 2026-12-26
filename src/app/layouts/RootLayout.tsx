@@ -9,10 +9,12 @@ import {
   opensWithoutPlan,
 } from '@/app/routeAccess';
 import { useSessionServices } from '@/app/useSessionServices';
+import { DemoStop } from '@/features/demo/DemoBar';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
 import { landingPath } from '@/i18n';
 import { accessState, useAccount } from '@/lib/api/session';
 import type { Workout } from '@/lib/db/types';
+import { IS_DEMO, needsAccount } from '@/lib/demo';
 import { isStillTraining } from '@/lib/domain/workoutSession';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/toast';
@@ -44,6 +46,8 @@ export function RootLayout() {
   const { pathname, search } = useLocation();
   // Στο /login η είσοδος κάνει δικό της πλήρες sync· τα υπόλοιπα ξεκινούν μετά.
   useSessionServices(pathname === '/login' ? undefined : account?.id, ready);
+
+  if (IS_DEMO && needsAccount(pathname)) return <AppShell page={<DemoStop />} />;
 
   if (pathname === '/login') {
     return (

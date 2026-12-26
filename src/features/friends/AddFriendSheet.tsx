@@ -9,6 +9,7 @@ import { BottomSheet } from '@/components/ui/sheet';
 import { codeText } from '@/features/account/errorText';
 import { api, IS_DESKTOP_APP } from '@/lib/api/client';
 import type { KnownPerson } from '@/lib/api/types';
+import { IS_DEMO } from '@/lib/demo';
 import { formatNumber } from '@/lib/number';
 import { act, nameOf } from './friends';
 import { FriendButton } from './PersonActions';
@@ -67,7 +68,7 @@ function MyInvite() {
   if (failed) {
     return (
       <p className="rounded-lg bg-card p-4 text-sm text-muted-foreground" role="alert">
-        {t('friends.inviteOffline')}
+        {t(IS_DEMO ? 'errors.demo' : 'friends.inviteOffline')}
       </p>
     );
   }

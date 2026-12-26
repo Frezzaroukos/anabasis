@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-// @ts-expect-error -- script χωρίς τύπους
-import { demoNow, demoRows } from '../../../scripts/lib/demoData.mjs';
+import { demoNow, demoRows } from '@/features/demo/rows';
 import { freshDevice, login, signup, startCloud } from '../../test/devices';
 import { exportProfile, importAll, previewImport } from './backup';
 import {

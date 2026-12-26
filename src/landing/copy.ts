@@ -35,6 +35,7 @@ const en = {
     lead: 'Anabasis is a training log for weighted calisthenics. Write down your sets and climb real mountains, from Lycabettus to Everest.',
     cta: 'Start free',
     ctaPlain: 'Create your account',
+    demo: 'Look inside',
     note: 'No card. No app store.',
     scene: 'A staircase of 62 workouts on Psiloritis, 2456 m, as seen from Rethymno',
     phone: 'The Today screen in Anabasis: 1008 m up Vesuvius, and the next workout',
@@ -68,6 +69,7 @@ const en = {
   screens: {
     title: ['Log the set.', 'See the rung.', 'Beat the record.'],
     note: 'Screens from the app, with sample data.',
+    demo: 'Open the example',
     items: [
       {
         shot: 'log',
@@ -99,6 +101,15 @@ const en = {
     assumption: (sets: number) => `Counted with ${sets} sets in each workout, without records or skill steps.`,
     friends: 'Bring your friends.',
     friendsText: 'One QR code and you are friends. You see how high each of you has climbed, never workouts or weights.',
+  },
+  pictures: {
+    title: 'Every workout, a picture.',
+    lead: 'In the light of the hour you finished. Put it in your story or send it to your friends. It shows weights only if you choose to.',
+    alts: [
+      'A picture from Anabasis at dawn: the summit of Lycabettus, 277 m',
+      'A picture from Anabasis at dusk: a record of 27.5 kg in weighted pull-ups',
+      'A picture from Anabasis at night: 1008 m up Vesuvius',
+    ],
   },
   facts: {
     title: 'Made for a gym with no signal.',
@@ -194,6 +205,7 @@ const el: Copy = {
     lead: 'Το Anabasis είναι ημερολόγιο για weighted calisthenics. Γράφεις τα σετ σου και ανεβαίνεις αληθινά βουνά, από τον Λυκαβηττό ως το Έβερεστ.',
     cta: 'Ξεκίνα δωρεάν',
     ctaPlain: 'Φτιάξε λογαριασμό',
+    demo: 'Δες το μέσα',
     note: 'Χωρίς κάρτα. Χωρίς app store.',
     scene: 'Μια σκάλα από 62 προπονήσεις στον Ψηλορείτη, 2456 m, όπως φαίνεται από το Ρέθυμνο',
     phone: 'Η οθόνη «Σήμερα» του Anabasis: 1008 m στον Βεζούβιο, και η επόμενη προπόνηση',
@@ -227,6 +239,7 @@ const el: Copy = {
   screens: {
     title: ['Γράψε το σετ.', 'Δες το σκαλί.', 'Σπάσε το ρεκόρ.'],
     note: 'Οθόνες από την εφαρμογή, με δεδομένα παραδείγματος.',
+    demo: 'Άνοιξε το παράδειγμα',
     items: [
       {
         shot: 'log',
@@ -265,6 +278,15 @@ const el: Copy = {
     assumption: (sets) => `Μετρημένο με ${sets} σετ σε κάθε προπόνηση, χωρίς ρεκόρ και σκαλιά skill.`,
     friends: 'Φέρε και την παρέα σου.',
     friendsText: 'Ένα QR και είστε φίλοι. Βλέπετε πόσο ψηλά έχει ανέβει ο καθένας, ποτέ προπονήσεις ή κιλά.',
+  },
+  pictures: {
+    title: 'Κάθε προπόνηση, μια εικόνα.',
+    lead: 'Με το φως της ώρας που τελείωσες. Τη βάζεις στο story σου ή τη στέλνεις στην παρέα. Κιλά δείχνει μόνο αν το διαλέξεις.',
+    alts: [
+      'Εικόνα του Anabasis την αυγή: η κορυφή του Λυκαβηττού, 277 m',
+      'Εικόνα του Anabasis το δειλινό: ρεκόρ 27.5 kg σε έλξεις με βάρος',
+      'Εικόνα του Anabasis τη νύχτα: 1008 m στον Βεζούβιο',
+    ],
   },
   facts: {
     title: 'Φτιαγμένο για γυμναστήριο χωρίς σήμα.',

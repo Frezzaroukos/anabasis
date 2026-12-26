@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { RouteError } from '@/components/ErrorBoundary';
+import { IS_DEMO } from '@/lib/demo';
 import { RootLayout } from './layouts/RootLayout';
 
 /**
@@ -112,4 +113,4 @@ export const router = createBrowserRouter([
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
-]);
+], { basename: IS_DEMO ? '/demo' : '/' });

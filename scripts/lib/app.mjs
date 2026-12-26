@@ -10,9 +10,10 @@ import { createServer, request as httpRequest } from 'node:http';
 import { resolve } from 'node:path';
 import * as playwright from 'playwright';
 import { build } from 'vite';
+import { USER_ID } from '../../src/features/demo/rows.ts';
 
+export { USER_ID };
 export const ROOT = resolve(import.meta.dirname, '../..');
-export const USER_ID = '00000000-0000-4000-8000-000000000001';
 
 /** Το iPhone τρέχει μόνο WebKit: ό,τι ελέγχεται σε έναν browser, ελέγχεται και εκεί. */
 export const BROWSER = process.env.E2E_BROWSER ?? 'chromium';

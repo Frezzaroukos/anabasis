@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { IS_DEMO } from '@/lib/demo';
 
 /**
  * Ό,τι τρέχει στο παρασκήνιο όσο κάποιος είναι συνδεδεμένος: συγχρονισμός, όσα βλέπουν
@@ -7,7 +8,7 @@ import { useEffect } from 'react';
  */
 export function useSessionServices(accountId: string | undefined, ready: boolean): void {
   useEffect(() => {
-    if (!accountId || !ready) return;
+    if (!accountId || !ready || IS_DEMO) return;
     // Στη συσκευή ζουν σετ που ίσως δεν ανέβηκαν ακόμα: ο browser να μην τα σβήσει
     // όταν στενέψει ο χώρος.
     void navigator.storage?.persist?.().catch(() => {});

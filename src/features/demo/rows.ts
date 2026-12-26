@@ -1,15 +1,36 @@
 /**
  * Δέκα εβδομάδες προπόνησης ενός φανταστικού αθλητή, όπως θα τις έστελνε ο server
- * σε καινούρια συσκευή. Μόνο για στιγμιότυπα και ελέγχους εμφάνισης.
+ * σε καινούρια συσκευή. Για το «Δες το μέσα», τα στιγμιότυπα και τους ελέγχους εμφάνισης.
+ *
+ * Με πλήρη ονόματα αρχείων στα imports, γιατί το διαβάζει και το Node.
  */
-import { SEED_EXERCISES, SEED_SKILL_STEPS } from '../../src/lib/db/seeds.ts';
-import { USER_ID } from './app.mjs';
+import { SEED_EXERCISES, SEED_SKILL_STEPS } from '../../lib/db/seeds.ts';
+import type { SkillStep } from '../../lib/db/types.ts';
+
+/** Ο ίδιος με το public/demo-init.js. */
+export const USER_ID = '00000000-0000-4000-8000-000000000001';
+
+type Language = 'en' | 'el';
+interface PlannedSet {
+  load?: number;
+  value: number;
+}
+type PlannedExercise = [name: string, sets: PlannedSet[], unit?: 'hold'];
+interface Session {
+  key: string;
+  day: number;
+  kind?: string;
+  name: Record<Language, string>;
+  plan: (week: number) => PlannedExercise[];
+}
+type Fields = Record<string, unknown>;
 
 const WEEKS = 10;
 const MINUTE = 60_000;
 
-const exerciseId = (name) => SEED_EXERCISES.find((exercise) => exercise.name === name).id;
-const sets = (reps, load) => reps.map((value) => ({ load, value }));
+const exerciseId = (name: string) => SEED_EXERCISES.find((exercise) => exercise.name === name)!.id;
+const sets = (reps: number[], load?: number): PlannedSet[] =>
+  reps.map((value) => ({ load, value }));
 
 /** Ανά εβδομάδα: πρόσθετα ή συνολικά κιλά. Η τελευταία τιμή είναι η τρέχουσα. */
 const LOADS = {
@@ -22,7 +43,7 @@ const LOADS = {
 const HOLDS = [6, 7, 8, 8, 10, 10, 6, 7, 7, 8];
 
 /** Οι προπονήσεις κάθε εβδομάδας· `day` = μέρες μετά τη Δευτέρα. */
-const SESSIONS = [
+const SESSIONS: Session[] = [
   {
     key: 'volume',
     day: 0,
@@ -49,7 +70,7 @@ const SESSIONS = [
     kind: 'skill',
     name: { en: 'Front lever', el: 'Front lever' },
     plan: (w) => [
-      ['Front Lever', sets([0, 0, -1, -1, -2].map((d) => HOLDS[w] + d)), 'hold'],
+      ['Front Lever', sets([0, 0, -1, -1, -2].map((d) => HOLDS[w]! + d)), 'hold'],
       ['L-Sit', sets([20, 18, 15]), 'hold'],
     ],
   },
@@ -67,7 +88,7 @@ const SESSIONS = [
 
 /** Άσκηση που είχε φτιάξει ο ίδιος πριν μπει έτοιμη με το ίδιο όνομα. */
 export const ownExercises = () => {
-  const twin = SEED_EXERCISES.find((exercise) => exercise.name === 'Lunges');
+  const twin = SEED_EXERCISES.find((exercise) => exercise.name === 'Lunges')!;
   return [{ ...twin, id: 'demo-own-lunges', user_id: USER_ID }];
 };
 
@@ -78,7 +99,7 @@ export function demoNow(today = new Date()) {
   return date;
 }
 
-const localDate = (date) =>
+const localDate = (date: Date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part) => String(part).padStart(2, '0'))
     .join('-');
@@ -87,34 +108,37 @@ const localDate = (date) =>
  * `now`: Παρασκευή. `inProgress`: η σημερινή προπόνηση είναι ανοιχτή, με τα δύο
  * πρώτα σετ γραμμένα.
  */
-export function demoRows(now, { language = 'en', inProgress = false } = {}) {
+export function demoRows(
+  now: Date,
+  { language = 'en', inProgress = false }: { language?: Language; inProgress?: boolean } = {},
+) {
   const stamp = now.toISOString();
-  const row = (fields) => ({
+  const row = (fields: Fields) => ({
     user_id: USER_ID,
     created_at: stamp,
     updated_at: stamp,
     deleted_at: null,
     ...fields,
   });
-  const daysAgo = (days, hour) => {
+  const daysAgo = (days: number, hour: number) => {
     const date = new Date(now);
     date.setDate(date.getDate() - days);
     date.setHours(hour, 0, 0, 0);
     return date;
   };
 
-  const workouts = [];
-  const setRows = [];
+  const workouts: Fields[] = [];
+  const setRows: Fields[] = [];
   const program = 'demo-program';
   for (let w = 0; w < WEEKS; w += 1) {
     for (const [index, session] of SESSIONS.entries()) {
-      const ago = (WEEKS - 1 - w) * 7 + (SESSIONS.at(-1).day - session.day);
+      const ago = (WEEKS - 1 - w) * 7 + (SESSIONS.at(-1)!.day - session.day);
       const open = ago === 0;
       if (open && !inProgress) continue;
       const start = open ? new Date(now.getTime() - 14 * MINUTE) : daysAgo(ago, 18);
       const id = `demo-${w}-${session.key}`;
       const minutes = 52 + ((w * 7 + index * 5) % 16);
-      const at = (minute) => new Date(start.getTime() + minute * MINUTE).toISOString();
+      const at = (minute: number) => new Date(start.getTime() + minute * MINUTE).toISOString();
       workouts.push(
         row({
           id,
@@ -181,9 +205,9 @@ export function demoRows(now, { language = 'en', inProgress = false } = {}) {
         exercise_id: exerciseId(name),
         position,
         target_sets: plan.length,
-        target_reps: unit === 'hold' ? null : plan[0].value,
-        target_weight_kg: plan[0].load ?? null,
-        target_hold_seconds: unit === 'hold' ? plan[0].value : null,
+        target_reps: unit === 'hold' ? null : plan[0]!.value,
+        target_weight_kg: plan[0]!.load ?? null,
+        target_hold_seconds: unit === 'hold' ? plan[0]!.value : null,
         set_type: 'normal',
         group_key: null,
         notes: null,
@@ -191,7 +215,7 @@ export function demoRows(now, { language = 'en', inProgress = false } = {}) {
     ),
   );
 
-  const goal = (id, fields, display_order) =>
+  const goal = (id: string, fields: Fields, display_order: number) =>
     row({
       id,
       label: null,
@@ -211,8 +235,8 @@ export function demoRows(now, { language = 'en', inProgress = false } = {}) {
 
   const [tuck, advancedTuck, oneLeg] = SEED_SKILL_STEPS.filter((step) =>
     step.skill_id.endsWith('002'),
-  );
-  const cleared = (step, days) =>
+  ) as [SkillStep, SkillStep, SkillStep];
+  const cleared = (step: SkillStep, days: number) =>
     row({
       id: `demo-done-${step.step_number}`,
       skill_step_id: step.id,

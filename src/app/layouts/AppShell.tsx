@@ -9,6 +9,8 @@ import { SyncNotice } from '@/components/layout/SyncNotice';
 import { TabBar } from '@/components/layout/TabBar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { hasOnboarded } from '@/lib/onboarding';
+import { DemoBar } from '@/features/demo/DemoBar';
+import { IS_DEMO } from '@/lib/demo';
 import { BodyConsentDialog } from '@/features/body/BodyConsentDialog';
 import { useActiveWorkout } from '@/hooks/useActiveWorkout';
 import { useHistoryNav } from '@/hooks/useHistoryNav';
@@ -42,7 +44,8 @@ const WorkoutBar = lazy(() =>
 
 const WORKOUT = '/workout/active';
 
-export function AppShell() {
+/** `page`: στη θέση της σελίδας που ζητήθηκε. */
+export function AppShell({ page = <Outlet /> }: { page?: React.ReactNode }) {
   const { t } = useTranslation();
   const bootReady = useAppBootReady();
   const active = useActiveWorkout();
@@ -101,6 +104,7 @@ export function AppShell() {
                     : 'h-60 opacity-45 [mask-image:linear-gradient(#000,transparent)] dark:opacity-60',
                 )}
               />
+              {IS_DEMO && <DemoBar />}
               <NavBar />
               <HubTabs />
               <main
@@ -121,7 +125,7 @@ export function AppShell() {
                   <ErrorBoundary key={pathname}>
                     <Suspense fallback={<PageFallback />}>
                       <div key={pathname} className="animate-page-enter">
-                        <Outlet />
+                        {page}
                       </div>
                     </Suspense>
                   </ErrorBoundary>

@@ -31,4 +31,4 @@ On a Linux distribution that Playwright does not list, WebKit also needs
 `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1`.
 
 Shared pieces live in `scripts/lib/`: `app.mjs` (build, server, devices),
-`steps.mjs` (what a user does) and `demoData.mjs` (the demo account).
+`steps.mjs` (what a user does) and `src/features/demo/rows.ts` (the demo account).

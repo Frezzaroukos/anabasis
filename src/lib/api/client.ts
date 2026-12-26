@@ -40,6 +40,8 @@ import type {
   WithdrawalReceipt,
 } from './types';
 
+import { IS_DEMO } from '../demo';
+
 export * from './types';
 
 export const AUTH_STORAGE_KEY = 'anabasis.auth';
@@ -172,6 +174,10 @@ async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Pro
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  if (IS_DEMO) {
+    const { answerDemo } = await import('@/features/demo/api');
+    return answerDemo(path, opts.method ?? 'GET') as T;
+  }
   const stored = readStoredAuth();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
