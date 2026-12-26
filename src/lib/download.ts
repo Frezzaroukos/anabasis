@@ -7,18 +7,13 @@ export const CSV = 'text/csv;charset=utf-8';
 const isIosHomeScreenApp = () => (navigator as { standalone?: boolean }).standalone === true;
 
 /**
- * Δίνει κείμενο ως αρχείο. Απαντά `false` αν ο χρήστης το ακύρωσε.
+ * Αποθηκεύει ένα αρχείο. Απαντά `false` αν ο χρήστης το ακύρωσε.
  *
  * Σε εφαρμογή στην αρχική οθόνη του iPhone η λήψη δεν γίνεται ή αφήνει μια οθόνη χωρίς
  * έξοδο (https://webkit.org/b/275288, https://webkit.org/b/290847)· εκεί το αρχείο δίνεται
  * από το μενού κοινοποίησης, που έχει και «Αποθήκευση στα Αρχεία».
  */
-export async function downloadText(
-  content: string,
-  name: string,
-  type = 'application/json',
-): Promise<boolean> {
-  const file = new File([content], name, { type });
+export async function saveFile(file: File): Promise<boolean> {
   if (isIosHomeScreenApp() && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
@@ -30,12 +25,15 @@ export async function downloadText(
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = name;
+  link.download = file.name;
   link.click();
   // Το Safari διαβάζει το αρχείο αφού επιστρέψει το click().
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return true;
 }
+
+export const downloadText = (content: string, name: string, type = 'application/json') =>
+  saveFile(new File([content], name, { type }));
 
 /** Όλα τα δεδομένα του ανοιχτού προφίλ, σε αρχείο που ξαναδιαβάζει η εισαγωγή. */
 export async function downloadMyData(): Promise<boolean> {

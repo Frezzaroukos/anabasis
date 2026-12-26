@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, KeyRound, Pencil, UserPlus } from 'lucide-react';
+import { ChevronRight, ImagePlus, KeyRound, Pencil, UserPlus } from 'lucide-react';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast-context';
 import { AscentHero } from '@/features/ascent/AscentHero';
+import { PictureSheet } from '@/features/ascent/picture/PictureSheet';
+import { todayShot } from '@/features/ascent/picture/pictures';
 import { Summits } from '@/features/ascent/Summits';
 import { useAscent } from '@/features/ascent/useAscent';
 import { AddFriendSheet } from '@/features/friends/AddFriendSheet';
@@ -17,10 +19,14 @@ import { useAccount } from '@/lib/api/session';
 import type { Ladder, MyProfile } from '@/lib/api/types';
 import { earnedBadges, POINTS, toMeters } from '@/lib/ascent';
 import type { Ascent } from '@/lib/db/ascent';
+import { localDay } from '@/lib/db/queries';
 import { formatDay } from '@/lib/format';
 import { formatNumber } from '@/lib/number';
 import { EditProfileSheet } from './EditProfileSheet';
 import { saveProfile } from './profile';
+
+const ROW =
+  'flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-[15px] font-medium transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
 
 /** Εγώ: όπως με βλέπουν οι φίλοι μου, και από πού βγήκαν τα μέτρα μου. */
 export function ProfilePage() {
@@ -32,6 +38,7 @@ export function ProfilePage() {
   const [ladders, setLadders] = useState<Ladder[]>([]);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [picturing, setPicturing] = useState(false);
 
   const load = useCallback(
     () =>
@@ -104,14 +111,19 @@ export function ProfilePage() {
                 {t('friends.add')}
               </Button>
             </div>
-            <Link
-              to="/settings/account"
-              className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-[15px] font-medium transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <KeyRound className="h-4.5 w-4.5 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 flex-1">{t('profile.security')}</span>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-            </Link>
+            <div className="w-full">
+              {ascent && ascent.points > 0 && (
+                <button type="button" onClick={() => setPicturing(true)} className={ROW}>
+                  <ImagePlus className="h-4.5 w-4.5 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1 text-left">{t('picture.make')}</span>
+                </button>
+              )}
+              <Link to="/settings/account" className={ROW}>
+                <KeyRound className="h-4.5 w-4.5 text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1">{t('profile.security')}</span>
+                <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
+              </Link>
+            </div>
           </div>
         </AscentHero>
       </div>
@@ -137,6 +149,14 @@ export function ProfilePage() {
         />
       )}
       <AddFriendSheet open={adding} onClose={() => setAdding(false)} />
+      {ascent && (
+        <PictureSheet
+          open={picturing}
+          onClose={() => setPicturing(false)}
+          shots={{ climb: todayShot(t, ascent, localDay()) }}
+          takenAt={new Date()}
+        />
+      )}
     </div>
   );
 }

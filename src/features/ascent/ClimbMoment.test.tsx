@@ -11,14 +11,14 @@ const ascent = (points: number, days: Ascent['days']) =>
 describe('αμέσως μετά την προπόνηση', () => {
   it('λέει πόσο ανέβηκες και πού βρίσκεσαι', () => {
     const days = [{ day: '2026-12-01', points: 300 }, { day: '2026-12-03', points: 260 }];
-    renderAt('/', <ClimbMoment ascent={ascent(560, days)} day="2026-12-03" />);
+    renderAt('/', <ClimbMoment ascent={ascent(560, days)} day="2026-12-03" onPicture={() => {}} />);
     expect(screen.getByRole('status').textContent).toContain('+26 m');
     expect(screen.getByText('You are at 56 m, Lycabettus.')).toBeTruthy();
   });
 
   it('όταν περνάς κορυφή, η είδηση είναι η κορυφή', () => {
     const days = [{ day: '2026-12-01', points: 2600 }, { day: '2026-12-03', points: 300 }];
-    renderAt('/', <ClimbMoment ascent={ascent(2900, days)} day="2026-12-03" />);
+    renderAt('/', <ClimbMoment ascent={ascent(2900, days)} day="2026-12-03" onPicture={() => {}} />);
     expect(screen.getByText('You reached the summit of Lycabettus.')).toBeTruthy();
   });
 });

@@ -1485,6 +1485,14 @@
     "releases": [
       {
         "date": "December 2026",
+        "title": "A picture for every workout",
+        "items": [
+          "After a workout, from an old one or from your profile, make a picture of your climb: dawn, day, dusk or night. It shows weights only if you choose your record.",
+          "Anyone can look inside the app without an account, with a made-up athlete. Nothing they do there is kept."
+        ]
+      },
+      {
+        "date": "December 2026",
         "title": "Simpler logging, day and night",
         "items": [
           "Before starting, everyone confirms they are 16 or older and accepts the terms. Once.",
@@ -1841,7 +1849,8 @@
     "proof_required": "Enter the code we send to your email.",
     "too_many_sent": "You have many requests waiting. Cancel some, or send your link.",
     "too_many_received": "This person has many requests waiting. Ask for their link.",
-    "invalid_terms": "This version of the terms was not recognised. Reload the page and try again."
+    "invalid_terms": "This version of the terms was not recognised. Reload the page and try again.",
+    "demo": "This needs an account of your own. You are looking at an example."
   },
   "plans": {
     "heading": {
@@ -2156,6 +2165,25 @@
     "nowAt": "You are at {{altitude}} m, {{mountain}}.",
     "summitReached": "You reached the summit of {{mountain}}."
   },
+  "picture": {
+    "make": "Make a picture",
+    "title": "Your picture",
+    "place": "{{mountain}}, {{altitude}} of {{height}} m",
+    "summit": "The summit, at {{height}} m",
+    "shows": "What the picture shows",
+    "climb": "Climb",
+    "record": "Record",
+    "lightLabel": "The light",
+    "light": {
+      "dawn": "Dawn",
+      "day": "Day",
+      "dusk": "Dusk",
+      "night": "Night"
+    },
+    "save": "Save",
+    "saved": "The picture is saved.",
+    "failed": "The browser could not make the picture. Try another device."
+  },
   "profile": {
     "edit": "Edit profile",
     "noName": "Add your name",
@@ -2336,5 +2364,12 @@
     "stop": "Stop and delete them",
     "stopTitle": "Delete weight and measurements?",
     "stopWhy": "They go from all your devices and from the server. Your workouts stay, without the total load that includes your body."
+  },
+  "demo": {
+    "label": "Example",
+    "notice": "An example with a made-up athlete. Nothing you do is kept.",
+    "start": "Create your account",
+    "stopTitle": "This needs an account of your own",
+    "stopText": "You are looking at an example. With your own account you log your own workouts."
   }
 }

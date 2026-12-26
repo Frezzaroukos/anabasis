@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ClipboardPaste, Copy, Pencil, Plus, Repeat } from 'lucide-react';
+import { ClipboardPaste, Copy, ImagePlus, Pencil, Plus, Repeat } from 'lucide-react';
 import {
   getLatestBodyweight,
   getWorkoutDetail,
@@ -17,6 +17,8 @@ import { formatHMS } from '@/hooks/useSessionTimer';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { ClimbMoment } from '@/features/ascent/ClimbMoment';
 import { StepSuggestions } from '@/features/skills/components/StepSuggestions';
+import { PictureSheet } from '@/features/ascent/picture/PictureSheet';
+import { dayShot } from '@/features/ascent/picture/pictures';
 import { useAscent } from '@/features/ascent/useAscent';
 import { toMeters } from '@/lib/ascent';
 import { formatDay } from '@/lib/format';
@@ -38,6 +40,7 @@ import { DuplicateWorkoutSheet } from './components/DuplicateWorkoutSheet';
 import { EditWorkoutSheet } from './components/EditWorkoutSheet';
 import { HistoryExerciseCard, type HistoryEntry } from './components/HistoryExerciseCard';
 import { WorkoutRecords } from './components/WorkoutRecords';
+import { shownRecord } from './shownRecord';
 
 /**
  * Μία προπόνηση, όπως τη διαβάζεις — και τη διορθώνεις — εκ των υστέρων.
@@ -55,7 +58,9 @@ export function WorkoutDetailPage() {
   const ascent = useAscent();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const [sheet, setSheet] = useState<'edit' | 'duplicate' | 'addExercise' | 'paste' | null>(null);
+  const [sheet, setSheet] = useState<'edit' | 'duplicate' | 'addExercise' | 'paste' | 'picture' | null>(
+    null,
+  );
   const [reordering, setReordering] = useState(false);
   /** Ασκήσεις που μόλις προστέθηκαν και δεν έχουν ακόμα σετ. */
   const [added, setAdded] = useState<Exercise[]>([]);
@@ -108,6 +113,7 @@ export function WorkoutDetailPage() {
   const toRemove = find(removing);
   const toWeigh = find(weighing);
   const close = () => setSheet(null);
+  const record = shownRecord(t, prs, exercises, unit);
 
   const onRepeat = async () => {
     const res = await startWorkoutFromCompleted(workout.id);
@@ -133,12 +139,28 @@ export function WorkoutDetailPage() {
 
   return (
     <div className="space-y-6">
-      {justFinished && ascent && <ClimbMoment ascent={ascent} day={day} />}
+      {justFinished && ascent && (
+        <ClimbMoment ascent={ascent} day={day} onPicture={() => setSheet('picture')} />
+      )}
       {justFinished && <StepSuggestions workoutId={workout.id} />}
       <header>
-        <h1 className="break-words font-display text-[1.75rem] font-bold leading-tight tracking-tight">
-          {title}
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="min-w-0 break-words font-display text-[1.75rem] font-bold leading-tight tracking-tight">
+            {title}
+          </h1>
+          {!justFinished && gained > 0 && (
+            <Button
+              size="icon"
+              variant="secondary"
+              className="shrink-0"
+              aria-label={t('picture.make')}
+              title={t('picture.make')}
+              onClick={() => setSheet('picture')}
+            >
+              <ImagePlus className="h-5 w-5" aria-hidden />
+            </Button>
+          )}
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           {formatDay(workout.started_at, 'long')}
           {feel && ` · ${t(`workout.feelScale.${feel}`)}`}
@@ -257,6 +279,17 @@ export function WorkoutDetailPage() {
         </Card>
       )}
 
+      {ascent && (
+        <PictureSheet
+          open={sheet === 'picture'}
+          onClose={close}
+          takenAt={new Date(workout.ended_at ?? workout.started_at)}
+          shots={{
+            climb: dayShot(t, ascent, day),
+            record: record && dayShot(t, ascent, day, record),
+          }}
+        />
+      )}
       <EditWorkoutSheet open={sheet === 'edit'} onClose={close} workout={workout} />
       <DuplicateWorkoutSheet
         open={sheet === 'duplicate'}
