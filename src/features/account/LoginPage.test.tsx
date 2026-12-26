@@ -72,7 +72,9 @@ describe('σύνδεση με κωδικό στο email', () => {
     expect(readStoredAuth()).toBeNull();
 
     type('6-digit code', '123456');
-    await waitFor(() => expect(readStoredAuth()).not.toBeNull());
+    // Ως το τέλος της εισόδου, αλλιώς η ουρά της σβήνει τον κωδικό που περιμένει η επόμενη δοκιμή.
+    await waitFor(() => expect(at()).toBe('/'));
+    expect(readStoredAuth()).not.toBeNull();
   });
 
   it('συνεχίζει από τον κωδικό όταν το κινητό έκλεισε τη σελίδα στο μεταξύ', async () => {
